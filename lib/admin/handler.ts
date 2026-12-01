@@ -2383,6 +2383,7 @@ export async function handleAdmin(
               SELECT
                 s.id,
                 s.tracking_number,
+                c.customer_code,
                 c.full_name,
                 ${cargoItemSql} AS cargo_item,
                 ${cargoCategorySql.item} AS cargo_category_item,
@@ -2425,6 +2426,7 @@ export async function handleAdmin(
           ]
         : [
             "tracking_number",
+            "customer_code",
             "full_name",
             "cargo_item",
             "cargo_category",
@@ -2453,6 +2455,7 @@ export async function handleAdmin(
                     .map(
                       (key) =>
                         `<th>${esc(
+                          (entity === "shipments" && key === "customer_code" ? "Account #" : null) ??
                           labels[
                             key
                           ] ??
