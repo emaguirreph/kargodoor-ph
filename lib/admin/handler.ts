@@ -44,6 +44,7 @@ import { financeAccountsPage } from "./finance-accounts";
 import { saveRecord, archiveOrCancelRecord } from "./data";
 import { page, esc, pesos, input, select, hidden, niHaoSourceTag } from "./ui";
 import { dashboard, finance, activity, saveStaffFollowUp } from "./reports";
+import { isMeetingAction, mutateMeeting } from "./meetings";
 import { createPortal, disablePortal, portalFor, portalStatus, resetPortal } from "./customer-portal";
 import { checkEmailCode, emailVerificationSection, readEmailVerification, resendSender, sendEmailCode } from "./email-verification";
 import { notificationKeyFor, shipmentStatusMessages } from "./customer-messages";
@@ -586,6 +587,11 @@ export async function handleAdmin(
         return page("Customer account created", `<section><h2>Customer account created.</h2><p><strong>Login ${esc(result.loginLabel)}:</strong> ${esc(result.login)}</p><p><strong>Temporary Password:</strong> <code>${esc(result.password)}</code></p><p class="muted">Copy the temporary password now. It is shown only once and the customer must change it after first login.</p></section><section><h2>Send Account Setup</h2><p class="muted">Copy this private message and send it directly to the customer. It has their Account/Cargo Code, portal login and temporary password.</p><textarea id="${esc(portalMessageId)}" readonly aria-label="Account setup message" style="min-height:260px;white-space:pre-wrap">${esc(portalMessage)}</textarea><div class="actions">${copyButton(portalMessageId, "Copy account setup message")}</div>${copyScript()}</section>`, user.name);
       }
 
+      if (!entity && view === undefined && isMeetingAction(form.get("action"))) {
+        const saved = await mutateMeeting(db, form, user);
+        return page("Saved", "", user.name, 303, { Location: `/admin/dashboard?meeting=${saved}#meetings` });
+      }
+
       if (!entity && view === undefined) {
         const allowed = new Set(["csrf", "note"]);
         for (const key of form.keys()) {
@@ -901,7 +907,7 @@ export async function handleAdmin(
         const total = staff ? 0 : (await readAttention(db)).total;
         return new Response(JSON.stringify({ total }), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
       }
-      return await dashboard(db, user, csrfToken(env, user.id, path), canWrite, csrfToken(env, user.id, "/admin/customers"), url.searchParams.get("referral") === "paid");
+      return await dashboard(db, user, csrfToken(env, user.id, path), canWrite, csrfToken(env, user.id, "/admin/customers"), url.searchParams.get("referral") === "paid", url.searchParams.get("meeting") ?? "");
     }
 
     /*

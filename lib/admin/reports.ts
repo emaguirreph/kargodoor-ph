@@ -202,6 +202,7 @@ export async function dashboard(
   canWrite = true,
   referralCsrf = "",
   referralPaid = false,
+  meetingSaved = "",
 ) {
   const { today, summary, unpaid, collections, simple, niHaoDue, referrals, niHaoExpenseCategory } = await readAttention(db);
   void today;
@@ -246,16 +247,10 @@ export async function dashboard(
       .all<RecordData>()
   ).results;
 
-  const followUp = await db
-    .prepare(
-      `SELECT f.note,f.updated_at,u.name AS updater_name,u.email AS updater_email
-      FROM staff_follow_up f
-      JOIN admin_users u ON u.id=f.updated_by_admin_user_id
-      WHERE f.id=1`,
-    )
-    .first<RecordData>();
-
-  const note = String(followUp?.note ?? "");
+  // Meetings replaced the single Team note (Em, 2026-12-02). The old note was copied
+  // into a topic by migration 0051; the staff_follow_up table is kept untouched.
+  const { readMeetings, meetingsPanel, MEETINGS_CSS } = await import("./meetings");
+  const meetings = await readMeetings(db);
 
   const pill = (tone: string, text: string) =>
     `<span class="k-pill" data-k="${tone}">${esc(text)}</span>`;
@@ -369,19 +364,6 @@ export async function dashboard(
     };
   });
 
-  const noteEditor = canWrite
-    ? `<details class="team-note-editor">
-        <summary>Edit note</summary>
-        <form action="/admin/dashboard" method="post">
-          <input name="csrf" type="hidden" value="${esc(csrf)}">
-          <label>
-            Team note
-            <textarea name="note" maxlength="4000" placeholder="An announcement, reminder, urgent note or task for the team...">${esc(note)}</textarea>
-          </label>
-          <div class="actions"><button>Save note</button></div>
-        </form>
-      </details>`
-    : "";
 
   return page(
     "Dashboard",
@@ -391,16 +373,7 @@ export async function dashboard(
         .dashboard-date{margin:0;color:#64748b}
         .dashboard-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
         .dashboard-actions .button{white-space:nowrap}
-        .team-note{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px 12px;background:#fffbe6;border:1px solid #f0d77a;border-radius:12px;padding:12px 16px;margin-bottom:16px}
-        .team-note-body{flex:1 1 300px;min-width:0}
-        .team-note-text{margin:0;white-space:pre-wrap;font-weight:600;color:#8a4b00}
-        .team-note-body .muted{margin:2px 0 0;font-size:.82rem}
-        .team-note-editor{flex:0 0 auto}
-        .team-note-editor summary{cursor:pointer;color:#0753ad;font-weight:700;list-style:none}
-        .team-note-editor summary::-webkit-details-marker{display:none}
-        .team-note-editor[open]{flex:1 1 100%}
-        .team-note-editor[open] summary{margin-bottom:8px}
-        .team-note-editor textarea{min-height:100px}
+        ${MEETINGS_CSS}
         .dashboard-panel{background:#fff;border:1px solid #dbe5ec;border-radius:12px;padding:20px;min-width:0;margin-bottom:16px}
         .dashboard-panel-header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px}
         .dashboard-panel-header h2{margin:0}
@@ -468,17 +441,6 @@ export async function dashboard(
         }
       </div>
 
-      <div class="team-note">
-        <div class="team-note-body">
-          ${
-            note
-              ? `<p class="team-note-text">📌 ${esc(note)}</p>
-                 <p class="muted">Updated ${esc(followUp?.updated_at || "—")} by ${esc(followUp?.updater_name || followUp?.updater_email || "—")}</p>`
-              : `<p class="muted" style="margin:0">📌 <strong>Team note:</strong> No note yet.</p>`
-          }
-        </div>
-        ${noteEditor}
-      </div>
 
       <section class="dashboard-panel dashboard-attention">
         <div class="dashboard-panel-header">
@@ -500,6 +462,8 @@ export async function dashboard(
             : `<p class="muted">All caught up. Nothing needs action right now.</p>`
         }
       </section>
+
+      ${meetingsPanel(meetings, csrf, canWrite, meetingSaved)}
 
       <section class="dashboard-panel dashboard-money">
         <div class="dashboard-panel-header">
