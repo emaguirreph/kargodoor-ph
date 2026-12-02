@@ -756,8 +756,9 @@ test("dashboard attention and shared follow-up note preserve role boundaries", a
   assert.match(html, /<th>Customer paid<\/th>/);
   assert.match(html, /<th>Ni Hao paid<\/th>/);
   assert.match(html, /data-k="amber">Partly paid/);
-  assert.match(html, /1 invoice not fully paid · ₱750\.00/);
-  assert.match(html, /1 is past the due date/);
+  assert.match(html, /1 invoice past due · ₱750\.00/);
+  assert.match(html, /Follow up with the customer/);
+  assert.doesNotMatch(html, /new leads? to contact|at Malabon waiting|Ni Hao.s actual cost|class="attention-count"/);
   assert.doesNotMatch(html, /Recent Invoices/);
   assert.doesNotMatch(html, /Finance Overview/);
   assert.doesNotMatch(html, /<h2>Expenses<\/h2>/);
