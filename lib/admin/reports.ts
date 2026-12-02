@@ -135,15 +135,14 @@ export async function readAttention(db: D1Database) {
   const summary = await db
     .prepare(
       `SELECT
-      (SELECT COUNT(*) FROM shipments WHERE status NOT IN ('Delivered','Cancelled') AND archived_at IS NULL) AS active,
-      (SELECT COUNT(*) FROM leads WHERE archived_at IS NULL AND contacted_status='No') AS new_leads,
-      (SELECT COUNT(*) FROM shipments WHERE nihao_cost_source='estimate' AND status != 'Cancelled' AND archived_at IS NULL) AS estimated_costs,
-      (SELECT COUNT(*) FROM shipments WHERE status IN ('Malabon Warehouse','Ready for Release') AND archived_at IS NULL) AS at_malabon`,
+      (SELECT COUNT(*) FROM shipments WHERE status NOT IN ('Delivered','Cancelled') AND archived_at IS NULL) AS active`,
     )
     .first<RecordData>();
 
-  // Issued invoices the customer has not fully paid yet.
-  const { results: collections } = await db
+  // Issued invoices past their due date that the customer has not fully paid.
+  // Not-yet-due invoices are just waiting, so they stay off the Dashboard
+  // (Em, 2026-12-02: Needs Attention shows only what someone must act on).
+  const { results: unpaidInvoices } = await db
     .prepare(
       `SELECT * FROM (
         SELECT
@@ -158,9 +157,9 @@ export async function readAttention(db: D1Database) {
       ORDER BY due_at IS NULL, due_at, invoice_number`,
     )
     .all<{ id: string; invoice_number: string; due_at: string | null; full_name: string | null; balance: number }>();
+  const collections = unpaidInvoices.filter((row) => row.due_at && row.due_at < today);
   const unpaid = {
     n: collections.length,
-    overdue: collections.filter((row) => row.due_at && row.due_at < today).length,
     amount: String(collections.reduce((sum, row) => sum + BigInt(Math.round(Number(row.balance))), BigInt(0))),
   };
 
@@ -189,11 +188,11 @@ export async function readAttention(db: D1Database) {
     .all<{ id: string; tracking_number: string | null; full_name: string; status: string; nihao_cost: string | null; nihao_cost_source: string | null }>();
 
   const referrals = await readReferralsToPay(db);
-  const count = (value: unknown) => Number(value ?? 0);
-  const needCost = simple.goingOutUnknown + count(summary?.estimated_costs);
-  const total = count(summary?.new_leads) + simple.unbilled.results.length + collections.length + niHaoDue.length
-    + needCost + count(summary?.at_malabon) + referrals.length;
-  return { today, summary, unpaid, collections, simple, niHaoDue, referrals, needCost, total, niHaoExpenseCategory };
+  // Only things waiting on us to act. New leads already have their own red
+  // number next to Leads, and shipments at Malabon show in the Shipments
+  // pipeline below, so they are not counted here.
+  const total = simple.unbilled.results.length + collections.length + niHaoDue.length + referrals.length;
+  return { today, summary, unpaid, collections, simple, niHaoDue, referrals, total, niHaoExpenseCategory };
 }
 
 export async function dashboard(
@@ -204,7 +203,7 @@ export async function dashboard(
   referralCsrf = "",
   referralPaid = false,
 ) {
-  const { today, summary, unpaid, collections, simple, niHaoDue, referrals, needCost, niHaoExpenseCategory } = await readAttention(db);
+  const { today, summary, unpaid, collections, simple, niHaoDue, referrals, niHaoExpenseCategory } = await readAttention(db);
   void today;
   const { financePesos } = await import("./finance-summary");
   const { referralPayForm, nth } = await import("./partner-split");
@@ -284,14 +283,6 @@ export async function dashboard(
   type Attention = { show: boolean; n: number; label: string; detail: string; href: string; action: string; warn?: boolean; rows?: string; id?: string };
   const attention: Attention[] = [
     {
-      show: count(summary?.new_leads) > 0,
-      n: count(summary?.new_leads),
-      label: `${plural(count(summary?.new_leads), "new lead", "new leads")} to contact`,
-      detail: "Reply and send a quotation.",
-      href: "/admin/leads",
-      action: "Open",
-    },
-    {
       show: simple.unbilled.results.length > 0,
       n: simple.unbilled.results.length,
       id: "attention-bill",
@@ -312,11 +303,9 @@ export async function dashboard(
       show: collections.length > 0,
       n: collections.length,
       id: "attention-collections",
-      label: `${plural(collections.length, "invoice", "invoices")} not fully paid · ${financePesos(BigInt(unpaid.amount))}`,
-      detail: unpaid.overdue > 0
-        ? `${plural(unpaid.overdue, "is", "are")} past the due date. Follow up with the customer.`
-        : "Waiting for the customer to pay.",
-      warn: unpaid.overdue > 0,
+      label: `${plural(collections.length, "invoice", "invoices")} past due · ${financePesos(BigInt(unpaid.amount))}`,
+      detail: "Follow up with the customer.",
+      warn: true,
       href: "/admin/invoices",
       action: "Open",
       rows: table(collections.map((item) => row([
@@ -344,25 +333,6 @@ export async function dashboard(
       ]))),
     },
     {
-      show: needCost > 0,
-      n: needCost,
-      label: `${plural(needCost, "shipment needs", "shipments need")} Ni Hao's actual cost`,
-      detail: simple.goingOutUnknown > 0
-        ? `${simple.goingOutUnknown} with no cost yet, so profit is not correct. Add it in Edit shipment.`
-        : "Estimate only. Add Ni Hao's actual cost in Edit shipment once they send it.",
-      warn: true,
-      href: "/admin/shipments",
-      action: "Open",
-    },
-    {
-      show: count(summary?.at_malabon) > 0,
-      n: count(summary?.at_malabon),
-      label: `${plural(count(summary?.at_malabon), "shipment", "shipments")} at Malabon waiting for delivery`,
-      detail: "Arrange release or delivery to the customer.",
-      href: statusLink("Malabon Warehouse"),
-      action: "Open",
-    },
-    {
       show: referrals.length > 0,
       n: referrals.length,
       id: "attention-referrals",
@@ -380,7 +350,6 @@ export async function dashboard(
       ]))),
     },
   ].filter((item) => item.show);
-  const attentionTotal = attention.reduce((sum, item) => sum + item.n, 0);
 
   const pipeline = [
     { label: "Waiting in China", statuses: ["Awaiting Supplier Dispatch", "Pending Warehouse Receipt", "China Warehouse", "Received at Warehouse", "China Port"] },
@@ -442,7 +411,6 @@ export async function dashboard(
         .status-pill{display:inline-block;border-radius:999px;padding:3px 8px;background:#eef4f8;font-size:.78rem;white-space:nowrap}
         .dashboard-attention{padding:16px 20px}
         .dashboard-attention .dashboard-panel-header{margin-bottom:10px}
-        .attention-count{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 7px;margin-left:6px;border-radius:999px;background:#e5383b;color:#fff;font-size:.8rem;vertical-align:middle}
         .attention-list{list-style:none;margin:0;padding:0;display:grid;gap:4px}
         .attention-list>li{border-radius:8px;border-left:3px solid #1356c9;background:#f8fbfd;min-width:0}
         .attention-list>li.attention-warn{border-left-color:#c62828;background:#fff6f6}
@@ -514,7 +482,7 @@ export async function dashboard(
 
       <section class="dashboard-panel dashboard-attention">
         <div class="dashboard-panel-header">
-          <h2>Needs Attention${attentionTotal ? `<span class="attention-count">${attentionTotal}</span>` : ""}</h2>
+          <h2>Needs Attention</h2>
         </div>
         ${referralPaid ? '<p class="notice" role="status">Referral paid and saved to Expenses.</p>' : ""}
         ${
