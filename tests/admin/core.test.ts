@@ -22,6 +22,7 @@ import {
   type RecordData,
 } from "../../lib/admin/validation";
 import { marginSummarySql, finance, activity, dashboard, saveStaffFollowUp } from "../../lib/admin/reports";
+import { mutateMeeting } from "../../lib/admin/meetings";
 import { saveRecord } from "../../lib/admin/data";
 import { createShipmentFromApprovedQuotation } from "../../lib/admin/quotation-shipment";
 import { shipmentNiHaoEstimate } from "../../lib/admin/nihao-estimate";
@@ -94,6 +95,7 @@ function database(includePhase1 = true) {
   sql.exec(readFileSync("migrations/admin/0039_account_transfers.sql", "utf8"));
   sql.exec(readFileSync("migrations/admin/0041_client_source_referrals.sql", "utf8"));
   sql.exec(readFileSync("migrations/admin/0049_discount_additional_fee.sql", "utf8"));
+  sql.exec(readFileSync("migrations/admin/0051_meetings.sql", "utf8"));
   const user = randomUUID();
   sql
     .prepare("INSERT INTO admin_users VALUES (?,?,?,?,?,?)")
@@ -734,7 +736,10 @@ test("dashboard attention and shared follow-up note preserve role boundaries", a
   const { sql, db, user } = database();
   const admin = { id: user, name: "Admin", email: "admin@example.test", role: "admin" as const };
   let html = await (await dashboard(db, admin, "csrf", true)).text();
-  assert.match(html, /Team note:<\/strong> No note yet/);
+  assert.match(html, /<h2>Meetings<\/h2>/);
+  assert.match(html, /Topics for the next meeting/);
+  assert.match(html, /\+ Set a meeting/);
+  assert.doesNotMatch(html, /Team note/);
   assert.doesNotMatch(html, /\+ Create Invoice|Record Payment/);
   assert.match(html, /Needs Attention/);
   assert.match(html, /All caught up/);
@@ -774,11 +779,56 @@ test("dashboard attention and shared follow-up note preserve role boundaries", a
   assert.equal(sql.prepare("SELECT note FROM staff_follow_up WHERE id=1").get()!.note, "Updated priority");
   assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM activity_log WHERE entity_type='staff_follow_up'").get()!.n, 2);
   html = await (await dashboard(db, { ...admin, role: "viewer" }, "csrf", false)).text();
-  assert.match(html, /Updated priority/);
+  assert.match(html, /<h2>Meetings<\/h2>/);
+  assert.ok(!html.includes("+ Set a meeting"));
+  assert.ok(!html.includes("+ Add topic"));
   assert.ok(!html.includes("Save follow-up"));
   assert.ok(!html.includes("Save note"));
   assert.ok(!html.includes("Shipments missing Nihao cost"));
   assert.ok(!html.includes('href="/admin/quotations?new=1"'));
+});
+test("dashboard still loads before the meetings migration is applied", async () => {
+  const { sql, db, user } = database();
+  sql.exec("DROP TABLE meeting_tasks; DROP TABLE meeting_topics; DROP TABLE meetings;");
+  const html = await (await dashboard(db, { id: user, name: "Admin", email: "admin@example.test", role: "admin" as const }, "csrf", true)).text();
+  assert.match(html, /Needs Attention/);
+  assert.match(html, /migration 0051/);
+});
+test("dashboard meetings: agenda, minutes and tasks agreed", async () => {
+  const { sql, db, user } = database();
+  const admin = { id: user, name: "Admin", email: "admin@example.test", role: "admin" as const };
+  const post = (fields: Record<string, string>) => mutateMeeting(db, new URLSearchParams({ csrf: "x", ...fields }), admin);
+  assert.equal(await post({ action: "meeting_topic_add", topic: "Unpaid invoices", description: "Plan follow-ups", department: "Finance" }), "topic");
+  await post({ action: "meeting_topic_add", topic: "FB ads budget", description: "", department: "Marketing" });
+  await assert.rejects(post({ action: "meeting_topic_add", topic: "x", description: "", department: "Nope" }), /department/);
+  await assert.rejects(post({ action: "meeting_topic_add", topic: "x", extra: "1" }), /Unexpected/);
+  let html = await (await dashboard(db, admin, "csrf", true)).text();
+  assert.match(html, /Unpaid invoices/);
+  assert.match(html, /No meeting set yet/);
+  await post({ action: "meeting_set", meeting_date: "2026-12-07", meeting_time: "10:00", place: "Google Meet", attendees: "Em, partner" });
+  await assert.rejects(post({ action: "meeting_set", meeting_date: "2026-12-08", meeting_time: "", place: "", attendees: "" }), /already set/);
+  const meeting = sql.prepare("SELECT id FROM meetings WHERE status='Set'").get()! as { id: string };
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM meeting_topics WHERE meeting_id=?").get(meeting.id)!.n, 2);
+  html = await (await dashboard(db, admin, "csrf", true)).text();
+  assert.match(html, /Next meeting · Mon, Dec 7 · 10:00 AM/);
+  const topic = sql.prepare("SELECT id FROM meeting_topics WHERE topic='Unpaid invoices'").get()! as { id: string };
+  await post({ action: "meeting_topic_discussed", id: topic.id });
+  await post({ action: "meeting_minutes", id: meeting.id, minutes: "1. Follow up all past due\n2. Ads next week" });
+  assert.equal(sql.prepare("SELECT status FROM meetings WHERE id=?").get(meeting.id)!.status, "Held");
+  // The topic not discussed waits for the next meeting.
+  assert.equal(sql.prepare("SELECT meeting_id FROM meeting_topics WHERE topic='FB ads budget'").get()!.meeting_id, null);
+  await post({ action: "meeting_task_add", task: "Call 4 quiet quotes", purpose: "Win back", department: "Sales", owner_name: "Admin", deadline: "2026-01-01", priority: "High" });
+  html = await (await dashboard(db, admin, "csrf", true)).text();
+  assert.match(html, /Minutes · Mon, Dec 7/);
+  assert.match(html, /Follow up all past due/);
+  assert.match(html, /Call 4 quiet quotes/);
+  assert.match(html, /1 open/);
+  assert.match(html, / · late/);
+  const task = sql.prepare("SELECT id FROM meeting_tasks").get()! as { id: string };
+  await post({ action: "meeting_task_done", id: task.id });
+  assert.ok(sql.prepare("SELECT done_at FROM meeting_tasks").get()!.done_at);
+  html = await (await dashboard(db, admin, "csrf", true)).text();
+  assert.match(html, /0 open/);
 });
 test("required fields, dates, enum, numeric precision and overposting are validated", () => {
   assert.throws(() => customerSchema.parse({ ...customer, full_name: " " }));
