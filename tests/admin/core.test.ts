@@ -787,6 +787,13 @@ test("dashboard attention and shared follow-up note preserve role boundaries", a
   assert.ok(!html.includes("Shipments missing Nihao cost"));
   assert.ok(!html.includes('href="/admin/quotations?new=1"'));
 });
+test("dashboard still loads before the meetings migration is applied", async () => {
+  const { sql, db, user } = database();
+  sql.exec("DROP TABLE meeting_tasks; DROP TABLE meeting_topics; DROP TABLE meetings;");
+  const html = await (await dashboard(db, { id: user, name: "Admin", email: "admin@example.test", role: "admin" as const }, "csrf", true)).text();
+  assert.match(html, /Needs Attention/);
+  assert.match(html, /migration 0051/);
+});
 test("dashboard meetings: agenda, minutes and tasks agreed", async () => {
   const { sql, db, user } = database();
   const admin = { id: user, name: "Admin", email: "admin@example.test", role: "admin" as const };

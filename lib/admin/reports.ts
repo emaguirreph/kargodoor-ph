@@ -250,7 +250,11 @@ export async function dashboard(
   // Meetings replaced the single Team note (Em, 2026-12-02). The old note was copied
   // into a topic by migration 0051; the staff_follow_up table is kept untouched.
   const { readMeetings, meetingsPanel, MEETINGS_CSS } = await import("./meetings");
-  const meetings = await readMeetings(db);
+  // Until migration 0051 is applied the tables don't exist: show a notice instead of breaking the Dashboard.
+  const meetings = await readMeetings(db).catch((error: unknown) => {
+    if (/no such table/i.test(String((error as Error)?.message ?? error))) return null;
+    throw error;
+  });
 
   const pill = (tone: string, text: string) =>
     `<span class="k-pill" data-k="${tone}">${esc(text)}</span>`;
@@ -463,7 +467,7 @@ export async function dashboard(
         }
       </section>
 
-      ${meetingsPanel(meetings, csrf, canWrite, meetingSaved)}
+      ${meetings ? meetingsPanel(meetings, csrf, canWrite, meetingSaved) : '<section class="dashboard-panel" id="meetings"><h2>Meetings</h2><p class="muted">Meetings is almost ready: the database update (migration 0051) still needs to be applied.</p></section>'}
 
       <section class="dashboard-panel dashboard-money">
         <div class="dashboard-panel-header">
