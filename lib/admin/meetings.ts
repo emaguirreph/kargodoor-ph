@@ -321,7 +321,7 @@ export const MEETINGS_CSS = `
   .mt-next-head .muted{margin:0 0 8px;font-size:.88rem}
   .mt-status{display:inline-block;background:#e3f5ea;color:#1d6b3a;border-radius:999px;padding:1px 8px;font-weight:700;font-size:.78rem}
   .mt-topics{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
-  .mt-topic{display:flex;gap:10px;align-items:flex-start;border:1px solid #e3ecf2;border-radius:8px;padding:8px 12px;background:#fbfdfe}
+  .mt-topic{display:flex;gap:10px;align-items:flex-start;border:1px solid #e3ecf2;border-radius:8px;padding:8px 12px;background:#fff}
   .mt-num{font-weight:700;color:#466177}
   .mt-topic-body{flex:1 1 0;min-width:0}
   .mt-topic-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
@@ -345,7 +345,7 @@ export const MEETINGS_CSS = `
   .mt-form input,.mt-form select,.mt-form textarea{margin-top:4px;padding:8px}
   .mt-wide,.mt-form-actions{grid-column:1/-1}
   .mt-form-actions button{padding:8px 18px}
-  .mt-minutes{white-space:pre-wrap;background:#f8fbfd;border:1px solid #e3ecf2;border-radius:8px;padding:10px 12px;font-size:.92rem}
+  .mt-minutes{white-space:pre-wrap;background:#fff;border:1px solid #e3ecf2;border-radius:8px;padding:10px 12px;font-size:.92rem}
   .mt-past{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
   .mt-past summary{cursor:pointer}
   .mt-past .mt-minutes{margin-top:6px}
