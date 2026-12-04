@@ -1,7 +1,7 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { getAirEstimate, getSeaEstimate } from "@/lib/shipping-estimate.mjs";
+import { itemStatus, publicEstimate } from "@/lib/public-pricing";
 import type { AdminEnv } from "@/lib/admin/security";
 import { sendLeadAlert } from "@/lib/leads/notify";
 
@@ -9,8 +9,9 @@ export const runtime = "nodejs";
 
 const leadInput = z.object({
   fullName: z.string().trim().min(1).max(160),
-  phone: z.string().trim().regex(/^[+\d() .-]{5,40}$/),
-  email: z.string().trim().max(254).optional().default("").refine((value) => !value || z.string().email().safeParse(value).success),
+  // Email is required and the mobile optional (Em, 2026-12-04). The leads table needs a phone value.
+  phone: z.string().trim().optional().default("").refine((value) => !value || /^[+\d() .-]{5,40}$/.test(value)),
+  email: z.string().trim().max(254).email(),
   consent: z.literal(true),
   service: z.enum(["sea", "air"]),
   cbm: z.number().finite().nonnegative().max(1_000_000),
@@ -26,11 +27,11 @@ export async function POST(request: Request) {
     if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) return json({ error: "Unsupported form format." }, 415);
     const raw = await request.json();
     const parsed = leadInput.safeParse(raw);
-    if (!parsed.success) return json({ error: "Please enter a valid name, phone number, consent, and shipment details." }, 400);
+    if (!parsed.success) return json({ error: "Please enter a valid name, email, consent, and shipment details." }, 400);
     const input = parsed.data;
-    const estimate = input.service === "sea"
-      ? getSeaEstimate(input.cbm, input.weight)
-      : getAirEstimate(Math.max(input.weight, input.cbm * 167));
+    if (itemStatus(input.item) !== "ok") return json({ error: "Please message us for a quote on this item." }, 400);
+    const estimate = publicEstimate(input.service, input.item, input.cbm, input.weight);
+    if (!estimate) return json({ error: "Please check the size and weight." }, 400);
     const { env: cf, ctx } = await getCloudflareContext();
     const db = (cf as unknown as AdminEnv).ADMIN_DB;
     const codes = (await db.prepare("SELECT lead_code FROM leads WHERE lead_code LIKE 'KD-LEAD-%'").all<{ lead_code: string }>()).results;
@@ -41,11 +42,11 @@ export async function POST(request: Request) {
     const notes = [input.item && `Item: ${input.item}`, input.cbm > 0 ? "" : "CBM not given (estimated from weight)"].filter(Boolean).join(" · ") || null;
     const leadCode = `KD-LEAD-${String(next).padStart(6, "0")}`;
     await db.prepare("INSERT INTO leads (id,lead_code,full_name,phone,email,service_type,cbm,weight_kg,density_kg_cbm,estimated_rate,source,contacted_status,sales_status,notes,consent,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-      .bind(randomUUID(), leadCode, input.fullName, input.phone, input.email.toLowerCase() || null, input.service === "sea" ? "Sea Freight" : "Air Freight", cbm, input.weight, input.service === "sea" ? input.weight / cbm : null, Math.round(estimate.amount * 100), input.source === "chat" ? "Chat Assistant" : "Website Calculator", "No", "New", notes, 1, now, now).run();
+      .bind(randomUUID(), leadCode, input.fullName, input.phone || "Not given", input.email.toLowerCase() || null, input.service === "sea" ? "Sea Freight" : "Air Freight", cbm, input.weight, input.service === "sea" ? input.weight / cbm : null, Math.round(estimate.amount * 100), input.source === "chat" ? "Chat Assistant" : "Website Calculator", "No", "New", notes, 1, now, now).run();
     ctx.waitUntil(sendLeadAlert((cf as unknown as { LEAD_EMAIL?: Parameters<typeof sendLeadAlert>[0] }).LEAD_EMAIL, {
       leadCode,
       fullName: input.fullName,
-      phone: input.phone,
+      phone: input.phone || "Not given",
       email: input.email,
       service: input.service === "sea" ? "Sea Freight" : "Air Freight",
       cbm,

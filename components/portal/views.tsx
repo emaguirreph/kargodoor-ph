@@ -5,6 +5,7 @@ import { CopyButton } from "./copy-button";
 import { ShrinkOnSubmit } from "./shrink-on-submit";
 import { ShippingTabs, type ShippingTabWarehouse } from "./shipping-tabs";
 import { WaybillExample } from "./illustrations";
+import { ShippingCalculator } from "@/components/v5/shipping-calculator";
 import { kargodoorBankAccounts } from "@/lib/admin/bank-accounts";
 import { riderPickupMessage } from "@/lib/admin/customer-messages";
 import { onceShippedMessage, supplierShipmentMessage } from "@/lib/admin/shipping-instructions";
@@ -20,6 +21,7 @@ export const portalSections = [
   ["how-to-ship", "Shipping Process", "how"],
   ["warehouses", "Warehouses", "house"],
   ["book", "Book a Shipment", "plus"],
+  ["calculator", "Calculator", "calc"],
   ["payments", "Payments", "card"],
   ["refer", "Refer & Earn", "award"],
   ["support", "Support", "chat"],
@@ -45,6 +47,7 @@ const iconPaths: Record<string, ReactNode> = {
   award: <><circle cx="12" cy="8" r="5" /><path d="M9 13l-2 8 5-3 5 3-2-8" /></>,
   house: <path d="M3 21V9l9-6 9 6v12M8 21v-7h8v7" />,
   chat: <path d="M4 5h16v11H8l-4 4z" />,
+  calc: <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M8 7h8M8 11h2M14 11h2M8 15h2M14 15h2M8 18h2M14 18h2" /></>,
   user: <><circle cx="12" cy="8" r="4" /><path d="M4 21c1-4 4-6 8-6s7 2 8 6" /></>,
 };
 export const Icon = ({ name }: { name: string }) => (
@@ -622,7 +625,19 @@ export function AccountView({ data, links }: ViewProps) {
   );
 }
 
+export function CalculatorView({ links }: ViewProps) {
+  return (
+    <>
+      <PageHead title="Shipping Calculator" sub="Estimate your shipping cost before you book. The final cost uses the size and weight our China warehouse verifies." />
+      <div className="v5 v5-embed">
+        <ShippingCalculator leadGate={false} bookHref={links.href("book")} />
+      </div>
+    </>
+  );
+}
+
 export const portalViews: Record<PortalSection, (props: ViewProps) => ReactNode> = {
   dashboard: DashboardView, "how-to-ship": HowToShipView, shipments: ShipmentsView, track: TrackView, book: BookView,
   payments: PaymentsView, refer: ReferView, warehouses: WarehousesView, support: SupportView, account: AccountView,
+  calculator: CalculatorView,
 };

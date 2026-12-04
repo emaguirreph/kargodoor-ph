@@ -8,7 +8,8 @@ import { preload } from "react-dom";
 import { MessengerLink } from "@/components/messenger-link";
 import { trackEvent } from "@/lib/analytics";
 import { shrinkImage } from "@/lib/shrink-image";
-import { getAirEstimate, getSeaEstimate } from "@/lib/shipping-estimate.mjs";
+import { itemStatus, publicEstimate } from "@/lib/public-pricing";
+import { ItemSelect, QuoteRequest } from "@/components/v5/shipping-calculator";
 import { hongKongMark, isHongKongWarehouse, warehouseAddresses, type WarehouseName } from "@/lib/warehouse-addresses";
 
 /** What goes on the box: AIR + code for air, TD + code for Hong Kong sea, the code alone for other sea routes. */
@@ -216,7 +217,7 @@ function TrackAnswer({ code, act }: { code: string; act: (key: string, data?: Re
 const sizes = [
   { name: "KD Mini", cbm: 0.01, price: 250 },
   { name: "KD Lite", cbm: 0.05, price: 750 },
-  { name: "KD Plus", cbm: 0.125, price: 1400 },
+  { name: "KD Plus", cbm: 0.125, price: 1499 },
 ];
 
 function Calculator({ act }: { act: (key: string, data?: Record<string, string>) => void }) {
@@ -224,33 +225,41 @@ function Calculator({ act }: { act: (key: string, data?: Record<string, string>)
   const [cbm, setCbm] = useState("");
   const [weight, setWeight] = useState("");
   const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [item, setItem] = useState("");
   const [consent, setConsent] = useState(false);
   const [result, setResult] = useState<{ amount: number; tier: string } | null>(null);
+  const [askUs, setAskUs] = useState<"approval" | "unlisted" | null>(null);
   const [error, setError] = useState("");
   const calculate = (event: FormEvent) => {
     event.preventDefault();
     const c = Number(cbm), w = Number(weight);
     if (fullName.trim().length < 2) return setError("Please enter your name.");
-    if (!normalizePhMobile(phone)) return setError("Please enter a valid PH mobile number (09XX XXX XXXX).");
-    if (item.trim().length < 2) return setError("What are you shipping?");
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError("Please enter a valid email address.");
+    if (phone.trim() && !normalizePhMobile(phone)) return setError("Please enter a valid PH mobile number (09XX XXX XXXX), or leave it blank.");
+    const status = itemStatus(item);
+    if (status === "missing") return setError("What are you shipping? Choose your item.");
+    if (status === "approval" || status === "unlisted") { setError(""); setResult(null); setAskUs(status); return; }
+    setAskUs(null);
     if (!(w > 0) || (service === "sea" && !(c > 0)) || c < 0) return setError(service === "sea" ? "Please enter the CBM and weight." : "Please enter the weight (and CBM if you know it).");
     if (!consent) return setError("Please tick the box so we can contact you.");
+    const estimate = publicEstimate(service, item, c || 0, w);
+    if (!estimate) return setError("Please check the size and weight.");
     setError("");
-    const estimate = service === "sea" ? getSeaEstimate(c, w) : getAirEstimate(Math.max(w, (c || 0) * 167));
     setResult({ amount: estimate.amount, tier: estimate.packageName });
     trackEvent("calculate_shipping");
     // Saved to admin Leads; the rate shows even if saving fails.
-    void fetch("/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fullName: fullName.trim(), phone: phone.trim(), consent: true, service, cbm: c, weight: w, item: item.trim(), source: "chat" }) }).catch(() => undefined);
+    void fetch("/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fullName: fullName.trim(), email: email.trim(), phone: phone.trim(), consent: true, service, cbm: c || 0, weight: w, item, source: "chat" }) }).catch(() => undefined);
   };
   return <form className="kc-calc" onSubmit={calculate}>
     <div className="kc-seg">{(["sea", "air"] as const).map((s) => <button type="button" key={s} className={service === s ? "on" : ""} onClick={() => { setService(s); setResult(null); }}>{s === "sea" ? "🚢 Sea" : "✈️ Air"}</button>)}</div>
     <label><span className="kc-lbl">YOUR NAME</span><input value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="name" maxLength={160} /></label>
     <div className="kc-two">
-      <label><span className="kc-lbl">MOBILE</span><input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="09XX XXX XXXX" maxLength={20} /></label>
-      <label><span className="kc-lbl">ITEM</span><input value={item} onChange={(e) => setItem(e.target.value)} placeholder="e.g. Phone cases" maxLength={300} /></label>
+      <label><span className="kc-lbl">EMAIL</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" maxLength={254} /></label>
+      <label><span className="kc-lbl">MOBILE (OPTIONAL)</span><input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="09XX XXX XXXX" maxLength={20} /></label>
     </div>
+    <label><span className="kc-lbl">ITEM</span><ItemSelect id="kc-item" value={item} onChange={(value) => { setItem(value); setResult(null); setAskUs(null); }} /></label>
     {service === "sea" && <>
       <div className="kc-lbl">PICK A SIZE OR TYPE YOUR OWN</div>
       <div className="kc-sizes">{sizes.map((size) => <button type="button" key={size.name} className={Number(cbm) === size.cbm ? "on" : ""} onClick={() => { setCbm(String(size.cbm)); setResult(null); }}>{size.name}<small>{peso(size.price)}</small></button>)}</div>
@@ -262,12 +271,13 @@ function Calculator({ act }: { act: (key: string, data?: Record<string, string>)
     <label className="kc-check"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> I agree that KargoDoor may contact me about this rate.</label>
     {error && <p className="kc-err">{error}</p>}
     <button className="kc-btn kc-blue">Calculate</button>
+    {askUs && <div className="kc-ask"><QuoteRequest item={item} service={service} cbm={Number(cbm) || undefined} weight={Number(weight) || undefined} reason={askUs} /></div>}
     {result && <div className="kc-res">
       <div className="kc-small">Estimated all-in rate</div>
       <div className="kc-big">{peso(result.amount)}</div>
       <p><span className="kc-pill">{result.tier.toUpperCase()}</span> {service === "sea" ? "Sea, 3–5 weeks" : "Air, 5–7 days"}</p>
       <p className="kc-small">Includes freight, customs, duties and taxes. The final price is set after we measure your cargo at the warehouse.</p>
-      <button type="button" className="kc-btn kc-green" onClick={() => act("book", { service, cbm, weight, fullName, phone, item })}>📦 Book this shipment</button>
+      <button type="button" className="kc-btn kc-green" onClick={() => act("book", { service, cbm, weight, fullName, phone, email, item })}>📦 Book this shipment</button>
       <TeamButton label="💬 Ask our team" className="kc-btn kc-line" />
     </div>}
     <p className="kc-small"><a href="/rates-calculator">Open the full calculator and size guide →</a></p>

@@ -2,6 +2,7 @@
 
 import { MAP_CHINA, MAP_H, MAP_OTHER, MAP_PH, MAP_POINTS, MAP_TAIWAN, MAP_W } from "@/components/v5/map-data";
 import { useRouter } from "next/navigation";
+import { ItemSelect } from "@/components/v5/shipping-calculator";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 /** Home page quick calculator: sends the values to the full calculator on the rates page. */
@@ -37,14 +38,14 @@ export function QuickCalculator() {
       </div>
       <div className="field qitem">
         <label htmlFor="quick-item">ITEM</label>
-        <input id="quick-item" type="text" maxLength={300} placeholder="Example: Phone cases" value={item} onChange={(e) => setItem(e.target.value)} />
+        <ItemSelect id="quick-item" className="kq-select" value={item} onChange={setItem} placeholder="Choose item" />
       </div>
       <div className="field">
-        <label htmlFor="quick-cbm">CBM (CUBIC METER)</label>
+        <label htmlFor="quick-cbm">DECLARED GROSS CBM</label>
         <input id="quick-cbm" type="number" step="any" min="0" inputMode="decimal" placeholder={sea ? "0.05" : "Example: 1.00"} value={cbm} onChange={(e) => setCbm(e.target.value)} />
       </div>
       <div className="field">
-        <label htmlFor="quick-weight">{sea ? "WEIGHT (KG)" : "ACTUAL WEIGHT (KG)"}</label>
+        <label htmlFor="quick-weight">DECLARED GROSS WEIGHT (KG)</label>
         <input id="quick-weight" type="number" step="any" min="0" inputMode="decimal" placeholder={sea ? "100" : "Example: 10"} value={weight} onChange={(e) => setWeight(e.target.value)} />
       </div>
       <button className="btn btn-blue" type="submit">CALCULATE RATE <span className="arr">→</span></button>
