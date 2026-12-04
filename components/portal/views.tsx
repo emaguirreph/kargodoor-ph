@@ -3,6 +3,7 @@ import Link from "next/link";
 import { MessengerLink } from "@/components/messenger-link";
 import { CopyButton } from "./copy-button";
 import { ShrinkOnSubmit } from "./shrink-on-submit";
+import { BookForm, ContinueBooking } from "./book-form";
 import { ShippingTabs, type ShippingTabWarehouse } from "./shipping-tabs";
 import { WaybillExample } from "./illustrations";
 import { ShippingCalculator } from "@/components/v5/shipping-calculator";
@@ -12,7 +13,7 @@ import { onceShippedMessage, supplierShipmentMessage } from "@/lib/admin/shippin
 import { hongKongMark, malabonWarehouseAddress, warehouseAddresses, type WarehouseName } from "@/lib/warehouse-addresses";
 import {
   concernTopics, formatDate, formatMonth, formatPeso, portalStages, stageIndex,
-  type PortalBill, type PortalData, type PortalShipment,
+  type PortalBill, type PortalBooking, type PortalData, type PortalShipment,
 } from "@/lib/customer/portal";
 
 export const portalSections = [
@@ -243,6 +244,7 @@ export function DashboardView({ data, links }: ViewProps) {
         </div>
         <a className="pbtn pbtn-green" href={links.href("book")}>+ BOOK A SHIPMENT</a>
       </div>
+      {links.preview ? null : <ContinueBooking href={links.href("book")} />}
       <section className="pcard">
         <div className="prow"><h2>📦 How to ship with us</h2><a className="plink" href={links.href("warehouses")}>Warehouse addresses →</a></div>
         <CodeBox data={data} />
@@ -397,37 +399,87 @@ export function TrackView({ data, links, query }: ViewProps) {
   );
 }
 
-const warehouseChoices = ["Guangzhou", "Yiwu", "Shishi", "Hong Kong", "Tongda Air Cargo", "Not sure"];
+/** Short supplier message in Chinese for WeChat (Em, 2026-12-04). */
+function supplierMessageChinese(b: { mark: string; item: string; address: string; phone: string }) {
+  return [
+    "您好！请把货物寄到以下仓库：",
+    "",
+    b.address,
+    "",
+    `唛头（每一箱都要写）：${b.mark}`,
+    `品名：${b.item}`,
+    `客户电话：${b.phone}`,
+    "",
+    "请在箱内附上装箱单（中文品名、材质、数量、重量、供应商电话）。",
+    "发货后请把快递公司和快递单号发给我。谢谢！",
+  ].join("\n");
+}
+
+function BookingDone({ data, links, booking }: { data: PortalData; links: PortalLinks; booking: PortalBooking }) {
+  const code = data.customer.customer_code;
+  const air = /air/i.test(booking.service);
+  const mark = air ? `AIR ${code}` : booking.warehouse === "Hong Kong" ? hongKongMark(code) : code;
+  const item = booking.item;
+  const address = Object.hasOwn(warehouseAddresses, booking.warehouse) ? warehouseAddresses[booking.warehouse as WarehouseName] : "";
+  const english = supplierShipmentMessage({ customerName: data.customer.full_name.split(/\s+/)[0], customerCode: code, service: booking.service, warehouse: booking.warehouse, item, clientPhone: data.customer.mobile });
+  const chinese = supplierMessageChinese({ mark, item, address, phone: data.customer.mobile });
+  const share = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`;
+  return (
+    <>
+      <section className="pcard pbook-done">
+        <h2>✅ Booking approved: {booking.trackingNumber ?? booking.ref}</h2>
+        <p>You can tell your supplier to ship now. Your shipment is in <Link className="plink" href={links.href("shipments")}>My Shipments</Link> and we&apos;ll email you at every step.</p>
+        <dl className="pbook-dl">
+          <div><dt>Service</dt><dd>{booking.service}</dd></div>
+          <div><dt>Item</dt><dd>{booking.itemType ? `${booking.itemType} · ` : ""}{item}</dd></div>
+          <div><dt>Quantity</dt><dd>{booking.quantity}</dd></div>
+          <div><dt>Declared size</dt><dd>{booking.cbm} CBM · {booking.weight} kg</dd></div>
+          <div><dt>Estimated shipping fee</dt><dd>{formatPeso(booking.estimate)}</dd></div>
+          <div><dt>China warehouse</dt><dd>{booking.warehouse}</dd></div>
+        </dl>
+      </section>
+      <section className="pcard">
+        <h2>Shipping mark: write this on every box</h2>
+        <pre className="pbook-mark">{[mark, `Item: ${item}`, `Supplier: ${booking.supplier}`, `PH phone: ${data.customer.mobile}`].join("\n")}</pre>
+        <h2>China warehouse address</h2>
+        <pre className="pbook-addr">{address}</pre>
+      </section>
+      <section className="pcard">
+        <h2>Next steps</h2>
+        <ol className="pbook-steps">
+          <li>Send the message below to your supplier (WeChat or WhatsApp).</li>
+          <li>Your supplier ships to our {booking.warehouse} warehouse with the shipping mark on every box.</li>
+          <li>Upload the courier name and tracking number in <Link className="plink" href={links.href("shipments")}>My Shipments</Link> once your supplier ships.</li>
+          <li>We measure your cargo in China and send your final bill. You pay when it arrives in Malabon.</li>
+        </ol>
+      </section>
+      <section className="pcard">
+        <h2>Message for your supplier (English)</h2>
+        <pre className="pbook-msg">{english}</pre>
+        <div className="pbtns"><CopyButton text={english} label="COPY" className="pbtn pbtn-blue" /><a className="pbtn pbtn-green" href={share(english)} target="_blank" rel="noopener noreferrer">SEND ON WHATSAPP</a></div>
+        <h2>给供应商的信息 (Chinese)</h2>
+        <pre className="pbook-msg">{chinese}</pre>
+        <div className="pbtns"><CopyButton text={chinese} label="COPY FOR WECHAT" className="pbtn pbtn-blue" /><a className="pbtn pbtn-green" href={share(chinese)} target="_blank" rel="noopener noreferrer">SEND ON WHATSAPP</a></div>
+      </section>
+    </>
+  );
+}
 
 export function BookView({ data, links, query }: ViewProps) {
-  const disabled = links.preview;
+  const booking = query.ref ? data.recentBookings.find((b) => b.ref === query.ref) : undefined;
+  if (query.done === "approved" && booking && booking.status === "Approved") return (
+    <>
+      <PageHead title="Book a Shipment" sub="Your booking is approved." />
+      <BookingDone data={data} links={links} booking={booking} />
+    </>
+  );
   return (
     <>
       <PageHead title="Book a Shipment" sub="Tell us what your supplier is sending so we can watch for it. Your name, mobile and code are added automatically." />
-      {query.done === "1" ? <Notice>Booking sent! Your booking number is <b>{query.ref}</b>. We&apos;ll check it and message you on Messenger. It shows under My Shipments while we review it.</Notice> : null}
+      {query.done ? <Notice>We received your booking <b>{query.ref}</b>. <b>Please don&apos;t ship yet.</b> Our team will check your item with the China warehouse and message you once it&apos;s approved. It shows under My Shipments while we review it.</Notice> : null}
       {query.error ? <Notice kind="err">{query.error}</Notice> : null}
-      <form className="pcard pform" method="post" action="/customer/actions/book" encType="multipart/form-data">
-        <ShrinkOnSubmit />
-        <fieldset disabled={disabled}>
-          <div className="pgrid2 tight">
-            <label className="pfield"><span>Sea or air</span><select name="service" defaultValue="sea"><option value="sea">Sea Freight</option><option value="air">Air Freight</option></select></label>
-            <label className="pfield"><span>China warehouse</span><select name="warehouse" defaultValue="Guangzhou">{warehouseChoices.map((w) => <option key={w}>{w}</option>)}</select></label>
-            <label className="pfield"><span>Item</span><input name="item" required maxLength={300} placeholder="e.g. Phone cases" /></label>
-            <label className="pfield"><span>Quantity</span><input name="quantity" required maxLength={120} placeholder="e.g. 6 cartons" /></label>
-            <label className="pfield"><span>Estimated CBM (sea)</span><input name="cbm" inputMode="decimal" placeholder="e.g. 0.5" /></label>
-            <label className="pfield"><span>Estimated weight (kg)</span><input name="weight" required inputMode="decimal" placeholder="e.g. 80" /></label>
-            <label className="pfield"><span>Supplier name or contact</span><input name="supplier" required maxLength={300} placeholder="e.g. Supplier Li · WeChat li88" /></label>
-            <label className="pfield"><span>Item value (₱, optional)</span><input name="itemValue" inputMode="decimal" placeholder="e.g. 25000" /></label>
-            <label className="pfield"><span>In the Philippines</span><select name="deliveryMode" defaultValue="pickup"><option value="pickup">Pickup at Malabon</option><option value="delivery">Deliver to my address</option></select></label>
-            <label className="pfield"><span>Delivery address (if delivery)</span><input name="deliveryAddress" maxLength={400} defaultValue={data.customer.address ?? ""} /></label>
-          </div>
-          <label className="pfield"><span>Product photos (1 to 5, required)</span><input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple required data-shrink="photo" /></label>
-          <label className="pfield"><span>Packing list or supplier invoice (optional)</span><input type="file" name="packing" accept="image/jpeg,image/png,image/webp,application/pdf" data-shrink="doc" /></label>
-          <label className="pfield"><span>Notes (optional)</span><textarea name="notes" maxLength={1000} /></label>
-          <p className="pmuted">Final charges are based on the CBM and weight verified by our China warehouse.</p>
-          <div className="pbtns"><button className="pbtn pbtn-green" type="submit">SEND BOOKING</button></div>
-        </fieldset>
-      </form>
+      <BookForm disabled={links.preview} address={data.customer.address ?? ""} firstShipment={data.shipments.length === 0}
+        prefill={{ service: query.service, item: query.item, cbm: query.cbm, weight: query.weight }} />
     </>
   );
 }

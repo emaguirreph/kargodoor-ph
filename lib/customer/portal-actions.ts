@@ -7,6 +7,9 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { bookingInput } from "@/lib/bookings";
 import { BookingError, clientKey, readUpload, saveBooking } from "@/lib/bookings-server";
 import { bookingMaxPhotos } from "@/lib/booking-rules";
+import { otherItem, publicItems } from "@/lib/public-pricing";
+import { warehouseNames } from "@/lib/warehouse-addresses";
+import { autoApproveBooking } from "@/lib/admin/bookings";
 import { customerSession, customerSessionCookie, requestCookie } from "@/lib/customer/security";
 import { concernTopics } from "@/lib/customer/portal";
 
@@ -76,12 +79,24 @@ export async function sendBooking(request: Request) {
     const form = await request.formData();
     const customer = await db.prepare("SELECT full_name, mobile, email FROM customers WHERE id = ?").bind(account.customer_id).first<{ full_name: string; mobile: string; email: string | null }>();
     if (!customer) throw new BookingError("We couldn't find your account. Please message us on Messenger.");
+    const field = (name: string) => String(form.get(name) ?? "").trim();
+    // Rules of the reworked form (Em, 2026-12-04): every field except the packing list and notes.
+    const itemType = field("itemType");
+    if (itemType !== otherItem && !publicItems.includes(itemType)) throw new BookingError("Please choose your item type from the list.");
+    const restricted = field("restricted");
+    if (restricted !== "Yes" && restricted !== "No") throw new BookingError("Please answer the question about batteries, liquids, chemicals and other restricted goods.");
+    const warehouse = field("warehouse");
+    if (!(warehouseNames as readonly string[]).includes(warehouse)) throw new BookingError("Please choose the China warehouse closest to your supplier.");
+    if (itemType === "Batteries" && warehouse !== "Shishi") throw new BookingError("Only our Shishi warehouse accepts batteries. Please choose Shishi.");
+    if (!((amount(form.get("cbm")) ?? 0) > 0)) throw new BookingError("Please enter the Declared Gross CBM.");
+    if (!((amount(form.get("itemValue")) ?? 0) > 0)) throw new BookingError("Please enter the item value in pesos.");
     const parsed = bookingInput.safeParse({
       fullName: customer.full_name, phone: customer.mobile, email: customer.email ?? "",
       service: String(form.get("service") ?? ""), deliveryMode: String(form.get("deliveryMode") ?? "pickup"),
       deliveryAddress: String(form.get("deliveryAddress") ?? ""), item: String(form.get("item") ?? ""), quantity: String(form.get("quantity") ?? ""),
       cbm: amount(form.get("cbm")) ?? 0, weight: amount(form.get("weight")) ?? 0, itemValue: amount(form.get("itemValue")),
       warehouse: String(form.get("warehouse") ?? ""), supplier: String(form.get("supplier") ?? ""), notes: String(form.get("notes") ?? ""), consent: true,
+      itemType, restricted,
     });
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
@@ -95,7 +110,11 @@ export async function sendBooking(request: Request) {
       input: parsed.data, photos, packing: packing instanceof File && packing.size > 0 ? packing : null,
       key: clientKey(request.headers.get("cf-connecting-ip")), customerId: account.customer_id, source: "portal",
     });
-    return back(request, "/customer/book", { done: "1", ref: saved.ref });
+    // Listed items with "No" to restricted goods become a shipment right away; the rest wait for us.
+    let approved = false;
+    try { approved = Boolean(await autoApproveBooking(db, saved.id)); }
+    catch (error) { console.error("Auto-approve failed", error instanceof Error ? error.message : "Unknown error"); }
+    return back(request, "/customer/book", { done: approved ? "approved" : "1", ref: saved.ref });
   } catch (error) {
     if (!(error instanceof BookingError)) console.error("Portal booking failed", error instanceof Error ? error.message : "Unknown error");
     return back(request, "/customer/book", { error: message(error) });

@@ -26,8 +26,8 @@ export const signupInput = z.object({
   }),
   email: text(254).transform((value) => normalizeCustomerEmail(value))
     .refine((value) => z.string().email().safeParse(value).success, "Please enter a valid email address."),
-  // Not asked on the sign-up form any more (Em, 2026-11-11); still accepted if sent.
-  address: text(400).optional().default(""),
+  // Required again with first + last name (Em, 2026-12-04).
+  address: text(400).min(8, "Please enter your address (house no., street, barangay, city)."),
   shipsWhat: text(300).optional().default(""),
   heardFrom: z.union([z.enum(signupHeardFrom), z.literal("")]).optional().default(""),
   referralCode: text(40).optional().default("").transform((value) => value.toUpperCase())
@@ -55,8 +55,11 @@ export function parseSignupForm(form: FormData) {
   // Bots fill every field; people never see this one.
   if (String(form.get("website") ?? "").trim()) throw new SignupError("We could not send your sign-up. Please message us on Messenger.");
   const value = (name: string) => String(form.get(name) ?? "");
+  if (!value("full_name").trim() && !(value("first_name").trim() && value("last_name").trim()))
+    throw new SignupError("Please enter your first name and last name.");
   const parsed = signupInput.safeParse({
-    fullName: value("full_name"), companyName: value("company_name"), mobile: value("mobile"), email: value("email"),
+    // The form asks first and last name (Em, 2026-12-04); older forms sent one full_name.
+    fullName: value("full_name") || [value("first_name").trim(), value("last_name").trim()].filter(Boolean).join(" "), companyName: value("company_name"), mobile: value("mobile"), email: value("email"),
     address: value("address"), shipsWhat: value("ships_what"), heardFrom: value("heard_from"), referralCode: value("referral_code"),
     password: value("password"), confirmPassword: value("confirm_password"), consent: value("consent"),
   });

@@ -15,10 +15,10 @@ const peso = (amount: number) => `₱${amount.toLocaleString("en-PH", { maximumF
 const num = (value: string) => (value.trim() === "" ? NaN : Number(value));
 
 /** Item dropdown: item names A to Z (no categories) + "My item is not on the list". */
-export function ItemSelect({ id, value, onChange, className, placeholder = "Choose your item" }: { id: string; value: string; onChange: (value: string) => void; className?: string; placeholder?: string }) {
+export function ItemSelect({ id, name, value, onChange, className, placeholder = "Choose your item" }: { id: string; name?: string; value: string; onChange: (value: string) => void; className?: string; placeholder?: string }) {
   const known = !value || value === otherItem || publicItems.includes(value);
   return (
-    <select id={id} className={className} value={value} onChange={(event) => onChange(event.target.value)} required>
+    <select id={id} name={name} className={className} value={value} onChange={(event) => onChange(event.target.value)} required>
       <option value="">{placeholder}</option>
       {!known && <option value={value}>{value}</option>}
       {publicItems.map((name) => <option key={name} value={name}>{name}</option>)}
@@ -267,7 +267,10 @@ export function ShippingCalculator({ leadGate, bookHref, prefill, onCbm }: {
           <p className="kq-promo">First-time client? Special discount up to 5%.<small>Our team adds it to your quotation. Message us to claim it.</small></p>
           {!needsUs && (
             <>
-              <a className="btn btn-green" href={`${bookHref}?${bookParams}`}>BOOK A SHIPMENT <span className="arr">→</span></a>
+              <a className="btn btn-green" href={`${bookHref}?${bookParams}`} onClick={() => {
+                // Kept for after sign-up / sign-in: the portal offers "Continue your booking" with these details.
+                try { localStorage.setItem("kd-book-prefill", JSON.stringify(Object.fromEntries(bookParams))); } catch { /* storage blocked */ }
+              }}>BOOK A SHIPMENT <span className="arr">→</span></a>
               {leadGate && <p className="kq-auth">New client? <Link href="/customer/signup">Sign up</Link> first. Have an account? <Link href="/customer/login">Sign in</Link>.</p>}
             </>
           )}

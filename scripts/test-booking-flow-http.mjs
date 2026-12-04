@@ -255,7 +255,8 @@ try {
   // (Step 10 used up today's 3 bookings for this phone; the same daily limit applies in the portal.)
   sqlRows("UPDATE bookings SET created_at = '2026-01-01T00:00:00.000Z'");
   const book = new FormData();
-  for (const [k, v] of Object.entries({ service: "air", warehouse: "Yiwu", item: "Phone cases", quantity: "3 boxes", cbm: "", weight: "15", supplier: "Supplier Wang", itemValue: "8000", deliveryMode: "pickup", deliveryAddress: "", notes: "" })) book.set(k, v);
+  // Mobile phones need the warehouse's approval: no auto-approve, the booking waits as New.
+  for (const [k, v] of Object.entries({ service: "air", warehouse: "Yiwu", itemType: "Mobile phones", item: "Used phones", quantity: "3 boxes", cbm: "0.05", weight: "15", supplier: "Supplier Wang", itemValue: "8000", deliveryMode: "pickup", deliveryAddress: "", notes: "", restricted: "No" })) book.set(k, v);
   book.append("photos", new Blob([png], { type: "image/png" }), "case.png");
   res = await browser("/customer/actions/book", { method: "POST", body: book });
   assert.equal(res.status, 303, await res.text());
@@ -267,10 +268,45 @@ try {
   assert.ok(html.includes(portalBooking.booking_ref) && html.includes("🔐 Portal"));
   html = await (await get(`/admin/bookings?id=${portalBooking.id}`)).text();
   assert.ok(html.includes("Booked in the customer portal"));
+  assert.ok(html.includes("Item needs warehouse approval"));
   html = await (await browser("/customer/shipments")).text();
   assert.ok(html.includes(portalBooking.booking_ref), "pending booking shows in the portal");
   sqlRows(`UPDATE bookings SET status='Declined' WHERE id='${portalBooking.id}'`);
-  step(`Portal booking ${portalBooking.booking_ref} → admin Bookings with 🔐 Portal tag, already linked to ${approved.customer_code}`);
+  step(`Portal booking ${portalBooking.booking_ref} (approval item) → waits in admin Bookings with 🔐 Portal tag, already linked to ${approved.customer_code}`);
+
+  // 12b. Listed item + "No" to restricted goods → approved on its own, shipment created, confirmation page.
+  const autoBook = new FormData();
+  for (const [k, v] of Object.entries({ service: "sea", warehouse: "Guangzhou", itemType: "Bags", item: "Leather shoulder bags", quantity: "4 cartons", cbm: "0.192", weight: "30", supplier: "Supplier Chen 13800000000", itemValue: "20000", deliveryMode: "pickup", restricted: "No" })) autoBook.set(k, v);
+  autoBook.append("photos", new Blob([png], { type: "image/png" }), "bag.png");
+  res = await browser("/customer/actions/book", { method: "POST", body: autoBook });
+  assert.equal(res.status, 303, await res.text());
+  const autoLocation = res.headers.get("location");
+  assert.match(autoLocation, /\/customer\/book\?done=approved&ref=KDSEA-\d{6}/);
+  const autoRow = sqlRows("SELECT b.status, b.auto_approved, b.item_type, b.restricted_goods, b.estimate_amount, s.tracking_number, s.shipping_charge, s.cargo_item FROM bookings b JOIN shipments s ON s.id = b.shipment_id WHERE b.item_type = 'Bags'")[0];
+  assert.equal(autoRow.status, "Approved"); assert.equal(autoRow.auto_approved, 1); assert.equal(autoRow.restricted_goods, "No");
+  assert.equal(autoRow.estimate_amount, 185400, "estimate uses the admin rate math (₱1,854)");
+  assert.equal(autoRow.shipping_charge, 185400, "shipment charge matches the estimate");
+  assert.equal(autoRow.cargo_item, "Bags");
+  html = await (await browser(new URL(autoLocation, origin).pathname + new URL(autoLocation, origin).search)).text();
+  assert.ok(html.includes("Booking approved") && html.includes(autoRow.tracking_number), "confirmation shows the tracking number");
+  assert.ok(html.includes(approved.customer_code) && html.includes("广州市白云区"), "confirmation shows the shipping mark and Guangzhou address");
+  assert.ok(html.includes("给供应商的信息") && html.includes("wa.me/?text="), "Chinese supplier message + WhatsApp share");
+  assert.ok(html.includes("1,854"), "estimate shown in pesos on the confirmation");
+  step(`Portal booking Bags + No → auto-approved, shipment ${autoRow.tracking_number} ₱1,854, confirmation with mark, address, EN+CN supplier message`);
+
+  // 12c. Same item but "Yes" to restricted goods → waits for the admin; batteries must go to Shishi.
+  const yesBook = new FormData();
+  for (const [k, v] of Object.entries({ service: "sea", warehouse: "Yiwu", itemType: "Batteries", item: "Power banks", quantity: "1 carton", cbm: "0.1", weight: "20", supplier: "Supplier Lin", itemValue: "9000", deliveryMode: "pickup", restricted: "Yes" })) yesBook.set(k, v);
+  yesBook.append("photos", new Blob([png], { type: "image/png" }), "pb.png");
+  res = await browser("/customer/actions/book", { method: "POST", body: yesBook });
+  assert.match(res.headers.get("location"), /error=.*Shishi/, "batteries refused outside Shishi");
+  yesBook.set("warehouse", "Shishi"); yesBook.set("itemType", "Bags");
+  res = await browser("/customer/actions/book", { method: "POST", body: yesBook });
+  assert.match(res.headers.get("location"), /done=1&ref=KDSEA-/);
+  html = await (await get(`/admin/bookings?id=${sqlRows("SELECT id FROM bookings WHERE restricted_goods='Yes'")[0].id}`)).text();
+  assert.ok(html.includes("Client said YES to restricted goods"));
+  sqlRows("UPDATE bookings SET status='Declined' WHERE restricted_goods='Yes'");
+  step("Restricted goods Yes → waits for admin approval; batteries only to Shishi");
 
   // 13. Portal proof of payment for an admin-made shipment (no chat booking) → admin records it.
   const sid3 = randomUUID(), inv3 = randomUUID();

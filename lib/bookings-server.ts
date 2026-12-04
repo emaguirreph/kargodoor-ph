@@ -72,7 +72,7 @@ export async function saveBooking(db: D1Database, { input, photos, packing, key,
   ];
   for (const file of files) if (file.kind === "photo" && file.mime === "application/pdf") throw new BookingError("Product photos must be images (JPEG, PNG or WebP).");
 
-  const estimate = bookingEstimate(input.service, input.cbm, input.weight);
+  const estimate = bookingEstimate(input.service, input.cbm, input.weight, input.itemType || input.item);
   const id = randomUUID();
   const now = new Date().toISOString();
   // The booking number is the shipment's tracking number from day one; approval keeps it.
@@ -87,12 +87,14 @@ export async function saveBooking(db: D1Database, { input, photos, packing, key,
     taken.add(ref);
     const statements: D1PreparedStatement[] = [
       db.prepare(`INSERT INTO bookings (id, booking_ref, full_name, phone, email, service_type, delivery_mode, delivery_address, item_description,
-          quantity_text, est_cbm, est_weight_kg, item_value, china_warehouse, supplier_contact, notes, estimate_amount, status, client_key, customer_id, source, created_at, updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'New',?,?,?,?,?)`)
+          quantity_text, est_cbm, est_weight_kg, item_value, china_warehouse, supplier_contact, notes, estimate_amount, status, client_key, customer_id, source,
+          item_type, restricted_goods, created_at, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'New',?,?,?,?,?,?,?)`)
         .bind(id, ref, input.fullName, input.phone, input.email.toLowerCase() || null, input.service === "sea" ? "Sea Freight" : "Air Freight",
           input.deliveryMode === "delivery" ? "Delivery" : "Pickup", input.deliveryMode === "delivery" ? input.deliveryAddress : null,
           input.item, input.quantity, input.cbm, input.weight, input.itemValue ? Math.round(input.itemValue * 100) : null,
-          input.warehouse, input.supplier, input.notes || null, estimate.amount, key, customerId, source, now, now),
+          input.warehouse, input.supplier, input.notes || null, estimate.amount, key, customerId, source,
+          input.itemType || null, input.restricted || null, now, now),
       ...files.map((file) => db.prepare("INSERT INTO booking_files (id, booking_id, kind, file_name, file_mime, file_size, file_data, uploaded_at) VALUES (?,?,?,?,?,?,?,?)")
         .bind(randomUUID(), id, file.kind, file.name, file.mime, file.bytes.byteLength, file.bytes, now)),
     ];

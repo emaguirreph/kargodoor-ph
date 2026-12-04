@@ -91,7 +91,11 @@ export function SignupForm() {
 
   return (
     <form onSubmit={submit} noValidate={false}>
-      <div className="field"><label htmlFor="su-name">Full name *</label><input id="su-name" name="full_name" autoComplete="name" required minLength={2} maxLength={160} /></div>
+      <div className="two">
+        <div className="field"><label htmlFor="su-first">First name *</label><input id="su-first" name="first_name" autoComplete="given-name" required minLength={1} maxLength={80} /></div>
+        <div className="field"><label htmlFor="su-last">Last name *</label><input id="su-last" name="last_name" autoComplete="family-name" required minLength={1} maxLength={80} /></div>
+      </div>
+      <div className="field"><label htmlFor="su-address">Address *</label><input id="su-address" name="address" autoComplete="street-address" required minLength={8} maxLength={400} placeholder="House no., street, barangay, city, province" /></div>
       <div className="field"><label htmlFor="su-company">Shop or business name <span className="opt">(optional)</span></label><input id="su-company" name="company_name" autoComplete="organization" maxLength={160} /></div>
       <div className="two">
         <div className="field"><label htmlFor="su-mobile">Mobile number *</label><input id="su-mobile" name="mobile" type="tel" inputMode="tel" autoComplete="tel" placeholder="09XX XXX XXXX" required maxLength={20} /></div>
