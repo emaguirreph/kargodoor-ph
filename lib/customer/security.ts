@@ -74,6 +74,8 @@ export async function createCustomerSession(db: D1Database, accountId: string, n
   const expires = new Date(now.getTime() + sessionSeconds * 1000).toISOString();
   await db.prepare("INSERT INTO customer_sessions (id,customer_account_id,token_hash,created_at,expires_at) VALUES (?,?,?,?,?)")
     .bind(randomBytes(16).toString("hex"), accountId, hashSessionToken(token), now.toISOString(), expires).run();
+  // Signing in wakes an account marked inactive after 12 months with no shipment.
+  await db.prepare("UPDATE customers SET inactive_at = NULL WHERE inactive_at IS NOT NULL AND id = (SELECT customer_id FROM customer_accounts WHERE id = ?)").bind(accountId).run();
   return { token, expires };
 }
 

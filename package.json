@@ -23,6 +23,7 @@
     "test:email-verification": "node scripts/test-email-verification.mjs",
     "test:fb-posts": "esbuild tests/fb-posts.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/fb-posts.test.mjs --log-level=warning && node --test .admin-local/fb-posts.test.mjs",
     "test:signup-flow": "node scripts/test-signup-flow-http.mjs",
+    "test:customer-updates": "esbuild tests/customer-updates.test.ts --bundle --platform=node --format=esm --packages=external --alias:@=. --outfile=.admin-local/customer-updates.test.mjs --log-level=warning && node --test .admin-local/customer-updates.test.mjs",
     "test:public-pricing": "esbuild tests/public-pricing.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/public-pricing.test.mjs --log-level=warning && node --test .admin-local/public-pricing.test.mjs"
   },
   "dependencies": {

@@ -18,6 +18,7 @@ import { normalizePhMobile } from "../bookings";
 import { approveSignup, rejectSignup, signupCount, signupDetail, signupsList } from "./signups";
 import { hongKongMark, isHongKongWarehouse } from "../warehouse-addresses";
 import { airItemFor, findItem, itemStatus } from "../public-pricing";
+import { lastTwoExpired } from "../customer/updates";
 
 type Row = Record<string, unknown>;
 export const bookingsPath = "/admin/bookings";
@@ -201,6 +202,8 @@ export async function autoApproveBooking(db: D1Database, bookingId: string) {
   const item = findItem(booking.item_type);
   if (!item || itemStatus(item) !== "ok" || booking.restricted_goods !== "No") return null;
   if (!(warehouses as readonly string[]).includes(String(booking.china_warehouse))) return null;
+  // Two bookings in a row expired with no courier: a person checks the next one (Em, 2026-12-04).
+  if (await lastTwoExpired(db, String(booking.customer_id))) return null;
   const owner = await db.prepare("SELECT id, name, email, role FROM admin_users WHERE role = 'owner' ORDER BY created_at LIMIT 1").first<AdminUser>();
   if (!owner) return null;
   const form = new FormData();
@@ -239,6 +242,7 @@ async function acceptProof(db: D1Database, user: AdminUser, booking: Row | null,
 function bookingFlags(booking: Row, matches: Row[], recent: number) {
   const flags: string[] = [];
   if (booking.source === "portal") flags.push(`<span class="booking-flag ok">🔐 Booked in the customer portal (logged in)</span>`);
+  if (booking.expired_at) flags.push(`<span class="booking-flag bad">⌛ Expired: no courier number after 30 days (the client can reopen it)</span>`);
   if (Number(booking.auto_approved)) flags.push(`<span class="booking-flag ok">⚡ Auto-approved (listed item, no restricted goods)</span>`);
   if (booking.restricted_goods === "Yes") flags.push(`<span class="booking-flag bad">⚠️ Client said YES to restricted goods</span>`);
   if (booking.item_type && itemStatus(booking.item_type) === "approval") flags.push(`<span class="booking-flag warn">🔎 Item needs warehouse approval</span>`);

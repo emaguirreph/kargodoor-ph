@@ -4,6 +4,7 @@ import { MessengerLink } from "@/components/messenger-link";
 import { CopyButton } from "./copy-button";
 import { ShrinkOnSubmit } from "./shrink-on-submit";
 import { BookForm, ContinueBooking } from "./book-form";
+import { supplierMessageChinese } from "@/lib/customer/updates";
 import { ShippingTabs, type ShippingTabWarehouse } from "./shipping-tabs";
 import { WaybillExample } from "./illustrations";
 import { ShippingCalculator } from "@/components/v5/shipping-calculator";
@@ -353,12 +354,19 @@ export function HowToShipView({ data, links }: ViewProps) {
   );
 }
 
-export function ShipmentsView({ data, links }: ViewProps) {
+export function ShipmentsView({ data, links, query }: ViewProps) {
   const active = data.shipments.filter((s) => s.active);
   const history = data.shipments.filter((s) => !s.active);
   return (
     <>
       <PageHead title="My Shipments" sub={<>Your code: <b>{data.customer.customer_code}</b> · {active.length} active, {history.length} done</>} />
+      {query.reopened ? <Notice>Booking <b>{query.reopened}</b> is open again. Send us the courier tracking number once your supplier ships.</Notice> : null}
+      {query.error ? <Notice kind="err">{query.error}</Notice> : null}
+      {data.expiredBookings.length ? <section className="pcard"><h2>Closed bookings</h2><p className="pmuted">We closed these because no courier tracking number came in 30 days. Still shipping? Reopen it in one click.</p>
+        <div className="ptable"><table><thead><tr><th>Booking no.</th><th>Item</th><th>Type</th><th></th></tr></thead><tbody>
+          {data.expiredBookings.map((b) => <tr key={b.ref}><td className="ptn">{b.trackingNumber ?? b.ref}</td><td>{b.item}</td><td>{b.service}</td>
+            <td><form method="post" action="/customer/actions/reopen"><input type="hidden" name="ref" value={b.ref} /><button className="pbtn pbtn-green" type="submit" disabled={links.preview}>REOPEN</button></form></td></tr>)}
+        </tbody></table></div></section> : null}
       {data.bookings.length ? <section className="pcard"><h2>Waiting for approval</h2><p className="pmuted">We&apos;re checking these bookings. Once approved, they show here with live status.</p>
         <div className="ptable"><table><thead><tr><th>Booking no.</th><th>Item</th><th>Type</th><th>Sent</th></tr></thead><tbody>
           {data.bookings.map((b) => <tr key={b.ref}><td className="ptn">{b.ref}</td><td>{b.item}</td><td>{b.service}</td><td>{formatDate(b.createdAt)}</td></tr>)}
@@ -397,22 +405,6 @@ export function TrackView({ data, links, query }: ViewProps) {
       {found ? <ShipmentCard shipment={found} links={links} code={data.customer.customer_code} customer={data.customer} /> : null}
     </>
   );
-}
-
-/** Short supplier message in Chinese for WeChat (Em, 2026-12-04). */
-function supplierMessageChinese(b: { mark: string; item: string; address: string; phone: string }) {
-  return [
-    "您好！请把货物寄到以下仓库：",
-    "",
-    b.address,
-    "",
-    `唛头（每一箱都要写）：${b.mark}`,
-    `品名：${b.item}`,
-    `客户电话：${b.phone}`,
-    "",
-    "请在箱内附上装箱单（中文品名、材质、数量、重量、供应商电话）。",
-    "发货后请把快递公司和快递单号发给我。谢谢！",
-  ].join("\n");
 }
 
 function BookingDone({ data, links, booking }: { data: PortalData; links: PortalLinks; booking: PortalBooking }) {

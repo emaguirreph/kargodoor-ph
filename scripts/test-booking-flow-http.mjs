@@ -20,9 +20,10 @@ source.d1_databases = source.d1_databases.map((d) => ({
   ...(d.binding === "ADMIN_DB" ? { migrations_dir: resolve("migrations/admin") } : {}),
 }));
 writeFileSync(config, JSON.stringify(source));
+const csrfSecret = randomBytes(32).toString("hex");
 const password = randomBytes(24).toString("base64url"), salt = randomBytes(16).toString("hex");
 writeFileSync(resolve(dir, ".dev.vars"),
-  `ADMIN_ORIGIN="${origin}"\nADMIN_LOCAL_DEV="true"\nLOCAL_ADMIN_EMAIL="local-admin@example.test"\nLOCAL_ADMIN_HASH="${salt}:${scryptSync(password, salt, 64).toString("hex")}"\nADMIN_CSRF_SECRET="${randomBytes(32).toString("hex")}"\n`,
+  `ADMIN_ORIGIN="${origin}"\nADMIN_LOCAL_DEV="true"\nLOCAL_ADMIN_EMAIL="local-admin@example.test"\nLOCAL_ADMIN_HASH="${salt}:${scryptSync(password, salt, 64).toString("hex")}"\nADMIN_CSRF_SECRET="${csrfSecret}"\n`,
   { mode: 0o600 });
 const env = { ...process.env, WRANGLER_SEND_METRICS: "false", XDG_CONFIG_HOME: resolve(dir, "config"), WRANGLER_LOG_PATH: resolve(dir, "logs"), WRANGLER_REGISTRY_PATH: resolve(dir, "registry") };
 const cli = (args) => {
@@ -306,6 +307,15 @@ try {
   html = await (await get(`/admin/bookings?id=${sqlRows("SELECT id FROM bookings WHERE restricted_goods='Yes'")[0].id}`)).text();
   assert.ok(html.includes("Client said YES to restricted goods"));
   sqlRows("UPDATE bookings SET status='Declined' WHERE restricted_goods='Yes'");
+
+  // 12d. The 15-minute cron endpoint: only the worker's own signed call runs it.
+  res = await retry(() => fetch(origin + "/api/cron/customer-updates", { method: "POST", headers: { "x-kd-cron": "cron:wrong" } }));
+  assert.equal(res.status, 404, "cron refuses unsigned calls");
+  res = await retry(() => fetch(origin + "/api/cron/customer-updates", { method: "POST", headers: { "x-kd-cron": `cron:${csrfSecret}` } }));
+  assert.equal(res.status, 200, await res.clone().text());
+  const run = await res.json();
+  assert.equal(run.sent, 0, "no RESEND_API_KEY locally: nothing sent, expiry still runs");
+  step(`Cron endpoint: unsigned call refused, signed run OK (${JSON.stringify(run)})`);
   step("Restricted goods Yes → waits for admin approval; batteries only to Shishi");
 
   // 13. Portal proof of payment for an admin-made shipment (no chat booking) → admin records it.

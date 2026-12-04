@@ -10,6 +10,8 @@ import { bookingMaxPhotos } from "@/lib/booking-rules";
 import { otherItem, publicItems } from "@/lib/public-pricing";
 import { warehouseNames } from "@/lib/warehouse-addresses";
 import { autoApproveBooking } from "@/lib/admin/bookings";
+import { resendSender, type EmailEnv } from "@/lib/admin/email-verification";
+import { maxOpenBookings, openBookingCount, reopenBooking, runCustomerUpdates } from "@/lib/customer/updates";
 import { customerSession, customerSessionCookie, requestCookie } from "@/lib/customer/security";
 import { concernTopics } from "@/lib/customer/portal";
 
@@ -79,6 +81,8 @@ export async function sendBooking(request: Request) {
     const form = await request.formData();
     const customer = await db.prepare("SELECT full_name, mobile, email FROM customers WHERE id = ?").bind(account.customer_id).first<{ full_name: string; mobile: string; email: string | null }>();
     if (!customer) throw new BookingError("We couldn't find your account. Please message us on Messenger.");
+    if (await openBookingCount(db, account.customer_id) >= maxOpenBookings)
+      throw new BookingError(`You already have ${maxOpenBookings} open bookings waiting for your supplier. Please send us their courier tracking numbers first, or message us if you need more.`);
     const field = (name: string) => String(form.get(name) ?? "").trim();
     // Rules of the reworked form (Em, 2026-12-04): every field except the packing list and notes.
     const itemType = field("itemType");
@@ -114,6 +118,11 @@ export async function sendBooking(request: Request) {
     let approved = false;
     try { approved = Boolean(await autoApproveBooking(db, saved.id)); }
     catch (error) { console.error("Auto-approve failed", error instanceof Error ? error.message : "Unknown error"); }
+    // Send the "received" or "approved" email now instead of waiting for the 15-minute cron.
+    const { env, ctx: worker } = await getCloudflareContext();
+    const mailEnv = env as unknown as EmailEnv;
+    if (mailEnv.RESEND_API_KEY) worker.waitUntil(runCustomerUpdates(db, resendSender(mailEnv))
+      .catch((error) => console.error("Booking email failed", error instanceof Error ? error.message : "Unknown error")));
     return back(request, "/customer/book", { done: approved ? "approved" : "1", ref: saved.ref });
   } catch (error) {
     if (!(error instanceof BookingError)) console.error("Portal booking failed", error instanceof Error ? error.message : "Unknown error");
@@ -145,4 +154,17 @@ export async function sendConcern(request: Request) {
     if (!(error instanceof BookingError)) console.error("Portal concern failed", error instanceof Error ? error.message : "Unknown error");
     return back(request, "/customer/support", { error: message(error) });
   }
+}
+
+/** Client reopens a booking that expired after 30 days with no courier number. */
+export async function sendReopen(request: Request) {
+  const ctx = await portalRequest(request);
+  if (ctx instanceof Response) return ctx;
+  const { db, account } = ctx;
+  const form = await request.formData();
+  const ref = String(form.get("ref") ?? "").trim().toUpperCase();
+  if (await openBookingCount(db, account.customer_id) >= maxOpenBookings)
+    return back(request, "/customer/shipments", { error: `You already have ${maxOpenBookings} open bookings. Please send us their courier tracking numbers first.` });
+  const ok = /^KD(SEA|AIR)-\d{6}$/.test(ref) && await reopenBooking(db, account.customer_id, ref);
+  return back(request, "/customer/shipments", ok ? { reopened: ref } : { error: "We couldn't reopen that booking. Please message us." });
 }

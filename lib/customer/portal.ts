@@ -37,6 +37,8 @@ export type PortalBooking = {
   ref: string; status: string; service: string; item: string; createdAt: string;
   itemType: string | null; warehouse: string; supplier: string; quantity: string;
   cbm: number; weight: number; /** centavos */ estimate: number; autoApproved: boolean; trackingNumber: string | null;
+  /** Closed after 30 days with no courier number; the client can reopen it. */
+  expired: boolean;
 };
 export type PortalConcern = { topic: string; status: string; message: string; createdAt: string; trackingNumber: string | null; adminNote: string | null };
 
@@ -48,6 +50,8 @@ export type PortalData = {
   bookings: PortalBooking[];
   /** Latest bookings in any status, for the confirmation after Book a Shipment. */
   recentBookings: PortalBooking[];
+  /** Bookings closed after 30 days with no courier number. */
+  expiredBookings: PortalBooking[];
   concerns: PortalConcern[];
   referrals: number;
 };
@@ -110,7 +114,7 @@ export async function loadPortal(db: D1Database, customerId: string): Promise<Po
     db.prepare(`SELECT invoice_id, shipment_id, status, uploaded_at FROM customer_payment_proofs
       WHERE customer_id = ? ORDER BY uploaded_at DESC`).bind(customerId).all<Row>(),
     db.prepare(`SELECT b.booking_ref, b.status, b.service_type, b.item_description, b.created_at, b.item_type, b.china_warehouse, b.supplier_contact,
-        b.quantity_text, b.est_cbm, b.est_weight_kg, b.estimate_amount, b.auto_approved, s.tracking_number
+        b.quantity_text, b.est_cbm, b.est_weight_kg, b.estimate_amount, b.auto_approved, b.expired_at, s.tracking_number
       FROM bookings b LEFT JOIN shipments s ON s.id = b.shipment_id
       WHERE b.customer_id = ? ORDER BY b.created_at DESC LIMIT 20`).bind(customerId).all<Row>(),
     db.prepare(`SELECT c.topic, c.status, c.message, c.created_at, c.admin_note, s.tracking_number FROM customer_concerns c
@@ -163,13 +167,14 @@ export async function loadPortal(db: D1Database, customerId: string): Promise<Po
     ref: String(row.booking_ref), status: String(row.status), service: String(row.service_type), item: String(row.item_description), createdAt: String(row.created_at),
     itemType: str(row.item_type), warehouse: String(row.china_warehouse ?? ""), supplier: String(row.supplier_contact ?? ""), quantity: String(row.quantity_text ?? ""),
     cbm: num(row.est_cbm), weight: num(row.est_weight_kg), estimate: num(row.estimate_amount), autoApproved: Boolean(Number(row.auto_approved)),
-    trackingNumber: str(row.tracking_number),
+    trackingNumber: str(row.tracking_number), expired: Boolean(row.expired_at),
   }));
 
   return {
     customer, shipments, bills,
     bookings: bookings.filter((b) => b.status === "New"),
     recentBookings: bookings.slice(0, 5),
+    expiredBookings: bookings.filter((b) => b.expired),
     concerns: concernRows.results.map((row) => ({ topic: String(row.topic), status: String(row.status), message: String(row.message), createdAt: String(row.created_at), trackingNumber: str(row.tracking_number), adminNote: str(row.admin_note) })),
     referrals: num(referralRow?.n),
   };
