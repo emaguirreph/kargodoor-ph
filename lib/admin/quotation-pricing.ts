@@ -16,8 +16,8 @@ export const seaRatesBeforeNov2026: SeaRateTable = {
   "SENSITIVE - CHEMICALS": { cbmRate: 13000, densityRate: 31 },
   "MOBILE / COMPUTERS / TABLETS": { cbmRate: 10500, densityRate: null },
 };
-/** Current KargoDoor sea rates (from 2026-11-10; values updated to the Nov 13, 2026 rate table). */
-export const seaRates: SeaRateTable = {
+/** KargoDoor sea rates from 2026-11-10 to 2026-12-03 (the Nov 13, 2026 rate table). */
+export const seaRatesNov2026: SeaRateTable = {
   "LOW VALUE GOODS": { cbmRate: 9500, densityRate: 23 },
   "VOLUME GOODS": { cbmRate: 10000, densityRate: 24 },
   COMMODITIES: { cbmRate: 11000, densityRate: 26 },
@@ -25,6 +25,29 @@ export const seaRates: SeaRateTable = {
   "SENSITIVE - BATTERIES": { cbmRate: 18500, densityRate: 44 },
   "SENSITIVE - CHEMICALS": { cbmRate: 15000, densityRate: 36 },
   "MOBILE / COMPUTERS / TABLETS": { cbmRate: 12650, densityRate: 30 },
+};
+/** Current KargoDoor sea rates (from 2026-12-04, Manila): High Value, Batteries, Chemicals and Mobile lowered by Em. */
+export const seaRatesDec2026Date = "2026-12-04";
+export const seaRates: SeaRateTable = {
+  ...seaRatesNov2026,
+  "HIGH VALUE": { cbmRate: 12000, densityRate: 29 },
+  "SENSITIVE - BATTERIES": { cbmRate: 17500, densityRate: 42 },
+  "SENSITIVE - CHEMICALS": { cbmRate: 14500, densityRate: 35 },
+  "MOBILE / COMPUTERS / TABLETS": { cbmRate: 12500, densityRate: 30 },
+};
+/**
+ * 3+ CBM rate (from 2026-12-04, Manila). Low Value, Volume and Commodities
+ * shipments of 3 CBM or more pay this per CBM instead of the list rate.
+ * Just under 3 CBM the charge is capped at the 3 CBM price, so a smaller
+ * shipment never pays more than a 3 CBM one. Their density rate is the 3+ CBM
+ * rate ÷ 425, rounded up (Low ₱22, Volume ₱23, Commodities ₱25 per kg).
+ */
+export const seaBulkRatesEffectiveDate = seaRatesDec2026Date;
+export const seaBulkMinimumCbm = 3;
+export const seaBulkRates: Partial<Record<SeaCategory, number>> = {
+  "LOW VALUE GOODS": 8999,
+  "VOLUME GOODS": 9499,
+  COMMODITIES: 10599,
 };
 /** KD Plus fixed price (>0.05–0.125 CBM): ₱1,400 before 2026-11-10, ₱1,499 from then. Mini and Lite are unchanged. */
 export const kdPlusPriceBeforeNov2026 = 1400;
@@ -43,9 +66,12 @@ export function manilaDate(value?: unknown): string {
 /** True when a record dated pricingDate is priced on the earlier sea rates. */
 export const usesEarlierSeaRates = (pricingDate?: unknown) => manilaDate(pricingDate) < seaRatesEffectiveDate;
 /** KargoDoor sea rates for a record created on pricingDate (default: today). */
-export const seaRatesOn = (pricingDate?: unknown): SeaRateTable => usesEarlierSeaRates(pricingDate) ? seaRatesBeforeNov2026 : seaRates;
+export const seaRatesOn = (pricingDate?: unknown): SeaRateTable => usesEarlierSeaRates(pricingDate) ? seaRatesBeforeNov2026 : manilaDate(pricingDate) < seaRatesDec2026Date ? seaRatesNov2026 : seaRates;
 /** KD Plus fixed price for a record created on pricingDate (default: today). */
 export const kdPlusPriceOn = (pricingDate?: unknown) => usesEarlierSeaRates(pricingDate) ? kdPlusPriceBeforeNov2026 : kdPlusPrice;
+/** 3+ CBM rate for a category on pricingDate (default: today), or null when it has none. */
+export const seaBulkRateOn = (category: SeaCategory, pricingDate?: unknown): number | null =>
+  manilaDate(pricingDate) >= seaBulkRatesEffectiveDate ? seaBulkRates[category] ?? null : null;
 export const itemCategories: Record<string, SeaCategory> = {
   "Bags":"LOW VALUE GOODS","Plastic toys (non-copy)":"LOW VALUE GOODS","Beddings":"LOW VALUE GOODS","Clothes":"LOW VALUE GOODS","Household wares":"LOW VALUE GOODS","Face masks":"LOW VALUE GOODS","Packaging materials":"LOW VALUE GOODS","Plastic products":"LOW VALUE GOODS","Shoes / slippers":"LOW VALUE GOODS","Textile & leather":"LOW VALUE GOODS","Tissue paper":"LOW VALUE GOODS",
   "Construction materials":"VOLUME GOODS","Daily necessities":"VOLUME GOODS","Eyeglasses":"VOLUME GOODS","Office & school supplies":"VOLUME GOODS","Pet supplies / grooming":"VOLUME GOODS","Umbrellas":"VOLUME GOODS",
@@ -79,16 +105,23 @@ export function seaQuote(category: SeaCategory, cbm: number, weight: number, uni
     // Density pricing applies only where the rate table has a ₱/kg rate (from the Nov 13, 2026 table).
     const densityApplies = rate.densityRate !== null && density > 425, densityCharge = rate.densityRate === null ? 0 : weight * rate.densityRate;
     const byDensity = densityApplies && densityCharge > base, freight = byDensity ? densityCharge : base;
-    return { packageTier: byDensity ? "KD Max" : "KD Standard", density, base, volumeCharge, densityCharge, unitCharge, densityApplies, final:freight+unitCharge+transferFeePesos, transferFee:transferFeePesos, pricingMethod: byDensity ? "Density-Based + ₱250/unit" : `₱${rate.cbmRate.toLocaleString("en-PH")}/CBM + ₱250/unit` };
+    return { packageTier: byDensity ? "KD Max" : "KD Standard", cbmRate: rate.cbmRate, bulkRate: false, density, base, volumeCharge, densityCharge, unitCharge, densityApplies, final:freight+unitCharge+transferFeePesos, transferFee:transferFeePesos, pricingMethod: byDensity ? "Density-Based + ₱250/unit" : `₱${rate.cbmRate.toLocaleString("en-PH")}/CBM + ₱250/unit` };
   }
   const tier = cbm <= .01 ? "KD Mini" : cbm <= .05 ? "KD Lite" : cbm <= .125 ? "KD Plus" : "KD Standard";
   const fixed = tier === "KD Mini" ? 250 : tier === "KD Lite" ? 750 : tier === "KD Plus" ? kdPlusPriceOn(pricingDate) : null;
-  const volumeCharge = fixed ?? cbm * rate.cbmRate;
+  const bulkRate = fixed === null ? seaBulkRateOn(category, pricingDate) : null;
+  const listCharge = cbm * rate.cbmRate, bulkCharge = bulkRate === null ? Infinity : Math.max(cbm, seaBulkMinimumCbm) * bulkRate;
+  const bulkApplies = bulkCharge < listCharge;
+  const cbmRate = bulkApplies && cbm >= seaBulkMinimumCbm ? bulkRate! : rate.cbmRate;
+  const volumeCharge = fixed ?? (bulkApplies ? bulkCharge : listCharge);
   const base = fixed ?? Math.max(1700, volumeCharge);
   const densityApplies = density > 425;
-  const densityCharge = weight * rate.densityRate!;
+  // Density rate = CBM rate ÷ 425, rounded up; 3+ CBM shipments use their own (Em, 2026-12-04).
+  const densityRate = bulkApplies ? Math.ceil(bulkRate! / 425) : rate.densityRate!;
+  const densityCharge = weight * densityRate;
   const final = Math.max(base, densityApplies ? densityCharge : 0) + transferFeePesos;
-  return { transferFee:transferFeePesos, packageTier: densityApplies && densityCharge > base ? "KD Max" : tier, density, base, volumeCharge, densityCharge, unitCharge:0, densityApplies, final, pricingMethod:densityApplies && densityCharge > base ? "Density-Based" : fixed ? "Fixed Rate" : "CBM-Based" };
+  const byDensity = densityApplies && densityCharge > base;
+  return { transferFee:transferFeePesos, packageTier: byDensity ? "KD Max" : tier, density, base, volumeCharge, densityCharge, unitCharge:0, densityApplies, final, cbmRate, densityRate, bulkRate: bulkApplies && !byDensity, pricingMethod:byDensity ? "Density-Based" : fixed ? "Fixed Rate" : bulkApplies ? (cbm >= seaBulkMinimumCbm ? "CBM-Based (3+ CBM rate)" : "3+ CBM rate, charged as 3 CBM") : "CBM-Based" };
 }
 export function airQuote(item: AirItem, cbm: number, weight: number, quantity: number) {
   if (!valid(quantity) || !Number.isInteger(quantity) || quantity < 1) throw new Error("Quantity is required.");

@@ -2,7 +2,7 @@
 // importers, so the Page gets followers and shares, not only "rates" posts.
 // Each item has a branded image card (public/fb-cards/<key>.png, made by
 // scripts/make-fb-cards.mjs from this file) and a Taglish caption Em can edit before scheduling.
-// Rates here follow lib/shipping-estimate.mjs (sea KD Mini/Lite/Plus/Standard, ₱19/kg heavy, air ₱500/kg).
+// Rates here follow lib/shipping-estimate.mjs (sea KD Mini/Lite/Plus/Standard, ₱23/kg heavy (admin rates), air ₱500/kg).
 // Keep this file free of imports: the card script reads it directly.
 
 export type FbCategory = "Learning" | "Business" | "Importing" | "Rate comparison" | "Tip" | "Rates" | "Blog";
@@ -92,7 +92,7 @@ ${TAGS}`,
     key: "learning-landed-cost",
     category: "Learning",
     headline: "Landed Cost: totoong puhunan mo",
-    stat: "₱54/pc",
+    stat: "₱55/pc",
     statLabel: "sample landed cost",
     lines: ["Presyo ng item sa supplier", "+ China shipping + KargoDoor freight", "÷ number of pieces"],
     caption: `Alam mo ba ang totoong puhunan mo per piece? 🧮
@@ -104,8 +104,8 @@ Tapos i-divide sa number of pieces.
 
 Sample computation:
 100 pcs × ₱40 = ₱4,000
-Freight (0.1 CBM, KD Plus) = ₱1,400
-Total ₱5,400 ÷ 100 = ₱54 per piece
+Freight (0.1 CBM, KD Plus) = ₱1,499
+Total ₱5,499 ÷ 100 = ₱55 per piece
 
 Diyan mo i-base ang selling price, hindi sa item price lang.
 
@@ -115,14 +115,14 @@ ${TAGS}`,
     key: "learning-heavy-cargo",
     category: "Learning",
     headline: "Bakit minsan by kilo ang singil?",
-    stat: "₱19/kg",
+    stat: "₱23/kg",
     statLabel: "for heavy sea cargo",
     lines: ["Sea freight: by CBM or weight", "Kung mabigat pero maliit, by kilo", "Halimbawa: tiles, metal parts, books"],
     caption: `Bakit minsan by kilo ang sea freight? ⚖️
 
 Usually by CBM (laki ng box) ang sea freight.
 
-Pero kung mabigat pero maliit ang cargo, tulad ng tiles, metal parts o libro, by weight ang computation: ₱19 per kg.
+Pero kung mabigat pero maliit ang cargo, tulad ng tiles, metal parts o libro, by weight ang computation: nagsisimula sa ₱23 per kg.
 
 Kung alin ang mas mataas sa dalawa, yun ang singil. Fair ito para sa lahat ng nasa container.
 

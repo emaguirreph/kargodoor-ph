@@ -278,14 +278,18 @@ export const faqs = [
             <b>KD Lite</b> — Above 0.01 to 0.05 CBM: <b>₱750 Fixed</b>
           </li>
           <li>
-            <b>KD Plus</b> — Above 0.05 to 0.125 CBM: <b>₱1,400 Fixed</b>
+            <b>KD Plus</b> — Above 0.05 to 0.125 CBM: <b>₱1,499 Fixed</b>
           </li>
           <li>
             <b>KD Standard</b> — Above 0.125 CBM: starts at{" "}
-            <b>₱7,999/CBM</b>, minimum charge: <b>₱1,700</b>
+            <b>₱9,500/CBM</b>, minimum charge: <b>₱1,700</b>
           </li>
           <li>
-            <b>KD Max</b> — High-density cargo: starts at <b>₱19/kg</b>,
+            <b>3 CBM and up</b> — starts at <b>₱8,999/CBM</b> (Low Value
+            goods; Volume goods ₱9,499, Commodities ₱10,599)
+          </li>
+          <li>
+            <b>KD Max</b> — High-density cargo: starts at <b>₱23/kg</b>,
             subject to the applicable rate calculation.
           </li>
         </ul>

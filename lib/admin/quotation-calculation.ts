@@ -36,7 +36,6 @@ export function calculateAdminSeaQuote(input: Record<string, unknown>) {
     cbm,
     weight,
     units,
-    cbmRate: rates[category].cbmRate,
     densityRate: rates[category].densityRate,
     ...calculation,
   };
