@@ -2031,9 +2031,9 @@ test("₱30 transfer fee is inside every new admin shipping fee (not the website
   assert.equal(transferFeePesos, 30);
   assert.equal(seaQuote("LOW VALUE GOODS", 0.01, 1).final, 280, "KD Mini ₱250 + ₱30");
   assert.equal(airQuote("Mobile Phones", 0, 0, 1).final, 980, "1 phone ₱950 + ₱30");
-  // The public website calculator keeps the old prices (Em, 2026-11-02).
-  assert.equal(getSeaEstimate(0.01, 1).amount, 250);
-  assert.equal(getAirEstimate(1).amount, 500);
+  // The website estimate now matches the admin price, ₱30 inside (Em's calculator plan, 2026-12-04).
+  assert.equal(getSeaEstimate(0.01, 1).amount, 280);
+  assert.equal(getAirEstimate(1).amount, 530);
 
   // Existing shipments stay at 0; new ones get ₱30 (3000 centavos) by default.
   const customerId = randomUUID();
