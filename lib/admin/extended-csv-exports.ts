@@ -4,6 +4,8 @@ import {
   airPerKgRates,
   airPieceRates,
   itemCategories,
+  seaBulkMinimumCbm,
+  seaBulkRates,
   seaRates,
 } from "./quotation-pricing";
 import { kargoDoorPackageTiers } from "./rates-guide";
@@ -127,7 +129,7 @@ function ratesCsv(date: string) {
       "CBM Rate PHP": seaRates[category].cbmRate,
       "Density Rate PHP": seaRates[category].densityRate ?? "Exempt",
       "Base Rate / Charging Basis": "Per CBM",
-      Rule: "Density pricing applies above 425 kg/CBM.",
+      Rule: `Density pricing applies above 425 kg/CBM.${seaBulkRates[category] ? ` ${seaBulkMinimumCbm}+ CBM: ${seaBulkRates[category]} per CBM, ${Math.ceil(seaBulkRates[category]! / 425)} per kg density.` : ""}`,
     })),
     ...kargoDoorPackageTiers.map((tier) => ({
       Section: "Sea Freight Package Tiers",

@@ -88,7 +88,7 @@ export const guideInsights: Insight[] = [
           "50 × 40 × 30 = 60,000",
           "60,000 ÷ 1,000,000 = 0.06 CBM bawat carton",
           "0.06 × 5 cartons = 0.30 CBM total",
-          "Sa KD Standard rate na ₱7,999 per CBM: 0.30 × ₱7,999 = ₱2,399.70",
+          "Sa KD Standard rate na ₱9,500 per CBM: 0.30 × ₱9,500 = ₱2,850",
         ],
       },
       {
@@ -99,14 +99,15 @@ export const guideInsights: Insight[] = [
         bullets: [
           "KD Mini: hanggang 0.01 CBM, ₱250",
           "KD Lite: hanggang 0.05 CBM, ₱750",
-          "KD Plus: hanggang 0.125 CBM, ₱1,400",
-          "KD Standard: higit 0.125 CBM, ₱7,999 per CBM (minimum ₱1,700)",
+          "KD Plus: hanggang 0.125 CBM, ₱1,499",
+          "KD Standard: higit 0.125 CBM, nagsisimula sa ₱9,500 per CBM (minimum ₱1,700)",
+          "3 CBM pataas: nagsisimula sa ₱8,999 per CBM",
         ],
       },
       {
         heading: "Paano kung mabigat pero maliit?",
         paragraphs: [
-          "May cargo na mabigat para sa laki nito, gaya ng metal parts, tiles, o tools. Para dito, ikinukumpara ang charge by size at by weight, at ang mas mataas ang sinusunod. Sa KargoDoor PH, ito ang KD Max na nagsisimula sa ₱19 per kg.",
+          "May cargo na mabigat para sa laki nito, gaya ng metal parts, tiles, o tools. Para dito, ikinukumpara ang charge by size at by weight, at ang mas mataas ang sinusunod. Sa KargoDoor PH, ito ang KD Max na nagsisimula sa ₱23 per kg.",
           "Tip: laging sukatin ang carton mismo, hindi ang product sa loob. Ang sukat ng carton ang ginagamit sa warehouse.",
         ],
       },
@@ -133,9 +134,10 @@ export const guideInsights: Insight[] = [
         bullets: [
           "KD Mini: hanggang 0.01 CBM, ₱250",
           "KD Lite: hanggang 0.05 CBM, ₱750",
-          "KD Plus: hanggang 0.125 CBM, ₱1,400",
-          "KD Standard: ₱7,999 per CBM, minimum ₱1,700",
-          "KD Max (mabigat na cargo): nagsisimula sa ₱19 per kg",
+          "KD Plus: hanggang 0.125 CBM, ₱1,499",
+          "KD Standard: nagsisimula sa ₱9,500 per CBM, minimum ₱1,700",
+          "3 CBM pataas: nagsisimula sa ₱8,999 per CBM",
+          "KD Max (mabigat na cargo): nagsisimula sa ₱23 per kg",
         ],
       },
       {
@@ -361,7 +363,7 @@ export const guideInsights: Insight[] = [
         heading: "Ang sagot ng KargoDoor PH",
         bullets: [
           "All-in ang rate: freight, customs clearance, duties, taxes, at processing",
-          "Malinaw na rates: KD Mini ₱250, KD Lite ₱750, KD Plus ₱1,400, KD Standard ₱7,999/CBM",
+          "Malinaw na rates: KD Mini ₱250, KD Lite ₱750, KD Plus ₱1,499, KD Standard mula ₱9,500/CBM, 3 CBM pataas mula ₱8,999/CBM",
           "Final charge base sa sukat at timbang sa warehouse, at ipinapakita namin kung by size o by weight",
           "Pickup sa Malabon, at FREE delivery para sa 2 CBM pataas sa loob ng 20 km",
         ],

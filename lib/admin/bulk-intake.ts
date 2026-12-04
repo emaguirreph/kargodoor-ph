@@ -2,7 +2,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { randomUUID } from "node:crypto";
 import { AdminError, authenticate, canMutateAdmin, checkCsrf, csrfToken, type AdminEnv } from "./security";
 import { esc, page } from "./ui";
-import { itemCategories, kdPlusPriceOn, seaQuote, seaRatesOn, transferFeePesos, type SeaCategory } from "./quotation-pricing";
+import { itemCategories, kdPlusPriceOn, seaBulkMinimumCbm, seaBulkRateOn, seaQuote, seaRatesOn, transferFeePesos, type SeaCategory } from "./quotation-pricing";
 import { niHaoDensityThreshold, niHaoPackagePricing, niHaoSeaQuote, niHaoSeaRatesOn } from "./nihao-pricing";
 
 type Row = Record<string, unknown>;
@@ -61,6 +61,7 @@ function pageBody(user: any, env: AdminEnv, customers: Row[], values: Record<str
   const itemOptions = Object.keys(itemCategories).map((item) => `<option value="${esc(item)}">${esc(item)}</option>`).join("");
   const pricing = {
     itemCategories, seaRates: seaRatesOn(), kdPlus: kdPlusPriceOn(), transferFee: transferFeePesos,
+    bulk: { minimumCbm: seaBulkMinimumCbm, rates: Object.fromEntries(Object.keys(seaRatesOn()).map((c) => [c, seaBulkRateOn(c as SeaCategory)]).filter(([, r]) => r !== null)) },
     niHao: { rates: niHaoSeaRatesOn(), densityThreshold: niHaoDensityThreshold, packages: niHaoPackagePricing },
   };
   return page("Bulk Quotation", `<section data-bulk-intake data-pricing="${esc(JSON.stringify(pricing))}">

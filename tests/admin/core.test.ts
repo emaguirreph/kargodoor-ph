@@ -4,7 +4,7 @@ import { niHaoCopyText, niHaoDetailsBox, niHaoFileResponse, readNiHaoDetails, re
 import { kargodoorBankAccounts, nihaoBankAccounts } from "../../lib/admin/bank-accounts";
 import { mutateFinanceCash } from "../../lib/admin/finance-cash";
 import type { D1Database } from "@cloudflare/workers-types";
-import { itemCategories } from "../../lib/admin/quotation-pricing";
+import { itemCategories, seaQuote } from "../../lib/admin/quotation-pricing";
 import { calculateCbmConversion, calculateTotalCbm } from "../../lib/admin/quotation-cbm";
 import { calculateDensity, densityStatus, densityThreshold } from "../../lib/admin/quotation-density";
 import { calculateAdminAirQuote, calculateAdminSeaQuote } from "../../lib/admin/quotation-calculation";
@@ -2031,9 +2031,9 @@ test("₱30 transfer fee is inside every new admin shipping fee (not the website
   assert.equal(transferFeePesos, 30);
   assert.equal(seaQuote("LOW VALUE GOODS", 0.01, 1).final, 280, "KD Mini ₱250 + ₱30");
   assert.equal(airQuote("Mobile Phones", 0, 0, 1).final, 980, "1 phone ₱950 + ₱30");
-  // The public website calculator keeps the old prices (Em, 2026-11-02).
-  assert.equal(getSeaEstimate(0.01, 1).amount, 250);
-  assert.equal(getAirEstimate(1).amount, 500);
+  // The website estimate now matches the admin price, ₱30 inside (Em's calculator plan, 2026-12-04).
+  assert.equal(getSeaEstimate(0.01, 1).amount, 280);
+  assert.equal(getAirEstimate(1).amount, 530);
 
   // Existing shipments stay at 0; new ones get ₱30 (3000 centavos) by default.
   const customerId = randomUUID();
@@ -2581,4 +2581,20 @@ test("Declared CBM and weight typed with a leading dot save like the Verified on
   assert.equal(shipmentSchema.parse({ ...shipmentInput(randomUUID()), cbm: "1,250.5" }).cbm, 1250.5);
   assert.equal(shipmentSchema.safeParse({ ...shipmentInput(randomUUID()), cbm: "0.1234567" }).success, false);
   assert.equal(shipmentSchema.safeParse({ ...shipmentInput(randomUUID()), cbm: "-0.08" }).success, false);
+});
+
+test("Dec 4, 2026 sea rates: 3+ CBM rate and lowered High Value / Batteries / Chemicals / Mobile", () => {
+  const today = "2026-12-04", before = "2026-12-03";
+  assert.equal(seaQuote("LOW VALUE GOODS", 1, 100, 0, today).final, 9530, "under 3 CBM keeps the list rate");
+  assert.equal(seaQuote("LOW VALUE GOODS", 3, 100, 0, today).final, 3 * 8999 + 30, "Low Value 3+ CBM ₱8,999");
+  assert.equal(seaQuote("VOLUME GOODS", 4, 100, 0, today).final, 4 * 9499 + 30, "Volume 3+ CBM ₱9,499");
+  assert.equal(seaQuote("COMMODITIES", 5, 1000, 0, today).final, 5 * 10599 + 30, "Commodities 3+ CBM ₱10,599");
+  assert.equal(seaQuote("LOW VALUE GOODS", 2.9, 100, 0, today).final, 3 * 8999 + 30, "just under 3 CBM is capped at the 3 CBM price");
+  assert.equal(seaQuote("LOW VALUE GOODS", 3, 1500, 0, today).final, 1500 * 22 + 30, "3+ CBM density = ₱22/kg");
+  assert.equal(seaQuote("HIGH VALUE", 3, 100, 0, today).final, 3 * 12000 + 30, "High Value has no 3+ CBM rate");
+  assert.equal(seaQuote("SENSITIVE - BATTERIES", 1, 500, 0, today).final, 500 * 42 + 30, "Batteries density ₱42/kg");
+  assert.equal(seaQuote("SENSITIVE - CHEMICALS", 1, 100, 0, today).final, 14530);
+  assert.equal(seaQuote("MOBILE / COMPUTERS / TABLETS", 1, 100, 2, today).final, 12500 + 500 + 30);
+  assert.equal(seaQuote("LOW VALUE GOODS", 3, 100, 0, before).final, 3 * 9500 + 30, "older records keep their rates");
+  assert.equal(seaQuote("SENSITIVE - BATTERIES", 1, 100, 0, before).final, 18530);
 });

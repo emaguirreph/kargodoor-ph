@@ -216,7 +216,7 @@ function TrackAnswer({ code, act }: { code: string; act: (key: string, data?: Re
 const sizes = [
   { name: "KD Mini", cbm: 0.01, price: 250 },
   { name: "KD Lite", cbm: 0.05, price: 750 },
-  { name: "KD Plus", cbm: 0.125, price: 1400 },
+  { name: "KD Plus", cbm: 0.125, price: 1499 },
 ];
 
 function Calculator({ act }: { act: (key: string, data?: Record<string, string>) => void }) {
