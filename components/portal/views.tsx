@@ -3,15 +3,18 @@ import Link from "next/link";
 import { MessengerLink } from "@/components/messenger-link";
 import { CopyButton } from "./copy-button";
 import { ShrinkOnSubmit } from "./shrink-on-submit";
+import { BookForm, ContinueBooking } from "./book-form";
+import { supplierMessageChinese } from "@/lib/customer/updates";
 import { ShippingTabs, type ShippingTabWarehouse } from "./shipping-tabs";
 import { WaybillExample } from "./illustrations";
+import { ShippingCalculator } from "@/components/v5/shipping-calculator";
 import { kargodoorBankAccounts } from "@/lib/admin/bank-accounts";
 import { riderPickupMessage } from "@/lib/admin/customer-messages";
 import { onceShippedMessage, supplierShipmentMessage } from "@/lib/admin/shipping-instructions";
 import { hongKongMark, malabonWarehouseAddress, warehouseAddresses, type WarehouseName } from "@/lib/warehouse-addresses";
 import {
   concernTopics, formatDate, formatMonth, formatPeso, portalStages, stageIndex,
-  type PortalBill, type PortalData, type PortalShipment,
+  type PortalBill, type PortalBooking, type PortalData, type PortalShipment,
 } from "@/lib/customer/portal";
 
 export const portalSections = [
@@ -20,6 +23,7 @@ export const portalSections = [
   ["how-to-ship", "Shipping Process", "how"],
   ["warehouses", "Warehouses", "house"],
   ["book", "Book a Shipment", "plus"],
+  ["calculator", "Calculator", "calc"],
   ["payments", "Payments", "card"],
   ["refer", "Refer & Earn", "award"],
   ["support", "Support", "chat"],
@@ -45,6 +49,7 @@ const iconPaths: Record<string, ReactNode> = {
   award: <><circle cx="12" cy="8" r="5" /><path d="M9 13l-2 8 5-3 5 3-2-8" /></>,
   house: <path d="M3 21V9l9-6 9 6v12M8 21v-7h8v7" />,
   chat: <path d="M4 5h16v11H8l-4 4z" />,
+  calc: <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M8 7h8M8 11h2M14 11h2M8 15h2M14 15h2M8 18h2M14 18h2" /></>,
   user: <><circle cx="12" cy="8" r="4" /><path d="M4 21c1-4 4-6 8-6s7 2 8 6" /></>,
 };
 export const Icon = ({ name }: { name: string }) => (
@@ -240,6 +245,7 @@ export function DashboardView({ data, links }: ViewProps) {
         </div>
         <a className="pbtn pbtn-green" href={links.href("book")}>+ BOOK A SHIPMENT</a>
       </div>
+      {links.preview ? null : <ContinueBooking href={links.href("book")} />}
       <section className="pcard">
         <div className="prow"><h2>📦 How to ship with us</h2><a className="plink" href={links.href("warehouses")}>Warehouse addresses →</a></div>
         <CodeBox data={data} />
@@ -348,12 +354,19 @@ export function HowToShipView({ data, links }: ViewProps) {
   );
 }
 
-export function ShipmentsView({ data, links }: ViewProps) {
+export function ShipmentsView({ data, links, query }: ViewProps) {
   const active = data.shipments.filter((s) => s.active);
   const history = data.shipments.filter((s) => !s.active);
   return (
     <>
       <PageHead title="My Shipments" sub={<>Your code: <b>{data.customer.customer_code}</b> · {active.length} active, {history.length} done</>} />
+      {query.reopened ? <Notice>Booking <b>{query.reopened}</b> is open again. Send us the courier tracking number once your supplier ships.</Notice> : null}
+      {query.error ? <Notice kind="err">{query.error}</Notice> : null}
+      {data.expiredBookings.length ? <section className="pcard"><h2>Closed bookings</h2><p className="pmuted">We closed these because no courier tracking number came in 30 days. Still shipping? Reopen it in one click.</p>
+        <div className="ptable"><table><thead><tr><th>Booking no.</th><th>Item</th><th>Type</th><th></th></tr></thead><tbody>
+          {data.expiredBookings.map((b) => <tr key={b.ref}><td className="ptn">{b.trackingNumber ?? b.ref}</td><td>{b.item}</td><td>{b.service}</td>
+            <td><form method="post" action="/customer/actions/reopen"><input type="hidden" name="ref" value={b.ref} /><button className="pbtn pbtn-green" type="submit" disabled={links.preview}>REOPEN</button></form></td></tr>)}
+        </tbody></table></div></section> : null}
       {data.bookings.length ? <section className="pcard"><h2>Waiting for approval</h2><p className="pmuted">We&apos;re checking these bookings. Once approved, they show here with live status.</p>
         <div className="ptable"><table><thead><tr><th>Booking no.</th><th>Item</th><th>Type</th><th>Sent</th></tr></thead><tbody>
           {data.bookings.map((b) => <tr key={b.ref}><td className="ptn">{b.ref}</td><td>{b.item}</td><td>{b.service}</td><td>{formatDate(b.createdAt)}</td></tr>)}
@@ -394,37 +407,71 @@ export function TrackView({ data, links, query }: ViewProps) {
   );
 }
 
-const warehouseChoices = ["Guangzhou", "Yiwu", "Shishi", "Hong Kong", "Tongda Air Cargo", "Not sure"];
+function BookingDone({ data, links, booking }: { data: PortalData; links: PortalLinks; booking: PortalBooking }) {
+  const code = data.customer.customer_code;
+  const air = /air/i.test(booking.service);
+  const mark = air ? `AIR ${code}` : booking.warehouse === "Hong Kong" ? hongKongMark(code) : code;
+  const item = booking.item;
+  const address = Object.hasOwn(warehouseAddresses, booking.warehouse) ? warehouseAddresses[booking.warehouse as WarehouseName] : "";
+  const english = supplierShipmentMessage({ customerName: data.customer.full_name.split(/\s+/)[0], customerCode: code, service: booking.service, warehouse: booking.warehouse, item, clientPhone: data.customer.mobile });
+  const chinese = supplierMessageChinese({ mark, item, address, phone: data.customer.mobile });
+  const share = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`;
+  return (
+    <>
+      <section className="pcard pbook-done">
+        <h2>✅ Booking approved: {booking.trackingNumber ?? booking.ref}</h2>
+        <p>You can tell your supplier to ship now. Your shipment is in <Link className="plink" href={links.href("shipments")}>My Shipments</Link> and we&apos;ll email you at every step.</p>
+        <dl className="pbook-dl">
+          <div><dt>Service</dt><dd>{booking.service}</dd></div>
+          <div><dt>Item</dt><dd>{booking.itemType ? `${booking.itemType} · ` : ""}{item}</dd></div>
+          <div><dt>Quantity</dt><dd>{booking.quantity}</dd></div>
+          <div><dt>Declared size</dt><dd>{booking.cbm} CBM · {booking.weight} kg</dd></div>
+          <div><dt>Estimated shipping fee</dt><dd>{formatPeso(booking.estimate)}</dd></div>
+          <div><dt>China warehouse</dt><dd>{booking.warehouse}</dd></div>
+        </dl>
+      </section>
+      <section className="pcard">
+        <h2>Shipping mark: write this on every box</h2>
+        <pre className="pbook-mark">{[mark, `Item: ${item}`, `Supplier: ${booking.supplier}`, `PH phone: ${data.customer.mobile}`].join("\n")}</pre>
+        <h2>China warehouse address</h2>
+        <pre className="pbook-addr">{address}</pre>
+      </section>
+      <section className="pcard">
+        <h2>Next steps</h2>
+        <ol className="pbook-steps">
+          <li>Send the message below to your supplier (WeChat or WhatsApp).</li>
+          <li>Your supplier ships to our {booking.warehouse} warehouse with the shipping mark on every box.</li>
+          <li>Upload the courier name and tracking number in <Link className="plink" href={links.href("shipments")}>My Shipments</Link> once your supplier ships.</li>
+          <li>We measure your cargo in China and send your final bill. You pay when it arrives in Malabon.</li>
+        </ol>
+      </section>
+      <section className="pcard">
+        <h2>Message for your supplier (English)</h2>
+        <pre className="pbook-msg">{english}</pre>
+        <div className="pbtns"><CopyButton text={english} label="COPY" className="pbtn pbtn-blue" /><a className="pbtn pbtn-green" href={share(english)} target="_blank" rel="noopener noreferrer">SEND ON WHATSAPP</a></div>
+        <h2>给供应商的信息 (Chinese)</h2>
+        <pre className="pbook-msg">{chinese}</pre>
+        <div className="pbtns"><CopyButton text={chinese} label="COPY FOR WECHAT" className="pbtn pbtn-blue" /><a className="pbtn pbtn-green" href={share(chinese)} target="_blank" rel="noopener noreferrer">SEND ON WHATSAPP</a></div>
+      </section>
+    </>
+  );
+}
 
 export function BookView({ data, links, query }: ViewProps) {
-  const disabled = links.preview;
+  const booking = query.ref ? data.recentBookings.find((b) => b.ref === query.ref) : undefined;
+  if (query.done === "approved" && booking && booking.status === "Approved") return (
+    <>
+      <PageHead title="Book a Shipment" sub="Your booking is approved." />
+      <BookingDone data={data} links={links} booking={booking} />
+    </>
+  );
   return (
     <>
       <PageHead title="Book a Shipment" sub="Tell us what your supplier is sending so we can watch for it. Your name, mobile and code are added automatically." />
-      {query.done === "1" ? <Notice>Booking sent! Your booking number is <b>{query.ref}</b>. We&apos;ll check it and message you on Messenger. It shows under My Shipments while we review it.</Notice> : null}
+      {query.done ? <Notice>We received your booking <b>{query.ref}</b>. <b>Please don&apos;t ship yet.</b> Our team will check your item with the China warehouse and message you once it&apos;s approved. It shows under My Shipments while we review it.</Notice> : null}
       {query.error ? <Notice kind="err">{query.error}</Notice> : null}
-      <form className="pcard pform" method="post" action="/customer/actions/book" encType="multipart/form-data">
-        <ShrinkOnSubmit />
-        <fieldset disabled={disabled}>
-          <div className="pgrid2 tight">
-            <label className="pfield"><span>Sea or air</span><select name="service" defaultValue="sea"><option value="sea">Sea Freight</option><option value="air">Air Freight</option></select></label>
-            <label className="pfield"><span>China warehouse</span><select name="warehouse" defaultValue="Guangzhou">{warehouseChoices.map((w) => <option key={w}>{w}</option>)}</select></label>
-            <label className="pfield"><span>Item</span><input name="item" required maxLength={300} placeholder="e.g. Phone cases" /></label>
-            <label className="pfield"><span>Quantity</span><input name="quantity" required maxLength={120} placeholder="e.g. 6 cartons" /></label>
-            <label className="pfield"><span>Estimated CBM (sea)</span><input name="cbm" inputMode="decimal" placeholder="e.g. 0.5" /></label>
-            <label className="pfield"><span>Estimated weight (kg)</span><input name="weight" required inputMode="decimal" placeholder="e.g. 80" /></label>
-            <label className="pfield"><span>Supplier name or contact</span><input name="supplier" required maxLength={300} placeholder="e.g. Supplier Li · WeChat li88" /></label>
-            <label className="pfield"><span>Item value (₱, optional)</span><input name="itemValue" inputMode="decimal" placeholder="e.g. 25000" /></label>
-            <label className="pfield"><span>In the Philippines</span><select name="deliveryMode" defaultValue="pickup"><option value="pickup">Pickup at Malabon</option><option value="delivery">Deliver to my address</option></select></label>
-            <label className="pfield"><span>Delivery address (if delivery)</span><input name="deliveryAddress" maxLength={400} defaultValue={data.customer.address ?? ""} /></label>
-          </div>
-          <label className="pfield"><span>Product photos (1 to 5, required)</span><input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple required data-shrink="photo" /></label>
-          <label className="pfield"><span>Packing list or supplier invoice (optional)</span><input type="file" name="packing" accept="image/jpeg,image/png,image/webp,application/pdf" data-shrink="doc" /></label>
-          <label className="pfield"><span>Notes (optional)</span><textarea name="notes" maxLength={1000} /></label>
-          <p className="pmuted">Final charges are based on the CBM and weight verified by our China warehouse.</p>
-          <div className="pbtns"><button className="pbtn pbtn-green" type="submit">SEND BOOKING</button></div>
-        </fieldset>
-      </form>
+      <BookForm disabled={links.preview} address={data.customer.address ?? ""} firstShipment={data.shipments.length === 0}
+        prefill={{ service: query.service, item: query.item, cbm: query.cbm, weight: query.weight }} />
     </>
   );
 }
@@ -622,7 +669,19 @@ export function AccountView({ data, links }: ViewProps) {
   );
 }
 
+export function CalculatorView({ links }: ViewProps) {
+  return (
+    <>
+      <PageHead title="Shipping Calculator" sub="Estimate your shipping cost before you book. The final cost uses the size and weight our China warehouse verifies." />
+      <div className="v5 v5-embed">
+        <ShippingCalculator leadGate={false} bookHref={links.href("book")} />
+      </div>
+    </>
+  );
+}
+
 export const portalViews: Record<PortalSection, (props: ViewProps) => ReactNode> = {
   dashboard: DashboardView, "how-to-ship": HowToShipView, shipments: ShipmentsView, track: TrackView, book: BookView,
   payments: PaymentsView, refer: ReferView, warehouses: WarehousesView, support: SupportView, account: AccountView,
+  calculator: CalculatorView,
 };

@@ -2,6 +2,7 @@
 // public booking endpoints and the admin Bookings page.
 import { z } from "zod";
 import { getAirEstimate, getSeaEstimate } from "./shipping-estimate.mjs";
+import { publicEstimate } from "./public-pricing";
 
 import { bookingWarehouses, normalizeBookingRef, normalizePhMobile } from "./booking-rules";
 export { bookingWarehouses, bookingFileMaxBytes, bookingMaxPhotos, bookingDailyLimit, normalizeBookingRef, normalizePhMobile } from "./booking-rules";
@@ -28,6 +29,9 @@ export const bookingInput = z.object({
   warehouse: z.enum(bookingWarehouses),
   supplier: text(300).min(2, "Please enter your supplier's name or contact."),
   notes: text(1000).optional().default(""),
+  /** Portal only: item name from our list (or "My item is not on the list") and the restricted-goods answer. */
+  itemType: text(120).optional().default(""),
+  restricted: z.enum(["Yes", "No", ""]).optional().default(""),
   consent: z.boolean().refine((value) => value, "Please agree so we can contact you about this booking."),
 }).superRefine((value, ctx) => {
   if (value.deliveryMode === "delivery" && value.deliveryAddress.length < 8)
@@ -37,8 +41,13 @@ export const bookingInput = z.object({
 });
 export type BookingInput = z.infer<typeof bookingInput>;
 
-/** Website calculator estimate in centavos (same math as /rates-calculator). */
-export function bookingEstimate(service: "sea" | "air", cbm: number, weight: number) {
+/**
+ * Booking estimate in centavos. With an item from our list it uses the admin rate math
+ * (lib/public-pricing.ts, same as the calculators); otherwise the older flat estimate.
+ */
+export function bookingEstimate(service: "sea" | "air", cbm: number, weight: number, item?: string) {
+  const priced = item ? publicEstimate(service, item, cbm, weight) : null;
+  if (priced) return { amount: Math.round(priced.amount * 100), tier: priced.packageName };
   const estimate = service === "sea" ? getSeaEstimate(cbm, weight) : getAirEstimate(Math.max(weight, cbm * 167));
   return { amount: Math.round(estimate.amount * 100), tier: estimate.packageName };
 }

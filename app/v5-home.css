@@ -296,3 +296,8 @@ html:has(.v5){font-size:17px}
 
 /* Nav logo: white and green version in dark mode */
 .v5 .logo picture{display:block}
+.v5 .q-blue .field .kq-select{background-color:#fff;color:#0b1f45;border-color:transparent}
+.v5 .qbar .field label{min-height:2.5em;display:flex;align-items:flex-end}
+@media (max-width:880px){.v5 .qbar .field label{min-height:0}}
+.v5 .qbar .kq-select{padding:15px 32px 15px 14px;font-size:1rem;background-position:right 10px center}
+@media (min-width:881px){.v5 .qbar{grid-template-columns:auto 1.35fr 1fr 1fr auto}}

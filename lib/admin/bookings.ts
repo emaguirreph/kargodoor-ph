@@ -17,6 +17,8 @@ import { warehouses } from "./validation";
 import { normalizePhMobile } from "../bookings";
 import { approveSignup, rejectSignup, signupCount, signupDetail, signupsList } from "./signups";
 import { hongKongMark, isHongKongWarehouse } from "../warehouse-addresses";
+import { airItemFor, findItem, itemStatus } from "../public-pricing";
+import { lastTwoExpired } from "../customer/updates";
 
 type Row = Record<string, unknown>;
 export const bookingsPath = "/admin/bookings";
@@ -68,7 +70,10 @@ type Pricing = { item: string; category: string; cbm: number; weight: number; qu
 
 function pricingFrom(booking: Row, source: { get(name: string): string | null }): Pricing {
   const air = booking.service_type === "Air Freight";
-  const item = String(source.get("item") ?? "").trim();
+  // Start from the item type the client chose in the portal, if it is on our list.
+  const chosen = findItem(booking.item_type);
+  const fallback = chosen ? (air ? airItemFor(chosen) : chosen) : "";
+  const item = String(source.get("item") ?? fallback).trim();
   const category = air ? item : (Object.hasOwn(itemCategories, item) ? itemCategories[item] : "");
   const number = (name: string, fallback: unknown) => {
     const raw = source.get(name);
@@ -136,7 +141,7 @@ function approvalMessage(booking: Row, customerCode: string, shipment: Row | nul
   ].join("\n");
 }
 
-async function approveBooking(db: D1Database, user: AdminUser, booking: Row, form: FormData) {
+async function approveBooking(db: D1Database, user: AdminUser, booking: Row, form: FormData, auto = false) {
   if (booking.status !== "New") throw new AdminError("This booking was already reviewed.", 409);
   const pricing = pricingFrom(booking, { get: (name) => (form.has(name) ? String(form.get(name)) : null) });
   if (!pricing.warehouse || !(warehouses as readonly string[]).includes(pricing.warehouse)) throw new AdminError("Choose the China warehouse.");
@@ -175,13 +180,37 @@ async function approveBooking(db: D1Database, user: AdminUser, booking: Row, for
     .bind(shipmentId, customerId, trackingNumber, booking.service_type, pricing.warehouse, pricing.cbm, pricing.weight,
       air ? "Pending Warehouse Receipt" : "Awaiting Supplier Dispatch", amount, typed ? "manual" : "rate",
       price.nihao?.cost ?? null, price.nihao ? "estimate" : null, pricing.item, pricing.category || null, pricing.quantity, description,
-      `Booked in chat: ${String(booking.booking_ref)}`, now, now));
-  statements.push(db.prepare("UPDATE bookings SET status = 'Approved', approved_amount = ?, customer_id = ?, shipment_id = ?, reviewed_by_admin_user_id = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND status = 'New'")
-    .bind(amount, customerId, shipmentId, user.id, now, now, booking.id));
+      `${booking.source === "portal" ? "Booked in the customer portal" : "Booked in chat"}: ${String(booking.booking_ref)}${auto ? " (auto-approved)" : ""}`, now, now));
+  statements.push(db.prepare("UPDATE bookings SET status = 'Approved', approved_amount = ?, customer_id = ?, shipment_id = ?, reviewed_by_admin_user_id = ?, reviewed_at = ?, auto_approved = ?, updated_at = ? WHERE id = ? AND status = 'New'")
+    .bind(amount, customerId, shipmentId, user.id, now, auto ? 1 : 0, now, booking.id));
   statements.push(db.prepare("INSERT INTO activity_log (id, admin_user_id, action, entity_type, entity_id, old_value, new_value, notes, created_at) VALUES (?, ?, 'approve_booking', 'bookings', ?, NULL, ?, ?, ?)")
-    .bind(randomUUID(), user.id, booking.id, JSON.stringify({ booking_ref: booking.booking_ref, customer_code: customerCode, customer_created: !existing, tracking_number: trackingNumber, shipping_charge: amount, basis: price.basis }), `Approved chat booking ${String(booking.booking_ref)}`, now));
+    .bind(randomUUID(), user.id, booking.id, JSON.stringify({ booking_ref: booking.booking_ref, customer_code: customerCode, customer_created: !existing, tracking_number: trackingNumber, shipping_charge: amount, basis: price.basis, auto }), `${auto ? "Auto-approved" : "Approved"} ${booking.source === "portal" ? "portal" : "chat"} booking ${String(booking.booking_ref)}`, now));
   const result = await db.batch(statements);
   if (!result[statements.length - 2]?.meta.changes) throw new AdminError("This booking was already reviewed.", 409);
+  return { trackingNumber, customerCode, amount };
+}
+
+/**
+ * Approves a portal booking on its own (Em, 2026-12-04): only for a logged-in client,
+ * an item from our list that needs no warehouse approval, a "No" to the restricted-goods
+ * question and a real China warehouse. Anything else stays New for the admin.
+ * Recorded under the owner's name, marked auto-approved. Returns null when it must wait.
+ */
+export async function autoApproveBooking(db: D1Database, bookingId: string) {
+  const booking = await db.prepare("SELECT * FROM bookings WHERE id = ?").bind(bookingId).first<Row>();
+  if (!booking || booking.status !== "New" || booking.source !== "portal" || !booking.customer_id) return null;
+  const item = findItem(booking.item_type);
+  if (!item || itemStatus(item) !== "ok" || booking.restricted_goods !== "No") return null;
+  if (!(warehouses as readonly string[]).includes(String(booking.china_warehouse))) return null;
+  // Two bookings in a row expired with no courier: a person checks the next one (Em, 2026-12-04).
+  if (await lastTwoExpired(db, String(booking.customer_id))) return null;
+  const owner = await db.prepare("SELECT id, name, email, role FROM admin_users WHERE role = 'owner' ORDER BY created_at LIMIT 1").first<AdminUser>();
+  if (!owner) return null;
+  const form = new FormData();
+  form.set("item", booking.service_type === "Air Freight" ? airItemFor(item) : item);
+  form.set("warehouse", String(booking.china_warehouse));
+  form.set("customer_id", String(booking.customer_id));
+  return approveBooking(db, owner, booking, form, true);
 }
 
 async function acceptProof(db: D1Database, user: AdminUser, booking: Row | null, form: FormData) {
@@ -213,6 +242,11 @@ async function acceptProof(db: D1Database, user: AdminUser, booking: Row | null,
 function bookingFlags(booking: Row, matches: Row[], recent: number) {
   const flags: string[] = [];
   if (booking.source === "portal") flags.push(`<span class="booking-flag ok">🔐 Booked in the customer portal (logged in)</span>`);
+  if (booking.expired_at) flags.push(`<span class="booking-flag bad">⌛ Expired: no courier number after 30 days (the client can reopen it)</span>`);
+  if (Number(booking.auto_approved)) flags.push(`<span class="booking-flag ok">⚡ Auto-approved (listed item, no restricted goods)</span>`);
+  if (booking.restricted_goods === "Yes") flags.push(`<span class="booking-flag bad">⚠️ Client said YES to restricted goods</span>`);
+  if (booking.item_type && itemStatus(booking.item_type) === "approval") flags.push(`<span class="booking-flag warn">🔎 Item needs warehouse approval</span>`);
+  if (booking.item_type && itemStatus(booking.item_type) === "unlisted") flags.push(`<span class="booking-flag warn">🔎 Item not on our list</span>`);
   flags.push(booking.messenger_confirmed_at
     ? `<span class="booking-flag ok">✅ Confirmed on Messenger</span>`
     : `<span class="booking-flag warn">⏳ Not confirmed on Messenger yet</span>`);
@@ -268,6 +302,7 @@ async function detailPage(db: D1Database, env: AdminEnv, user: AdminUser, id: st
     <dl class="booking-details">
       ${detail("Mobile", booking.phone)}${detail("Email", booking.email)}
       ${detail("Service", booking.service_type)}${detail("China warehouse", booking.china_warehouse)}
+      ${booking.item_type ? detail("Item type (client's choice)", booking.item_type) : ""}${booking.restricted_goods ? detail("Restricted goods (batteries, liquids, chemicals…)?", booking.restricted_goods === "Yes" ? "YES ⚠️ check with the warehouse" : "No") : ""}
       ${detail("Item", booking.item_description)}${detail("Quantity", booking.quantity_text)}
       ${detail("Estimated size", kgCbm(booking))}${detail("Item value", booking.item_value ? pesos(booking.item_value) : "")}
       ${detail("Supplier", booking.supplier_contact)}${detail("In the Philippines", booking.delivery_mode === "Delivery" ? `Delivery · ${String(booking.delivery_address ?? "")}` : "Pickup at Malabon")}

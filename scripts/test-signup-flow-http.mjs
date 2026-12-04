@@ -56,7 +56,7 @@ const signupForm = (values) => {
   return form;
 };
 const maria = {
-  full_name: "Maria Santos", company_name: "Maria's Online Shop", mobile: "0918 555 1234", email: "Maria@Example.test",
+  first_name: "Maria", last_name: "Santos", address: "12 Rizal St, Brgy. Tonsuya, Malabon City", company_name: "Maria's Online Shop", mobile: "0918 555 1234", email: "Maria@Example.test",
   password: "maria-pass-123", confirm_password: "maria-pass-123", consent: "1",
 };
 const login = (identifier, pw) => retry(() => fetch(origin + "/api/customer/login", {
