@@ -820,6 +820,7 @@ test("dashboard meetings: agenda, minutes and tasks agreed", async () => {
   await post({ action: "meeting_task_add", task: "Call 4 quiet quotes", purpose: "Win back", department: "Sales", owner_name: "Admin", deadline: "2026-01-01", priority: "High" });
   html = await (await dashboard(db, admin, "csrf", true)).text();
   assert.match(html, /Minutes · Mon, Dec 7/);
+  assert.match(html, /<details class="mt-notes">\s*<summary><h3>Minutes · /, "meeting minutes start collapsed");
   assert.match(html, /Follow up all past due/);
   assert.match(html, /Call 4 quiet quotes/);
   assert.match(html, /1 open/);

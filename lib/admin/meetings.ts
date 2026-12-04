@@ -285,10 +285,12 @@ export function meetingsPanel(
       ${
         last
           ? `<div class="mt-block">
-              <h3>Minutes · ${esc(meetingTitle(last))}</h3>
-              ${lastAgenda.length ? `<p class="muted">Agenda: ${lastAgenda.map((t) => `${esc(t.topic)}${t.discussed ? " ✓" : ""}`).join(" · ")}</p>` : ""}
-              <div class="mt-minutes">${esc(last.minutes || "No minutes yet.")}</div>
-              <p class="mt-by">${last.minutes_by ? `By ${esc(last.minutes_by)} · ` : ""}${esc(last.updated_at.slice(0, 10))}</p>
+              <details class="mt-notes">
+                <summary><h3>Minutes · ${esc(meetingTitle(last))}</h3><span class="mt-notes-hint">Show notes</span></summary>
+                ${lastAgenda.length ? `<p class="muted">Agenda: ${lastAgenda.map((t) => `${esc(t.topic)}${t.discussed ? " ✓" : ""}`).join(" · ")}</p>` : ""}
+                <div class="mt-minutes">${esc(last.minutes || "No minutes yet.")}</div>
+                <p class="mt-by">${last.minutes_by ? `By ${esc(last.minutes_by)} · ` : ""}${esc(last.updated_at.slice(0, 10))}</p>
+              </details>
               ${pastList}
             </div>`
           : ""
@@ -345,6 +347,15 @@ export const MEETINGS_CSS = `
   .mt-form input,.mt-form select,.mt-form textarea{margin-top:4px;padding:8px}
   .mt-wide,.mt-form-actions{grid-column:1/-1}
   .mt-form-actions button{padding:8px 18px}
+  .mt-notes>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;list-style:none}
+  .mt-notes>summary::-webkit-details-marker{display:none}
+  .mt-notes>summary h3{margin:0}
+  .mt-notes-hint{flex:0 0 auto;font-size:.85rem;font-weight:700;color:#0753ad}
+  .mt-notes-hint::after{content:" ▾"}
+  .mt-notes[open]>summary{margin-bottom:6px}
+  .mt-notes[open] .mt-notes-hint{font-size:0}
+  .mt-notes[open] .mt-notes-hint::before{content:"Hide notes";font-size:.85rem}
+  .mt-notes[open] .mt-notes-hint::after{content:" ▴";font-size:.85rem}
   .mt-minutes{white-space:pre-wrap;background:#fff;border:1px solid #e3ecf2;border-radius:8px;padding:10px 12px;font-size:.92rem}
   .mt-past{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
   .mt-past summary{cursor:pointer}
