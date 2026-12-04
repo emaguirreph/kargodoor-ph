@@ -1,7 +1,7 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { authenticate, type AdminEnv } from "./security";
 import { esc, page } from "./ui";
-import { airItems, airPerKgRates, airPieceRates, airVolumetricFactor, itemCategories, seaRates } from "./quotation-pricing";
+import { airItems, airPerKgRates, airPieceRates, airVolumetricFactor, itemCategories, seaBulkMinimumCbm, seaBulkRates, seaRates } from "./quotation-pricing";
 
 const money = (amount: number) => `₱${amount.toLocaleString("en-PH")}`;
 
@@ -41,7 +41,7 @@ export async function ratesGuidePage(request: Request, envOverride?: AdminEnv): 
       (!query || `${item} ${category}`.toLocaleLowerCase().includes(query)) &&
       (!selectedCategory || category === selectedCategory),
     )
-    .map(([item, category]) => `<tr><td>${esc(item)}</td><td>${esc(category)}</td><td>${money(seaRates[category].cbmRate)} / CBM</td><td>${seaRates[category].densityRate === null ? "Exempt" : `${money(seaRates[category].densityRate)} / kg`}</td></tr>`)
+    .map(([item, category]) => `<tr><td>${esc(item)}</td><td>${esc(category)}</td><td>${money(seaRates[category].cbmRate)} / CBM${seaBulkRates[category] ? `<br><small>${seaBulkMinimumCbm}+ CBM: ${money(seaBulkRates[category]!)} / CBM · ${money(Math.ceil(seaBulkRates[category]! / 425))} / kg density</small>` : ""}</td><td>${seaRates[category].densityRate === null ? "Exempt" : `${money(seaRates[category].densityRate)} / kg`}</td></tr>`)
     .join("") || `<tr><td colspan="4">No matching Sea Freight items.</td></tr>`;
   const categories = Object.keys(seaRates);
 

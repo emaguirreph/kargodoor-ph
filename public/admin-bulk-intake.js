@@ -11,7 +11,9 @@
     const kargoDoorCharge = (category, cbm, kg, count) => {
       if (category === "MOBILE / COMPUTERS / TABLETS") return Math.max(1700, cbm * rates[category].cbmRate) + count * 250 + transferFee;
       const rate = rates[category], fixed = cbm <= .01 ? 250 : cbm <= .05 ? 750 : cbm <= .125 ? kdPlus : 0;
-      const base = fixed || Math.max(1700, cbm * rate.cbmRate), density = kg / cbm > 425 ? kg * rate.densityRate : 0;
+      const bulkRate = (pricing.bulk && pricing.bulk.rates || {})[category], bulkMin = Number(pricing.bulk && pricing.bulk.minimumCbm) || 3;
+      const volume = bulkRate ? Math.min(cbm * rate.cbmRate, Math.max(cbm, bulkMin) * bulkRate) : cbm * rate.cbmRate;
+      const base = fixed || Math.max(1700, volume), density = kg / cbm > 425 ? kg * (bulkRate && volume < cbm * rate.cbmRate ? Math.ceil(bulkRate / 425) : rate.densityRate) : 0;
       return Math.max(base, density) + transferFee;
     };
     // Same rules as niHaoSeaQuote() in lib/admin/nihao-pricing.ts.
