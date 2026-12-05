@@ -96,6 +96,8 @@ function database(includePhase1 = true) {
   sql.exec(readFileSync("migrations/admin/0041_client_source_referrals.sql", "utf8"));
   sql.exec(readFileSync("migrations/admin/0049_discount_additional_fee.sql", "utf8"));
   sql.exec(readFileSync("migrations/admin/0051_meetings.sql", "utf8"));
+  if (includePhase1)
+    sql.exec(readFileSync("migrations/admin/0055_lead_followups.sql", "utf8"));
   const user = randomUUID();
   sql
     .prepare("INSERT INTO admin_users VALUES (?,?,?,?,?,?)")

@@ -188,11 +188,13 @@ export async function readAttention(db: D1Database) {
     .all<{ id: string; tracking_number: string | null; full_name: string; status: string; nihao_cost: string | null; nihao_cost_source: string | null }>();
 
   const referrals = await readReferralsToPay(db);
+  const { readDueFollowups } = await import("./lead-followups");
+  const followups = await readDueFollowups(db);
   // Only things waiting on us to act. New leads already have their own red
   // number next to Leads, and shipments at Malabon show in the Shipments
   // pipeline below, so they are not counted here.
-  const total = simple.unbilled.results.length + collections.length + niHaoDue.length + referrals.length;
-  return { today, summary, unpaid, collections, simple, niHaoDue, referrals, total, niHaoExpenseCategory };
+  const total = simple.unbilled.results.length + collections.length + niHaoDue.length + referrals.length + followups.length;
+  return { today, summary, unpaid, collections, simple, niHaoDue, referrals, followups, total, niHaoExpenseCategory };
 }
 
 export async function dashboard(
@@ -204,7 +206,7 @@ export async function dashboard(
   referralPaid = false,
   meetingSaved = "",
 ) {
-  const { today, summary, unpaid, collections, simple, niHaoDue, referrals, niHaoExpenseCategory } = await readAttention(db);
+  const { today, summary, unpaid, collections, simple, niHaoDue, referrals, followups, niHaoExpenseCategory } = await readAttention(db);
   void today;
   const { financePesos } = await import("./finance-summary");
   const { referralPayForm, nth } = await import("./partner-split");
@@ -347,6 +349,15 @@ export async function dashboard(
           ? referralPayForm(item, { path: "/admin/customers", csrf: referralCsrf, back: "dashboard" })
           : `<span class="finance-number">${esc(pesos(item.commission))}</span>`,
       ]))),
+    },
+    {
+      show: followups.length > 0,
+      n: followups.length,
+      id: "attention-followups",
+      label: `${plural(followups.length, "lead follow-up", "lead follow-ups")} due today`,
+      detail: "Message ready on the Leads page. Send it from WhatsApp or Messenger, then tap Sent.",
+      href: "/admin/leads#followups",
+      action: "Open",
     },
   ].filter((item) => item.show);
 
