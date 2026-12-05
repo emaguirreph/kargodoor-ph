@@ -79,9 +79,10 @@
     if (!window.fetch || !document.querySelector("[data-leads-count]")) return;
     const attention = document.querySelector("[data-attention-count]") ? getJson("/admin/dashboard?count=1") : Promise.resolve(null);
     Promise.all([getJson("/admin/leads?count=1"), getJson("/admin/bookings?count=1"), attention]).then(([leads, bookings, dash]) => {
-      const n = Number(leads && leads.toContact) || 0, b = (Number(bookings && bookings.bookings) || 0) + (Number(bookings && bookings.concerns) || 0) + (Number(bookings && bookings.signups) || 0), p = Number(bookings && bookings.proofs) || 0;
+      // Leads number = new leads to contact + follow-ups due today (lead-followups, 2026-12-05).
+      const n = (Number(leads && leads.toContact) || 0) + (Number(leads && leads.followups) || 0), b = (Number(bookings && bookings.bookings) || 0) + (Number(bookings && bookings.concerns) || 0) + (Number(bookings && bookings.signups) || 0), p = Number(bookings && bookings.proofs) || 0;
       const a = Number(dash && dash.total) || 0;
-      const leadsShown = showCount("[data-leads-count]", n, n + " lead" + (n === 1 ? "" : "s") + " to contact");
+      const leadsShown = showCount("[data-leads-count]", n, n + " lead" + (n === 1 ? "" : "s") + " to contact or follow up");
       const attentionShown = showCount("[data-attention-count]", a, a + " item" + (a === 1 ? "" : "s") + " need attention");
       // The Dashboard number already counts new leads, so the phone total does not add them twice.
       const total = (attentionShown || leadsShown)
