@@ -124,7 +124,7 @@ export function Footer() {
             </div>
           </div>
         </div>
-        <div className="wrap copy">© 2026 KARGODOOR PH. ALL RIGHTS RESERVED.</div>
+        <div className="wrap copy">© 2026 KARGODOOR PH. ALL RIGHTS RESERVED. · <Link href="/privacy-policy">PRIVACY</Link> · <Link href="/terms">TERMS</Link> · <Link href="/data-deletion">DATA DELETION</Link></div>
       </footer>
 
       <ChatAssistant />

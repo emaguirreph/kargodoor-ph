@@ -41,6 +41,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "monthly",
       priority: 0.8,
     },
+    ...["/privacy-policy", "/terms", "/data-deletion"].map((path) => ({
+      url: baseUrl + path,
+      lastModified: new Date(),
+      changeFrequency: "yearly" as const,
+      priority: 0.2,
+    })),
     {
       url: baseUrl + "/contact-us",
       lastModified: new Date(),
