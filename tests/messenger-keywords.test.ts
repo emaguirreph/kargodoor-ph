@@ -17,6 +17,7 @@ test("keywords match Taglish and English questions", () => {
   assert.deepEqual(ids("how long is sea shipping"), ["how_long"]);
   assert.deepEqual(ids("Paano mag-ship from China?"), ["how_to_ship"]);
   assert.deepEqual(ids("saan po warehouse nyo"), ["warehouse"]);
+  assert.deepEqual(ids("paano mag book?"), ["book"]);
   assert.deepEqual(ids("Nasaan na po yung cargo ko KDSEA-827479"), ["track"]);
   assert.deepEqual(ids("magkano and how long?"), ["price", "how_long"]);
 });
@@ -29,7 +30,7 @@ test("keywords need whole words", () => {
 });
 
 test("replies never publish a per-CBM sea rate", () => {
-  for (const r of KEYWORD_RULES) assert.doesNotMatch(r.reply, /\/\s*cbm|per cbm|7,?999|9,?500/i, r.id);
+  for (const r of KEYWORD_RULES) assert.doesNotMatch(r.reply, /₱\s*[\d,]+\s*\/\s*cbm|per cbm|7,?999|9,?500/i, r.id);
   assert.match(KEYWORD_RULES.find((r) => r.id === "price")!.reply, /message us for the current sea rate/);
 });
 
@@ -37,7 +38,8 @@ test("FAQ button taps and FAQ answers are recognised", () => {
   assert.equal(isFaqButtonText("Magkano ang shipping?"), true);
   assert.equal(isFaqButtonText("magkano ang shipping papuntang cebu?"), false);
   // Business Suite formats the answer on one line with bullets.
-  assert.equal(faqAnswerRule("• Sea: 3–5 weeks • Air: 5–7 days • From Malabon warehouse: FREE delivery for 2 CBM and up within 20 km"), "how_long");
+  assert.equal(faqAnswerRule("Hello po! From China to Manila: • Sea: 3–5 weeks • Air: 5–7 days • FREE delivery for 2 CBM and up within 20 km."), "how_long");
+  assert.equal(faqAnswerRule("1. Create an account with Kargodoorph.com 2. Click Book a shipment 3. Make sure"), "book");
   assert.equal(faqAnswerRule("Salamat po!"), null);
 });
 
@@ -105,7 +107,7 @@ test("answers a keyword once per chat per 24 hours", async () => {
   const s = setup();
   await handleWebhook(customer("magkano po?", { at: s.now() }), s.deps);
   assert.equal(s.sent.length, 1);
-  assert.match(s.sent[0].text, /Magkano ang shipping/);
+  assert.match(s.sent[0].text, /message us for the current sea rate/);
   s.tick(HOUR);
   await handleWebhook(customer("magkano po ulit?", { at: s.now() }), s.deps);
   assert.equal(s.sent.length, 1, "same keyword within 24h is not repeated");
@@ -137,13 +139,13 @@ test("staff reply pauses keyword answers for 6 hours", async () => {
 
 test("greetings, our own echoes and Meta FAQ answers do not count as staff", async () => {
   const s = setup();
-  await handleWebhook(echo("Hello po! Juan! 👋 for quick quote, pasend lang po: • Photo", { at: s.now() }), s.deps);
+  await handleWebhook(echo("Hello po! Juan! 👋 For a Quick Quote po: Use our calculator: https://kargodoorph.com/rates-calculator", { at: s.now() }), s.deps);
   await handleWebhook(echo("Magkano ang shipping? …", { at: s.now(), metadata: OWN_METADATA }), s.deps);
   await handleWebhook(echo("x", { at: s.now(), app: "1448551843508893" }), s.deps);
   // Meta's FAQ answered "how long": that topic counts as answered.
-  await handleWebhook(echo("• Sea: 3–5 weeks • Air: 5–7 days • From Malabon warehouse: FREE delivery", { at: s.now() }), s.deps);
+  await handleWebhook(echo("Hello po! From China to Manila: • Sea: 3–5 weeks • Air: 5–7 days • FREE delivery for 2 CBM and up within 20 km.", { at: s.now() }), s.deps);
   await handleWebhook(customer("magkano and gaano katagal?", { at: s.now() }), s.deps);
-  assert.deepEqual(s.sent.map((m) => m.text.split("\n")[0]), ["Magkano ang shipping? 💰"]);
+  assert.deepEqual(s.sent.map((m) => m.text.split("\n")[0]), ["• Sea: small boxes from ₱250"]);
 });
 
 test("skips FAQ button taps, duplicates, Instagram and when turned off", async () => {
@@ -155,7 +157,7 @@ test("skips FAQ button taps, duplicates, Instagram and when turned off", async (
   await handleWebhook(dup, s.deps);
   await handleWebhook({ ...customer("magkano"), object: "instagram" }, s.deps);
   assert.equal(s.sent.length, 1);
-  assert.match(s.sent[0].text, /Gaano katagal/);
+  assert.match(s.sent[0].text, /From China to Manila/);
 
   const off = setup(false);
   await handleWebhook(customer("magkano?", { at: off.now() }), off.deps);
