@@ -40,15 +40,16 @@ test("messages are Taglish, use first name and item, and carry no prices", () =>
   for (const step of [1, 2, 3, 4]) {
     for (const sales of ["Quotation Sent", "Contacted"]) {
       const text = followupMessage({ ...base, sales_status: sales }, step, "LED lights");
-      assert.match(text, /^Hi Maria!/);
+      assert.match(text, /^(Hi|Hello)( Maria)?!/);
       assert.doesNotMatch(text, /₱|PHP|\d+\s*\/\s*(cbm|kg)/i);
       assert.match(text, /KargoDoor PH$/);
     }
   }
-  assert.match(followupMessage(base, 1, "LED lights"), /quotation namin for your LED lights/);
-  assert.match(followupMessage({ ...base, sales_status: "Contacted" }, 1, ""), /inquiry niyo\./);
-  assert.match(followupMessage(base, 2, "x"), /Sea quotation/);
-  assert.match(followupMessage(base, 3), /No upfront fees po/);
+  assert.match(followupMessage(base, 1, "LED lights"), /^Hello Maria! 😊 Kumusta po\? Nakita nyo na po yung quote\?/);
+  assert.match(followupMessage({ ...base, sales_status: "Contacted" }, 1, ""), /inquiry niyo for your item\. Try nyo po yung calculator namin 🙂 https:\/\/kargodoorph\.com\/rates-calculator/);
+  assert.match(followupMessage(base, 2, "LED lights"), /Sea quotation niyo for your LED lights\./);
+  
+  assert.match(followupMessage(base, 3), /All in Rates and No upfront fees po tayo, bayad lang po kapag dating ng package sa Malabon Warehouse/);
 });
 
 test("phone numbers become WhatsApp/SMS numbers", () => {
@@ -60,7 +61,7 @@ test("phone numbers become WhatsApp/SMS numbers", () => {
 
 test("due list section has WhatsApp link, Sent and Replied buttons, escaped text", () => {
   const html = followupsSection([{ lead: { ...base, full_name: "<b>Maria</b>", followup_started_at: "2026-12-01T00:00:00Z" }, step: 1 }], { path: "/admin/leads", csrf: "c", canWrite: true, leadItem: () => "LED" });
-  assert.match(html, /https:\/\/wa\.me\/639171234567\?text=Hi%20%3Cb%3EMaria/);
+  assert.match(html, /https:\/\/wa\.me\/639171234567\?text=Hello%20%3Cb%3EMaria/);
   assert.match(html, /value="followup-sent"/);
   assert.match(html, /value="followup-replied"/);
   assert.doesNotMatch(html, /<b>Maria<\/b>/);

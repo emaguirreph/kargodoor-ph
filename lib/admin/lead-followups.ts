@@ -93,27 +93,33 @@ function firstName(lead: Row): string {
   return name || "po";
 }
 
-/** Taglish follow-up text for step 1–4. No prices (Em, 2026-12-05). */
+/** Em's own Taglish wording (2026-12-05). No prices. {item} and Sea/Air are filled in when known. */
 export function followupMessage(lead: Row, step: number, item = ""): string {
   const name = firstName(lead);
   const quoted = lead.sales_status === "Quotation Sent";
-  const what = quoted ? "quotation" : "inquiry";
-  const service = lead.service_type === "Air Freight" ? "Air" : lead.service_type === "Sea Freight" ? "Sea" : "";
-  const forItem = item ? ` for your ${item}` : "";
+  const service = lead.service_type === "Air Freight" ? "Air " : lead.service_type === "Sea Freight" ? "Sea " : "";
+  const forItem = ` for your ${item || "item"}`;
+  const sign = "\n\n- KargoDoor PH";
   switch (step) {
     case 1:
       return quoted
-        ? `Hi ${name}! 😊 Nakita niyo na po ba yung quotation namin${forItem}? May tanong po kayo sa rate o process? Reply lang po, sasagutin namin agad.\n\n- KargoDoor PH`
-        : `Hi ${name}! 😊 Follow up lang po sa inquiry niyo${forItem}. Para ma-quote na po namin, i-send lang po ang item photo, quantity, size o CBM, at weight. Sasagutin namin agad!\n\n- KargoDoor PH`;
+        ? `Hello ${name}! 😊 Kumusta po? Nakita nyo na po yung quote? May tanong po kayo sa rate o process? Thank you po!${sign}`
+        : `Hello! 😊 Follow up lang po sa inquiry niyo${forItem}. Try nyo po yung calculator namin 🙂 https://kargodoorph.com/rates-calculator for quick quote po.${sign}`;
     case 2:
-      return `Hi ${name}! Follow up lang po sa ${service ? `${service} ` : ""}${what} niyo${forItem}. Para ma-lock na natin, i-send lang po ang supplier details at kailan ready ang order. Pwede rin po namin kausapin ang supplier niyo. 📦\n\n- KargoDoor PH`;
+      return `Hello ${name}! Follow up lang po sa ${service}${quoted ? "quotation" : "inquiry"} niyo${forItem}. Para ma-lock na natin, i-send lang po ang supplier details at kailan ready ang order. Pwede rin po namin kausapin ang supplier niyo. 📦${sign}`;
     case 3:
-      return `Hi ${name}! Ready na po ba ang order niyo? Pwede niyo na i-send sa China warehouse namin. No upfront fees po, bayad lang pag na-measure na ang cargo. Book here: kargodoorph.com/chat\n\n- KargoDoor PH`;
+      return `Hi ${name}! Ready na po ba ang order niyo? Pwede niyo na i-send sa China warehouse namin. All in Rates and No upfront fees po tayo, bayad lang po kapag dating ng package sa Malabon Warehouse. Thank you po!${sign}`;
     case 4:
-      return `Hi ${name}! Last follow-up na po namin ito para hindi kayo maistorbo 🙏 Next time kayo mag-import from China, reply lang po ng "QUOTE" anytime. Salamat po!\n\n- KargoDoor PH`;
+      return `Hi ${name}! Last follow-up na po namin ito para hindi kayo maistorbo 🙏 Next time kayo mag-import from China, reply lang po ng "QUOTE" anytime. Salamat po!${sign}`;
     default:
       return "";
   }
+}
+
+/** Em's 20-hour Messenger nudge text (2026-12-05), for the automatic nudge once Messenger replies (PR #129) are live. */
+export function messengerNudgeMessage(name: string): string {
+  const first = name.trim().split(/\s+/)[0] || "po";
+  return `Hello ${first}! 😊 Andito pa rin po kami kung may tanong kayo sa shipment niyo from China.\nTry nyo po yung calculator namin 🙂 https://kargodoorph.com/rates-calculator\n\nAll in Rates po tayo - HASSLE-FREE\nNo Upfront Fees - Pay upon Release lang po.\n\n- KargoDoor PH`;
 }
 
 // Follow-up clock on a lead save: starts the first time a lead is contacted, and
