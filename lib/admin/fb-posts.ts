@@ -9,6 +9,7 @@ import {
   REEL_MAX_BYTES, messengerSubscribed, schedulePost, scheduleReel, scheduledOnFacebook, setMessengerSubscription, setupMissing, type SocialEnv, type SocialPage,
 } from "./fb-social";
 import { isEnabled, recentReplies, setEnabled } from "../messenger/d1-store";
+import { NUDGE_MAX_HOURS, NUDGE_MIN_HOURS, NUDGE_REPEAT_DAYS, NUDGE_TEXT, nudgeEnabled, setNudgeEnabled } from "../messenger/nudge";
 import { ADMIN_QUIET_HOURS, KEYWORD_RULES, KEYWORD_WINDOW_HOURS, MAX_REPLIES_PER_CHAT } from "../messenger/keyword-replies";
 
 // FB Posts (Em, 2026-11-24): a 10-day Facebook posting plan in the admin.
@@ -235,10 +236,10 @@ function newPostForm(csrf: string, connected: boolean) {
 // ---------- Messenger keyword replies ----------
 
 async function messengerSection(env: Env, pg: SocialPage | null, csrf: string, canWrite: boolean) {
-  const ruleName = (id: string) => KEYWORD_RULES.find((r) => r.id === id)?.label ?? id;
-  let on = false, replies: Awaited<ReturnType<typeof recentReplies>> = [];
+  const ruleName = (id: string) => id === "nudge" ? "20-hour nudge" : KEYWORD_RULES.find((r) => r.id === id)?.label ?? id;
+  let on = false, nudgeOn = false, replies: Awaited<ReturnType<typeof recentReplies>> = [];
   try {
-    [on, replies] = await Promise.all([isEnabled(env.ADMIN_DB), recentReplies(env.ADMIN_DB, 15)]);
+    [on, nudgeOn, replies] = await Promise.all([isEnabled(env.ADMIN_DB), nudgeEnabled(env.ADMIN_DB), recentReplies(env.ADMIN_DB, 15)]);
   } catch {
     return `<section><h2>Messenger keyword replies</h2><p class="notice">Waiting for the database update (migration 0054).</p></section>`;
   }
@@ -264,6 +265,9 @@ async function messengerSection(env: Env, pg: SocialPage | null, csrf: string, c
   <p class="muted" style="margin:10px 0 0">When a customer types a keyword like "magkano" or "gaano katagal" in Messenger, the Page answers with the FAQ text. Each topic once per chat every ${KEYWORD_WINDOW_HOURS} hours, at most ${MAX_REPLIES_PER_CHAT} answers per chat, and none for ${ADMIN_QUIET_HOURS} hours after someone from KargoDoor replies. The Business Suite auto reply and FAQ stay as they are.</p>
   <p class="notice" style="margin:10px 0 0">Until Meta approves the app (App Review for pages_messaging + business verification), this answers only people with a role on the Meta app, not every customer.</p>
   ${steps}
+  <div class="card" style="margin:10px 0;padding:12px 14px"><div class="fbp-top"><div><b>20-hour follow-up nudge</b><div class="fbp-conn"><span class="fbp-dot${nudgeOn && subscribed ? " ok" : ""}"></span>${nudgeOn && subscribed ? "On" : "Off"}</div></div>${canWrite && pg && pg.token_status === "ok" ? (nudgeOn ? form("nudge_off", "Turn off nudge", true) : form("nudge_on", "Turn on nudge")) : ""}</div>
+  <p class="muted" style="margin:8px 0">When a customer's last message is ${NUDGE_MIN_HOURS} to ${NUDGE_MAX_HOURS} hours old and nobody from KargoDoor wrote in the last ${ADMIN_QUIET_HOURS} hours, the Page sends this once (7 AM to 10 PM Manila, never twice in ${NUDGE_REPEAT_DAYS} days). Meta allows it only inside 24 hours of the customer's last message.</p>
+  <div style="white-space:pre-line;background:#fff;border:1px solid #e1e8f3;border-radius:12px;padding:10px">${esc(NUDGE_TEXT)}</div></div>
   <details class="admin-collapsible card"><summary>Keywords and answers (${KEYWORD_RULES.length})</summary><section><div class="table"><table><thead><tr><th>Topic</th><th>Keywords</th><th>Answer</th></tr></thead><tbody>${keywords}</tbody></table></div></section></details>
   <details class="admin-collapsible card"><summary>Recent keyword replies (${replies.length})</summary><section>${log}</section></details></section>`;
 }
@@ -346,6 +350,14 @@ async function handlePost(env: Env, user: AdminUser, request: Request, origin: s
     await setEnabled(env.ADMIN_DB, on);
     await audit(env, user, `fb posts: messenger keyword replies ${on ? "on" : "off"}`, pg.fb_page_id, r.ok ? "" : r.error);
     return back(user, msg("ok", on ? "Keyword replies are on. Test by messaging the Page from an account with a role on the Meta app." : "Keyword replies are off."));
+  }
+
+  if (action === "nudge_on" || action === "nudge_off") {
+    const on = action === "nudge_on";
+    if (on && (!pg || pg.token_status !== "ok")) return back(user, msg("err", "Connect Messenger first."));
+    await setNudgeEnabled(env.ADMIN_DB, on);
+    await audit(env, user, `fb posts: messenger 20-hour nudge ${on ? "on" : "off"}`, pg?.fb_page_id ?? "", "");
+    return back(user, msg("ok", on ? "20-hour nudge is on. It needs the Page sending messages to the website (keyword replies setup)." : "20-hour nudge is off."));
   }
 
   if (action === "cancel_fb") {

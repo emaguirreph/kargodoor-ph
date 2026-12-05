@@ -17,3 +17,14 @@ WHERE archived_at IS NULL
   AND (contacted_status = 'Yes' OR sales_status IN ('Contacted','Quotation Sent'));
 
 CREATE INDEX idx_leads_followup ON leads(followup_started_at) WHERE followup_started_at IS NOT NULL AND followup_stopped_at IS NULL AND archived_at IS NULL;
+
+-- 20-hour Messenger nudge (Em, 2026-12-05): one row per chat, when the nudge was
+-- last sent and for which customer message (so each quiet chat gets it once).
+-- Uses messenger_threads / messenger_settings from migration 0054.
+CREATE TABLE messenger_nudges (
+  page_id TEXT NOT NULL,
+  psid TEXT NOT NULL,
+  sent_at INTEGER NOT NULL,
+  for_customer_at INTEGER NOT NULL,
+  PRIMARY KEY (page_id, psid)
+);

@@ -24,6 +24,7 @@
     "test:fb-posts": "esbuild tests/fb-posts.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/fb-posts.test.mjs --log-level=warning && node --test .admin-local/fb-posts.test.mjs",
     "test:lead-followups": "esbuild tests/admin/lead-followups.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/lead-followups.test.mjs --log-level=warning && node --test .admin-local/lead-followups.test.mjs",
     "test:messenger": "esbuild tests/messenger-keywords.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/messenger-keywords.test.mjs --log-level=warning && node --test .admin-local/messenger-keywords.test.mjs",
+    "test:messenger-nudge": "esbuild tests/messenger-nudge.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/messenger-nudge.test.mjs --log-level=warning && node --test .admin-local/messenger-nudge.test.mjs",
     "test:signup-flow": "node scripts/test-signup-flow-http.mjs"
   },
   "dependencies": {

@@ -15,6 +15,11 @@
     "FB_APP_ID": "1448551843508893"
   },
 
+  // Every 15 minutes: 20-hour Messenger nudge (off until turned on in Admin → FB Posts).
+  "triggers": {
+    "crons": ["*/15 * * * *"]
+  },
+
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
