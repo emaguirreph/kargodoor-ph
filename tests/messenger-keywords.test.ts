@@ -1,0 +1,174 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { KEYWORD_RULES, OWN_METADATA, faqAnswerRule, isFaqButtonText, matchRules } from "../lib/messenger/keyword-replies";
+import { handleWebhook, validSignature, type ReplyStore, type WebhookPayload } from "../lib/messenger/auto-reply";
+
+const ids = (text: string) => matchRules(text).map((r) => r.id);
+const PAGE = "1348315835021469";
+const HOUR = 3600_000;
+
+test("keywords match Taglish and English questions", () => {
+  assert.deepEqual(ids("Magkano po?"), ["price"]);
+  assert.deepEqual(ids("HM po shipping"), ["price"]);
+  assert.deepEqual(ids("presyo per box?"), ["price"]);
+  assert.deepEqual(ids("may minimum po ba?"), ["minimum"]);
+  assert.deepEqual(ids("Gaano katagal bago dumating?"), ["how_long"]);
+  assert.deepEqual(ids("how long is sea shipping"), ["how_long"]);
+  assert.deepEqual(ids("Paano mag-ship from China?"), ["how_to_ship"]);
+  assert.deepEqual(ids("saan po warehouse nyo"), ["warehouse"]);
+  assert.deepEqual(ids("Nasaan na po yung cargo ko KDSEA-827479"), ["track"]);
+  assert.deepEqual(ids("magkano and how long?"), ["price", "how_long"]);
+});
+
+test("keywords need whole words", () => {
+  assert.deepEqual(ids("hmm okay"), []);
+  assert.deepEqual(ids("thank you po!"), []);
+  assert.deepEqual(ids("separate po ba ang delivery"), []); // "rate" inside "separate"
+  assert.deepEqual(ids("Hello"), []);
+});
+
+test("replies never publish a per-CBM sea rate", () => {
+  for (const r of KEYWORD_RULES) assert.doesNotMatch(r.reply, /\/\s*cbm|per cbm|7,?999|9,?500/i, r.id);
+  assert.match(KEYWORD_RULES.find((r) => r.id === "price")!.reply, /message us for the current sea rate/);
+});
+
+test("FAQ button taps and FAQ answers are recognised", () => {
+  assert.equal(isFaqButtonText("Magkano ang shipping?"), true);
+  assert.equal(isFaqButtonText("magkano ang shipping papuntang cebu?"), false);
+  // Business Suite formats the answer on one line with bullets.
+  assert.equal(faqAnswerRule("• Sea: 3–5 weeks • Air: 5–7 days • From Malabon warehouse: FREE delivery for 2 CBM and up within 20 km"), "how_long");
+  assert.equal(faqAnswerRule("Salamat po!"), null);
+});
+
+test("signature check", async () => {
+  const body = '{"object":"page"}';
+  const sig = "sha256=" + createHmac("sha256", "secret123").update(body).digest("hex");
+  assert.equal(await validSignature(body, sig, "secret123"), true);
+  assert.equal(await validSignature(body, sig, "other"), false);
+  assert.equal(await validSignature(body + " ", sig, "secret123"), false);
+  assert.equal(await validSignature(body, null, "secret123"), false);
+  assert.equal(await validSignature(body, sig, ""), false);
+});
+
+// ---------- handler with an in-memory store ----------
+
+function memoryStore(enabled = true) {
+  const seen = new Set<string>();
+  const threads = new Map<string, { admin: number | null }>();
+  const sends = new Map<string, { at: number; source: "bot" | "faq" }>();
+  const logs: { rule: string; ok: boolean; result: string }[] = [];
+  const store: ReplyStore = {
+    enabled: async () => enabled,
+    firstTime: async (mid) => (seen.has(mid) ? false : (seen.add(mid), true)),
+    thread: async (p, u) => ({ lastAdminAt: threads.get(`${p}|${u}`)?.admin ?? null }),
+    noteCustomer: async () => {},
+    noteAdmin: async (p, u, at) => { threads.set(`${p}|${u}`, { admin: at }); },
+    lastSent: async (p, u, r) => sends.get(`${p}|${u}|${r}`)?.at ?? null,
+    sentSince: async (p, u, since) => [...sends.entries()].filter(([k, v]) => k.startsWith(`${p}|${u}|`) && v.source === "bot" && v.at > since).length,
+    claim: async (p, u, r, at, source) => {
+      const k = `${p}|${u}|${r}`, cur = sends.get(k);
+      if (source === "bot" && cur && cur.at > at - 24 * HOUR) return false;
+      sends.set(k, { at, source });
+      return true;
+    },
+    release: async (p, u, r, at) => { const k = `${p}|${u}|${r}`; if (sends.get(k)?.at === at) sends.delete(k); },
+    log: async (row) => { logs.push(row); },
+  };
+  return { store, logs, sends };
+}
+
+let midN = 0;
+const customer = (text: string, opts: { psid?: string; at?: number; quick?: boolean } = {}): WebhookPayload => ({
+  object: "page",
+  entry: [{ id: PAGE, messaging: [{ sender: { id: opts.psid ?? "u1" }, recipient: { id: PAGE }, timestamp: opts.at ?? 0, message: { mid: `m${++midN}`, text, ...(opts.quick ? { quick_reply: { payload: "x" } } : {}) } }] }],
+});
+const echo = (text: string, opts: { psid?: string; at?: number; app?: string; metadata?: string } = {}): WebhookPayload => ({
+  object: "page",
+  entry: [{ id: PAGE, messaging: [{ sender: { id: PAGE }, recipient: { id: opts.psid ?? "u1" }, timestamp: opts.at ?? 0, message: { mid: `e${++midN}`, text, is_echo: true, app_id: opts.app, metadata: opts.metadata } }] }],
+});
+
+function setup(enabled = true) {
+  const mem = memoryStore(enabled);
+  let clock = 1_000_000_000_000;
+  const sent: { psid: string; text: string }[] = [];
+  const deps = {
+    store: mem.store,
+    send: async (_p: string, psid: string, text: string) => { sent.push({ psid, text }); return { ok: true as const }; },
+    appId: "1448551843508893",
+    now: () => clock,
+  };
+  return { ...mem, deps, sent, tick: (ms: number) => { clock += ms; }, now: () => clock };
+}
+
+test("answers a keyword once per chat per 24 hours", async () => {
+  const s = setup();
+  await handleWebhook(customer("magkano po?", { at: s.now() }), s.deps);
+  assert.equal(s.sent.length, 1);
+  assert.match(s.sent[0].text, /Magkano ang shipping/);
+  s.tick(HOUR);
+  await handleWebhook(customer("magkano po ulit?", { at: s.now() }), s.deps);
+  assert.equal(s.sent.length, 1, "same keyword within 24h is not repeated");
+  await handleWebhook(customer("magkano?", { psid: "u2", at: s.now() }), s.deps);
+  assert.equal(s.sent.length, 2, "another customer still gets it");
+  s.tick(24 * HOUR);
+  await handleWebhook(customer("magkano?", { at: s.now() }), s.deps);
+  assert.equal(s.sent.length, 3, "after the window it answers again");
+});
+
+test("at most 2 answers per message and 3 per chat", async () => {
+  const s = setup();
+  await handleWebhook(customer("magkano, may minimum ba, gaano katagal?", { at: s.now() }), s.deps);
+  assert.equal(s.sent.length, 2);
+  await handleWebhook(customer("paano mag ship? saan warehouse?", { at: s.now() }), s.deps);
+  assert.equal(s.sent.length, 3);
+});
+
+test("staff reply pauses keyword answers for 6 hours", async () => {
+  const s = setup();
+  await handleWebhook(echo("Hi po! Ano pong item?", { at: s.now(), app: "263902037430900" }), s.deps);
+  s.tick(HOUR);
+  await handleWebhook(customer("magkano?", { at: s.now() }), s.deps);
+  assert.equal(s.sent.length, 0);
+  s.tick(6 * HOUR);
+  await handleWebhook(customer("magkano?", { at: s.now() }), s.deps);
+  assert.equal(s.sent.length, 1);
+});
+
+test("greetings, our own echoes and Meta FAQ answers do not count as staff", async () => {
+  const s = setup();
+  await handleWebhook(echo("Hello po! Juan! 👋 for quick quote, pasend lang po: • Photo", { at: s.now() }), s.deps);
+  await handleWebhook(echo("Magkano ang shipping? …", { at: s.now(), metadata: OWN_METADATA }), s.deps);
+  await handleWebhook(echo("x", { at: s.now(), app: "1448551843508893" }), s.deps);
+  // Meta's FAQ answered "how long": that topic counts as answered.
+  await handleWebhook(echo("• Sea: 3–5 weeks • Air: 5–7 days • From Malabon warehouse: FREE delivery", { at: s.now() }), s.deps);
+  await handleWebhook(customer("magkano and gaano katagal?", { at: s.now() }), s.deps);
+  assert.deepEqual(s.sent.map((m) => m.text.split("\n")[0]), ["Magkano ang shipping? 💰"]);
+});
+
+test("skips FAQ button taps, duplicates, Instagram and when turned off", async () => {
+  const s = setup();
+  await handleWebhook(customer("Magkano ang shipping?", { at: s.now() }), s.deps);
+  await handleWebhook(customer("magkano", { at: s.now(), quick: true }), s.deps);
+  const dup = customer("gaano katagal po ang air?", { at: s.now() });
+  await handleWebhook(dup, s.deps);
+  await handleWebhook(dup, s.deps);
+  await handleWebhook({ ...customer("magkano"), object: "instagram" }, s.deps);
+  assert.equal(s.sent.length, 1);
+  assert.match(s.sent[0].text, /Gaano katagal/);
+
+  const off = setup(false);
+  await handleWebhook(customer("magkano?", { at: off.now() }), off.deps);
+  assert.equal(off.sent.length, 0);
+});
+
+test("a failed send frees the keyword so it can be tried again", async () => {
+  const s = setup();
+  let fail = true;
+  const deps = { ...s.deps, send: async () => (fail ? { ok: false as const, error: "boom" } : { ok: true as const }) };
+  await handleWebhook(customer("magkano?", { at: s.now() }), deps);
+  assert.equal(s.logs[0].ok, false);
+  fail = false;
+  await handleWebhook(customer("magkano?", { at: s.now() }), deps);
+  assert.equal(s.logs[1].ok, true);
+});
