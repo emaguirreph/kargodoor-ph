@@ -6,8 +6,10 @@ import { blogCaption, fbLibrary, fbRotation, type FbCategory } from "./fb-librar
 import { insights } from "../insights";
 import {
   CALLBACK_PATH, cancelPost, checkTime, connectWithCode, disconnect, loginUrl, mainPage, recentLog,
-  REEL_MAX_BYTES, schedulePost, scheduleReel, scheduledOnFacebook, setupMissing, type SocialEnv, type SocialPage,
+  REEL_MAX_BYTES, messengerSubscribed, schedulePost, scheduleReel, scheduledOnFacebook, setMessengerSubscription, setupMissing, type SocialEnv, type SocialPage,
 } from "./fb-social";
+import { isEnabled, recentReplies, setEnabled } from "../messenger/d1-store";
+import { ADMIN_QUIET_HOURS, KEYWORD_RULES, KEYWORD_WINDOW_HOURS, MAX_REPLIES_PER_CHAT } from "../messenger/keyword-replies";
 
 // FB Posts (Em, 2026-11-24): a 10-day Facebook posting plan in the admin.
 // - One automatic post a day at 7 PM Manila, rotating Learning, Rates, Importing, Blog, Tip,
@@ -16,7 +18,7 @@ import {
 // - "Schedule all" sends every planned post to Facebook's own schedule (Graph API), so posts go
 //   out even if nobody opens the admin. Facebook allows up to 30 days ahead.
 
-type Env = AdminEnv & SocialEnv;
+type Env = AdminEnv & SocialEnv & { MESSENGER_VERIFY_TOKEN?: string };
 type PostRow = {
   id: string; post_date: string; post_time: string; kind: "auto" | "own"; topic: string | null; category: string;
   title: string; caption: string; image_path: string | null; image_id: string | null; link: string | null;
@@ -230,6 +232,42 @@ function newPostForm(csrf: string, connected: boolean) {
   </form></details>`;
 }
 
+// ---------- Messenger keyword replies ----------
+
+async function messengerSection(env: Env, pg: SocialPage | null, csrf: string, canWrite: boolean) {
+  const ruleName = (id: string) => KEYWORD_RULES.find((r) => r.id === id)?.label ?? id;
+  let on = false, replies: Awaited<ReturnType<typeof recentReplies>> = [];
+  try {
+    [on, replies] = await Promise.all([isEnabled(env.ADMIN_DB), recentReplies(env.ADMIN_DB, 15)]);
+  } catch {
+    return `<section><h2>Messenger keyword replies</h2><p class="notice">Waiting for the database update (migration 0054).</p></section>`;
+  }
+  const tokenSet = (env.MESSENGER_VERIFY_TOKEN ?? "").length >= 16;
+  const sub = pg && pg.token_status === "ok" ? await messengerSubscribed(env, pg.id) : null;
+  const subscribed = !!sub && sub.ok && sub.on;
+  const step = (done: boolean, label: string) => `<li>${done ? "✅" : "⬜"} ${label}</li>`;
+  const steps = `<ul style="list-style:none;padding:0;margin:8px 0">
+    ${step(tokenSet, "Cloudflare secret MESSENGER_VERIFY_TOKEN set")}
+    ${step(!!pg && pg.token_status === "ok", "Facebook Page connected (click Connect Messenger to allow messaging)")}
+    ${step(subscribed, `Page sends messages to the website${sub && !sub.ok ? ` <small class="muted">(${esc(sub.error)})</small>` : ""}`)}
+    ${step(on && subscribed, "Keyword replies turned on")}
+  </ul>`;
+  const form = (action: string, label: string, light = false) => `<form method="post" action="${path}" style="margin:0"><input type="hidden" name="csrf" value="${esc(csrf)}"><button name="action" value="${action}"${light ? ' style="background:#fff;color:#a1261d;border:1px solid #e8a19b"' : ""}>${label}</button></form>`;
+  const buttons = canWrite && !setupMissing(env).length
+    ? `<div class="actions" style="margin:0"><a class="button" href="${path}?connect=messenger">Connect Messenger</a>${pg && pg.token_status === "ok" ? (on && subscribed ? form("messenger_off", "Turn off keyword replies", true) : form("messenger_on", "Turn on keyword replies")) : ""}</div>`
+    : "";
+  const keywords = KEYWORD_RULES.map((r) => `<tr><td><b>${esc(r.label)}</b></td><td>${esc(r.keywords.join(", "))}${r.patterns?.length ? ", KDSEA-/KDAIR- numbers" : ""}</td><td style="white-space:pre-line">${esc(r.reply)}</td></tr>`).join("");
+  const log = replies.length
+    ? `<div class="table"><table><thead><tr><th>Time (UTC)</th><th>Answered</th><th>Result</th></tr></thead><tbody>${replies.map((r) => `<tr><td>${esc(r.created_at)}</td><td>${esc(ruleName(r.rule))}</td><td>${r.ok ? "Sent" : `<span style="color:#a1261d">${esc(r.result)}</span>`}</td></tr>`).join("")}</tbody></table></div>`
+    : '<p class="muted">No keyword replies yet.</p>';
+  return `<section><div class="fbp-top"><div><h2 style="margin:0">Messenger keyword replies</h2><div class="fbp-conn"><span class="fbp-dot${on && subscribed ? " ok" : ""}"></span>${on && subscribed ? "On" : "Off"}</div></div>${buttons}</div>
+  <p class="muted" style="margin:10px 0 0">When a customer types a keyword like "magkano" or "gaano katagal" in Messenger, the Page answers with the FAQ text. Each topic once per chat every ${KEYWORD_WINDOW_HOURS} hours, at most ${MAX_REPLIES_PER_CHAT} answers per chat, and none for ${ADMIN_QUIET_HOURS} hours after someone from KargoDoor replies. The Business Suite auto reply and FAQ stay as they are.</p>
+  <p class="notice" style="margin:10px 0 0">Until Meta approves the app (App Review for pages_messaging + business verification), this answers only people with a role on the Meta app, not every customer.</p>
+  ${steps}
+  <details class="admin-collapsible card"><summary>Keywords and answers (${KEYWORD_RULES.length})</summary><section><div class="table"><table><thead><tr><th>Topic</th><th>Keywords</th><th>Answer</th></tr></thead><tbody>${keywords}</tbody></table></div></section></details>
+  <details class="admin-collapsible card"><summary>Recent keyword replies (${replies.length})</summary><section>${log}</section></details></section>`;
+}
+
 async function listingPage(env: Env, user: AdminUser, url: URL, origin: string) {
   const canWrite = canMutateAdmin(user);
   const csrf = csrfToken(env, user.id, path);
@@ -268,6 +306,7 @@ async function listingPage(env: Env, user: AdminUser, url: URL, origin: string) 
 
   const mix = fbRotation.map((c) => `<span class="fbp-badge">${esc(c)}</span>`).join("");
   const log = connected || pg ? (await recentLog(env, 12)) : [];
+  const messenger = missing.length ? "" : await messengerSection(env, pg, csrf, canWrite);
   const body = `${CSS}${notice}
   <section><div class="fbp-top"><div>${connection}</div><div class="actions" style="margin:0">${scheduleAll}${connectButton}</div></div>
   <p class="muted" style="margin:12px 0 0">One post a day at 7:00 PM for the next ${PLAN_DAYS} days, made for you. Check the captions, change anything you like, then click Schedule all. Facebook posts them even if nobody opens the admin.</p>
@@ -275,6 +314,7 @@ async function listingPage(env: Env, user: AdminUser, url: URL, origin: string) 
   ${canWrite ? newPostForm(csrf, connected) : ""}
   <section><h2>Next ${PLAN_DAYS} days</h2><div class="fbp-list">${rows.length ? rows.map((r) => postCard(r, csrf, canWrite, connected)).join("") : '<p class="muted">No posts planned.</p>'}</div></section>
   ${connected ? `<section><h2>On Facebook now</h2><p class="muted">Everything waiting in the Page's Facebook schedule, including posts made in Business Suite. Cancel works only for posts made here.</p>${onFacebook}</section>` : ""}
+  ${messenger}
   ${pg ? `<details class="admin-collapsible card"><summary>Facebook activity (last ${log.length})</summary><section><div class="table"><table><thead><tr><th>Time (UTC)</th><th>Action</th><th>Result</th></tr></thead><tbody>${log.map((l) => `<tr><td>${esc(l.created_at)}</td><td>${esc(l.action)}${l.request ? `<br><small class="muted">${esc(l.request)}</small>` : ""}</td><td>${esc(l.result ?? "")}</td></tr>`).join("")}</tbody></table></div>${canWrite ? `<form method="post" action="${path}" class="actions"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="page_id" value="${pg.id}"><button name="action" value="disconnect" style="background:#fff;color:#a1261d;border:1px solid #e8a19b">Disconnect Facebook</button></form>` : ""}</section></details>` : ""}
   <script src="/admin-image-shrink.js" defer></script><script src="/admin-fb-posts.js" defer></script>`;
   return page("FB Posts", body, user.name, 200, {}, canWrite);
@@ -295,6 +335,17 @@ async function handlePost(env: Env, user: AdminUser, request: Request, origin: s
     if (Number.isInteger(pageId) && pageId > 0) await disconnect(env, pageId);
     await audit(env, user, "fb posts: disconnected facebook", String(pageId), "");
     return back(user, msg("ok", "Facebook disconnected. Posts already on Facebook stay scheduled."));
+  }
+
+  if (action === "messenger_on" || action === "messenger_off") {
+    const on = action === "messenger_on";
+    if (!pg || pg.token_status !== "ok") return back(user, msg("err", "Connect Messenger first."));
+    if (on && (env.MESSENGER_VERIFY_TOKEN ?? "").length < 16) return back(user, msg("err", "Set the MESSENGER_VERIFY_TOKEN secret in Cloudflare first."));
+    const r = await setMessengerSubscription(env, pg.id, on);
+    if (!r.ok && on) return back(user, msg("err", `${r.error} If it mentions permission, click Connect Messenger and allow every permission.`));
+    await setEnabled(env.ADMIN_DB, on);
+    await audit(env, user, `fb posts: messenger keyword replies ${on ? "on" : "off"}`, pg.fb_page_id, r.ok ? "" : r.error);
+    return back(user, msg("ok", on ? "Keyword replies are on. Test by messaging the Page from an account with a role on the Meta app." : "Keyword replies are off."));
   }
 
   if (action === "cancel_fb") {
@@ -482,6 +533,12 @@ export async function fbPostsAdminPage(request: Request) {
       const missing = setupMissing(env);
       if (missing.length) return back(user, msg("err", `Setup not finished: ${missing.join(", ")}.`));
       return new Response(null, { status: 302, headers: { Location: loginUrl(env, origin, csrfToken(env, user.id, CALLBACK_PATH)), "Cache-Control": "no-store" } });
+    }
+    if (url.searchParams.get("connect") === "messenger") {
+      if (!canMutateAdmin(user)) throw new AdminError("Viewer access is read-only.", 403);
+      const missing = setupMissing(env);
+      if (missing.length) return back(user, msg("err", `Setup not finished: ${missing.join(", ")}.`));
+      return new Response(null, { status: 302, headers: { Location: loginUrl(env, origin, csrfToken(env, user.id, CALLBACK_PATH), true), "Cache-Control": "no-store" } });
     }
     return await listingPage(env, user, url, origin);
   } catch (error) {

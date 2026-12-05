@@ -19,6 +19,11 @@ const GRAPH = `https://graph.facebook.com/${GRAPH_VERSION}`;
 // Reels (video_reels) need only pages_manage_posts + pages_read_engagement + pages_show_list.
 // publish_video is not offered in the "Manage everything on your Page" use case, so it is not asked for.
 export const SCOPES = ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "business_management"];
+// Messenger keyword replies (2026-12-05) also need these. Asked for only by "Connect Messenger",
+// so the posts login keeps working if the Meta app has no Messenger use case yet.
+// Without App Review + business verification, Meta delivers messages only for people with a
+// role on the Meta app (admins, developers, testers), not for every customer.
+export const MESSENGER_SCOPES = ["pages_messaging", "pages_manage_metadata"];
 // Meta's window for scheduled feed/photo posts: 10 minutes to 30 days ahead.
 export const MIN_AHEAD_MIN = 15; // a little more than Meta's 10 minutes, for clock drift
 export const MAX_AHEAD_DAYS = 30;
@@ -126,12 +131,12 @@ export function explain(e: FbError): string {
 
 // ---------- connect (OAuth) ----------
 
-export function loginUrl(env: SocialEnv, origin: string, state: string): string {
+export function loginUrl(env: SocialEnv, origin: string, state: string, withMessenger = false): string {
   const u = new URL(`https://www.facebook.com/${GRAPH_VERSION}/dialog/oauth`);
   u.searchParams.set("client_id", env.FB_APP_ID ?? "");
   u.searchParams.set("redirect_uri", redirectUri(origin));
   u.searchParams.set("state", state);
-  u.searchParams.set("scope", SCOPES.join(","));
+  u.searchParams.set("scope", (withMessenger ? [...SCOPES, ...MESSENGER_SCOPES] : SCOPES).join(","));
   u.searchParams.set("response_type", "code");
   return u.toString();
 }
@@ -300,4 +305,45 @@ export async function cancelPost(env: SocialEnv, pageId: number, postId: string)
   await log(env, { page: pageId, ref: postId, action: "cancel", request: "delete scheduled post", status: r.ok ? 200 : r.error.status, code: r.ok ? null : r.error.code, result: r.ok ? "deleted" : r.error.message });
   if (!r.ok) return { ok: false, error: explain(r.error) };
   return { ok: true, id: postId };
+}
+
+// ---------- Messenger (keyword replies) ----------
+
+const MESSENGER_FIELDS = "messages,message_echoes";
+
+/** Sends one text message as the Page, as an answer to a message the customer just sent. */
+export async function messengerSend(env: SocialEnv, fbPageId: string, psid: string, text: string, metadata: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const r0 = await env.ADMIN_DB.prepare(`SELECT id FROM social_pages WHERE fb_page_id=? AND active=1`).bind(fbPageId).first<{ id: number }>();
+  if (!r0) return { ok: false, error: "This Page is not connected in FB Posts." };
+  const pt = await pageToken(env, r0.id);
+  if (!pt) return { ok: false, error: "No Page login saved. Click Connect Messenger in FB Posts." };
+  const r = await graph<{ message_id: string }>("POST", `/${fbPageId}/messages`, pt.token, {
+    recipient: JSON.stringify({ id: psid }),
+    messaging_type: "RESPONSE",
+    message: JSON.stringify({ text: text.slice(0, 2000), metadata }),
+  });
+  if (!r.ok) { await markToken(env, r0.id, r.error); return { ok: false, error: explain(r.error) }; }
+  return { ok: true };
+}
+
+/** Is the Page sending Messenger events to our app's webhook? */
+export async function messengerSubscribed(env: SocialEnv, pageId: number): Promise<{ ok: true; on: boolean } | { ok: false; error: string }> {
+  const pt = await pageToken(env, pageId);
+  if (!pt) return { ok: false, error: "No Page login saved." };
+  const r = await graph<{ data: { id: string; subscribed_fields?: string[] }[] }>("GET", `/${pt.fbId}/subscribed_apps`, pt.token);
+  if (!r.ok) { await markToken(env, pageId, r.error); return { ok: false, error: explain(r.error) }; }
+  const app = r.data.data.find((a) => a.id === env.FB_APP_ID);
+  return { ok: true, on: !!app && (app.subscribed_fields ?? []).includes("messages") };
+}
+
+/** Turns the Page's webhook subscription for messages on or off. */
+export async function setMessengerSubscription(env: SocialEnv, pageId: number, on: boolean): Promise<SendResult> {
+  const pt = await pageToken(env, pageId);
+  if (!pt) return { ok: false, error: "No Page login saved. Click Connect Messenger." };
+  const r = on
+    ? await graph<{ success: boolean }>("POST", `/${pt.fbId}/subscribed_apps`, pt.token, { subscribed_fields: MESSENGER_FIELDS })
+    : await graph<{ success: boolean }>("DELETE", `/${pt.fbId}/subscribed_apps`, pt.token);
+  await log(env, { page: pageId, action: on ? "messenger on" : "messenger off", request: on ? `subscribe ${MESSENGER_FIELDS}` : "unsubscribe", status: r.ok ? r.status : r.error.status, code: r.ok ? null : r.error.code, result: r.ok ? "ok" : r.error.message });
+  if (!r.ok) { await markToken(env, pageId, r.error); return { ok: false, error: explain(r.error) }; }
+  return { ok: true, id: pt.fbId };
 }
