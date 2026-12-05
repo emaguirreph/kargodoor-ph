@@ -22,6 +22,7 @@
     "test:booking-flow": "node scripts/test-booking-flow-http.mjs",
     "test:email-verification": "node scripts/test-email-verification.mjs",
     "test:fb-posts": "esbuild tests/fb-posts.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/fb-posts.test.mjs --log-level=warning && node --test .admin-local/fb-posts.test.mjs",
+    "test:messenger": "esbuild tests/messenger-keywords.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/messenger-keywords.test.mjs --log-level=warning && node --test .admin-local/messenger-keywords.test.mjs",
     "test:signup-flow": "node scripts/test-signup-flow-http.mjs"
   },
   "dependencies": {
