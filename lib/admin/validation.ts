@@ -332,8 +332,11 @@ const shipmentObjectSchema = z
       money,
     ]),
 
-    delivery_charge:
+    // Blank delivery saves as ₱0: staff only type it when there is a delivery fee (Em, 2026-12-13).
+    delivery_charge: z.preprocess(
+      (value) => String(value ?? "").trim() || "0",
       money,
+    ),
 
     // Special discount, % off the KargoDoor base fee (Em, 2026-11-17), e.g. 10 or 12.5. Blank = none.
     discount_percent: z.preprocess(

@@ -13,6 +13,12 @@ export const pesos = (v: unknown) =>
   new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(
     Number(v ?? 0) / 100,
   );
+/** Quote amounts: no ".00" when the amount is whole pesos (Em, 2026-12-13). */
+export const quotePesos = (v: unknown) => {
+  const centavos = Number(v ?? 0);
+  const digits = Number.isInteger(centavos / 100) ? 0 : 2;
+  return new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP", minimumFractionDigits: digits, maximumFractionDigits: digits }).format(centavos / 100);
+};
 /** Small label saying whether a Ni Hao cost is the system estimate or Ni Hao's actual quote. */
 export const niHaoSourceTag = (source: unknown) =>
   source === "estimate"
@@ -89,7 +95,10 @@ export function input(
     ["shipping_charge", "delivery_charge", "nihao_cost"].includes(key) &&
     typeof raw === "number"
       ? (raw / 100).toFixed(2)
-      : raw;
+      // Delivery starts at 0 until staff type the real fee (Em, 2026-12-13).
+      : key === "delivery_charge" && (raw === undefined || raw === null || raw === "")
+        ? "0"
+        : raw;
   const numericAttributes = type === "number"
     ? `min="0" step="${esc(step ?? "0.001")}"`
     : "";

@@ -8,7 +8,7 @@ import { preload } from "react-dom";
 import { MessengerLink } from "@/components/messenger-link";
 import { trackEvent } from "@/lib/analytics";
 import { shrinkImage } from "@/lib/shrink-image";
-import { getAirEstimate, getSeaEstimate } from "@/lib/shipping-estimate.mjs";
+import { getAirEstimate, getSeaEstimate } from "@/lib/shipping-estimate";
 import { hongKongMark, isHongKongWarehouse, warehouseAddresses, type WarehouseName } from "@/lib/warehouse-addresses";
 
 /** What goes on the box: AIR + code for air, TD + code for Hong Kong sea, the code alone for other sea routes. */
@@ -21,6 +21,8 @@ type Say = (body: ReactNode, from?: "bot" | "me") => void;
 
 const unionBank = kargodoorBankAccounts.find((account) => account.id === "kd-unionbank")!;
 const peso = (n: number) => `₱${n.toLocaleString("en-PH", Number.isInteger(n) ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/** Website estimates: whole pesos, rounded up (invoice amounts keep centavos). */
+const estimatePeso = (n: number) => `₱${Math.ceil(n).toLocaleString("en-PH", { maximumFractionDigits: 0 })}`;
 const trackingPattern = /^(KD-?(SEA|AIR|FCL)-?\d{6,}|(AIR-?)?KDOOR-?\d{4,})$/i;
 
 // Tracking numbers and cargo codes are always capital letters.
@@ -264,9 +266,9 @@ function Calculator({ act }: { act: (key: string, data?: Record<string, string>)
     <button className="kc-btn kc-blue">Calculate</button>
     {result && <div className="kc-res">
       <div className="kc-small">Estimated all-in rate</div>
-      <div className="kc-big">{peso(result.amount)}</div>
+      <div className="kc-big">{estimatePeso(result.amount)}</div>
       <p><span className="kc-pill">{result.tier.toUpperCase()}</span> {service === "sea" ? "Sea, 3–5 weeks" : "Air, 5–7 days"}</p>
-      <p className="kc-small">Includes freight, customs, duties and taxes. The final price is set after we measure your cargo at the warehouse.</p>
+      <p className="kc-small">Includes freight, customs, duties, taxes and the ₱30 transfer fee. The final price is set after we measure your cargo at the warehouse.</p>
       <button type="button" className="kc-btn kc-green" onClick={() => act("book", { service, cbm, weight, fullName, phone, item })}>📦 Book this shipment</button>
       <TeamButton label="💬 Ask our team" className="kc-btn kc-line" />
     </div>}
@@ -445,7 +447,7 @@ function StatusAnswer({ bookingRef, last4, act }: { bookingRef: string; last4: s
   if (s.status === "Declined") return <><p>Sorry, {s.name}. We can&apos;t process booking <b>{s.ref}</b> online. 🙏</p><TeamButton label="💬 Message our team" /></>;
   if (s.status === "New") return <>
     <p><span className="kc-pill kc-amber">FOR REVIEW</span></p>
-    <p>Thanks, {s.name}! Our team is still reviewing booking <b>{s.ref}</b>. Estimated rate: <b>{peso(s.estimate)}</b>.</p>
+    <p>Thanks, {s.name}! Our team is still reviewing booking <b>{s.ref}</b>. Estimated rate: <b>{estimatePeso(s.estimate)}</b>.</p>
     {!s.messengerConfirmed && <><p>To speed things up, send <b>{s.ref}</b> to our Messenger page to confirm. 👇</p><TeamButton label={`💬 Send ${s.ref} on Messenger`} /></>}
   </>;
   const sh = s.shipment!;

@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { blogCaption, fbLibrary, fbRotation } from "../lib/admin/fb-library";
 import { insights } from "../lib/insights";
 import { manilaDate, planStart, unixFor } from "../lib/admin/fb-posts";
-import { getSeaEstimate, getAirEstimate } from "../lib/shipping-estimate.mjs";
+import { getSeaEstimate, getAirEstimate } from "../lib/shipping-estimate";
 
 test("Manila time helpers", () => {
   // 2026-11-24 19:00 Manila = 11:00 UTC

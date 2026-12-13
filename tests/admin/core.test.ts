@@ -327,11 +327,11 @@ test("live admin Sea calculation delegates to the authoritative pricing engine",
   assert.equal(solar.cbmRate, 9500);
   assert.equal(solar.packageTier, "KD Standard");
   assert.equal(solar.densityApplies, false);
-  assert.equal(solar.final.toFixed(2), "79696.34");
+  assert.equal(solar.final.toFixed(2), "79697.00"); // whole pesos, rounded up (Em, 2026-12-13)
   // The same cargo on a quotation created from 2026-11-10 uses the new rates (KargoDoor ₱11,000, Ni Hao ₱9,500).
   const solarNew = calculateAdminSeaQuote({ freightType: "Sea Freight", item: "Solar panels", cbm: "8.38593", weight: "3400", units: "0", pricingDate: "2026-11-10T00:30:00.000Z" });
   assert.equal(solarNew.cbmRate, 11000);
-  assert.equal(solarNew.final.toFixed(2), (8.38593 * 11000 + 30).toFixed(2));
+  assert.equal(solarNew.final.toFixed(2), Math.ceil(8.38593 * 11000 + 30).toFixed(2));
   assert.equal(solarNew.niHaoEstimate, Math.round(8.38593 * 9500 * 100) / 100);
   assert.equal(solar.niHaoEstimate, Math.round(8.38593 * 8500 * 100) / 100);
   const denseSolar = calculateAdminSeaQuote({ freightType: "Sea Freight", item: "Solar panels", cbm: "0.126", weight: "1000", units: "0" });
@@ -2028,7 +2028,7 @@ test("Record payment on the shipment page makes and issues the invoice, records 
 test("₱30 transfer fee is inside every new admin shipping fee (not the website calculator), shown only inside the admin, and reported as collected vs paid", async () => {
   const { db, sql, user } = database();
   const { transferFeePesos, seaQuote, airQuote } = await import("../../lib/admin/quotation-pricing");
-  const { getSeaEstimate, getAirEstimate } = await import("../../lib/shipping-estimate.mjs");
+  const { getSeaEstimate, getAirEstimate } = await import("../../lib/shipping-estimate");
   const { financeDashboard } = await import("../../lib/admin/finance-summary");
   const { lastNiHaoTransferFee, niHaoPaymentSection } = await import("../../lib/admin/nihao-payment");
   assert.equal(transferFeePesos, 30);

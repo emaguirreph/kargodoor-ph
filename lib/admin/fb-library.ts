@@ -2,7 +2,7 @@
 // importers, so the Page gets followers and shares, not only "rates" posts.
 // Each item has a branded image card (public/fb-cards/<key>.png, made by
 // scripts/make-fb-cards.mjs from this file) and a Taglish caption Em can edit before scheduling.
-// Rates here follow lib/shipping-estimate.mjs (sea KD Mini/Lite/Plus/Standard, ₱23/kg heavy (admin rates), air ₱500/kg).
+// Rates here follow lib/shipping-estimate (sea KD Mini/Lite/Plus/Standard, ₱23/kg heavy (admin rates), air ₱500/kg).
 // Keep this file free of imports: the card script reads it directly.
 
 export type FbCategory = "Learning" | "Business" | "Importing" | "Rate comparison" | "Tip" | "Rates" | "Blog";
