@@ -1,4 +1,4 @@
-import { esc, pesos } from "./ui";
+import { esc, quotePesos as pesos } from "./ui";
 
 /**
  * Package lines of a bulk quotation (made on /admin/bulk-intake). Each line is

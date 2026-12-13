@@ -92,6 +92,8 @@ export const roundAirBillableWeight = (weight: number) => Math.ceil(weight);
  * fee that covers bank / GCash transfer costs to Ni Hao.
  */
 export const transferFeePesos = 30;
+/** Quoted amounts are whole pesos, rounded UP to the next peso (Em, 2026-12-13: no decimals). */
+export const wholePeso = (amount: number) => Math.ceil(Math.round(amount * 100) / 100);
 const valid = (value: number) => Number.isFinite(value) && value >= 0;
 /**
  * KargoDoor sea price. pricingDate is the record's created_at (or a
@@ -105,7 +107,7 @@ export function seaQuote(category: SeaCategory, cbm: number, weight: number, uni
     // Density pricing applies only where the rate table has a ₱/kg rate (from the Nov 13, 2026 table).
     const densityApplies = rate.densityRate !== null && density > 425, densityCharge = rate.densityRate === null ? 0 : weight * rate.densityRate;
     const byDensity = densityApplies && densityCharge > base, freight = byDensity ? densityCharge : base;
-    return { packageTier: byDensity ? "KD Max" : "KD Standard", cbmRate: rate.cbmRate, bulkRate: false, density, base, volumeCharge, densityCharge, unitCharge, densityApplies, final:freight+unitCharge+transferFeePesos, transferFee:transferFeePesos, pricingMethod: byDensity ? "Density-Based + ₱250/unit" : `₱${rate.cbmRate.toLocaleString("en-PH")}/CBM + ₱250/unit` };
+    return { packageTier: byDensity ? "KD Max" : "KD Standard", cbmRate: rate.cbmRate, bulkRate: false, density, base, volumeCharge, densityCharge, unitCharge, densityApplies, final:wholePeso(freight+unitCharge+transferFeePesos), transferFee:transferFeePesos, pricingMethod: byDensity ? "Density-Based + ₱250/unit" : `₱${rate.cbmRate.toLocaleString("en-PH")}/CBM + ₱250/unit` };
   }
   const tier = cbm <= .01 ? "KD Mini" : cbm <= .05 ? "KD Lite" : cbm <= .125 ? "KD Plus" : "KD Standard";
   const fixed = tier === "KD Mini" ? 250 : tier === "KD Lite" ? 750 : tier === "KD Plus" ? kdPlusPriceOn(pricingDate) : null;
@@ -119,15 +121,15 @@ export function seaQuote(category: SeaCategory, cbm: number, weight: number, uni
   // Density rate = CBM rate ÷ 425, rounded up; 3+ CBM shipments use their own (Em, 2026-12-04).
   const densityRate = bulkApplies ? Math.ceil(bulkRate! / 425) : rate.densityRate!;
   const densityCharge = weight * densityRate;
-  const final = Math.max(base, densityApplies ? densityCharge : 0) + transferFeePesos;
+  const final = wholePeso(Math.max(base, densityApplies ? densityCharge : 0) + transferFeePesos);
   const byDensity = densityApplies && densityCharge > base;
   return { transferFee:transferFeePesos, packageTier: byDensity ? "KD Max" : tier, density, base, volumeCharge, densityCharge, unitCharge:0, densityApplies, final, cbmRate, densityRate, bulkRate: bulkApplies && !byDensity, pricingMethod:byDensity ? "Density-Based" : fixed ? "Fixed Rate" : bulkApplies ? (cbm >= seaBulkMinimumCbm ? "CBM-Based (3+ CBM rate)" : "3+ CBM rate, charged as 3 CBM") : "CBM-Based" };
 }
 export function airQuote(item: AirItem, cbm: number, weight: number, quantity: number) {
   if (!valid(quantity) || !Number.isInteger(quantity) || quantity < 1) throw new Error("Quantity is required.");
-  if (item in airPieceRates) return { rate:airPieceRates[item]!, rateBasis:"Per piece", volumetricWeight:0, billableWeight:0, final:quantity*airPieceRates[item]!+transferFeePesos, transferFee:transferFeePesos, formula:"Quantity × rate" };
+  if (item in airPieceRates) return { rate:airPieceRates[item]!, rateBasis:"Per piece", volumetricWeight:0, billableWeight:0, final:wholePeso(quantity*airPieceRates[item]!+transferFeePesos), transferFee:transferFeePesos, formula:"Quantity × rate" };
   if (!valid(cbm) || !valid(weight) || cbm <= 0 || weight <= 0) throw new Error("CBM and declared weight are required.");
   const rate = item === "Ordinary Items" ? airPerKgRates.ordinary : item === "Medicine and Food Supplements" ? airPerKgRates.medicine : airPerKgRates.restricted;
   const volumetricWeight=cbm*airVolumetricFactor, rawBillableWeight=Math.max(weight,volumetricWeight), billableWeight=roundAirBillableWeight(rawBillableWeight);
-  return { rate, rateBasis:"Higher of Declared vs Volumetric, rounded up to a whole kg", volumetricWeight, rawBillableWeight, billableWeight, final:billableWeight*rate+transferFeePesos, transferFee:transferFeePesos, formula:"CEILING(MAX(Declared Weight, CBM × 167)) × rate" };
+  return { rate, rateBasis:"Higher of Declared vs Volumetric, rounded up to a whole kg", volumetricWeight, rawBillableWeight, billableWeight, final:wholePeso(billableWeight*rate+transferFeePesos), transferFee:transferFeePesos, formula:"CEILING(MAX(Declared Weight, CBM × 167)) × rate" };
 }

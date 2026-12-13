@@ -1,8 +1,11 @@
 // lib/admin/quotation-pdf.ts
 import { invoiceLogo } from "./invoice-logo";
-import { C, Canvas, PAGE_H, PDF_LEFT as L, PDF_RIGHT as R, buildPdf, niceDate, pdfTextWidth as textWidth, peso, trimNumber, wrapPdfText as wrap } from "./invoice-pdf";
+import { C, Canvas, PAGE_H, PDF_LEFT as L, PDF_RIGHT as R, buildPdf, niceDate, pdfTextWidth as textWidth, peso as invoicePeso, trimNumber, wrapPdfText as wrap } from "./invoice-pdf";
 import { hongKongMark, isHongKongWarehouse } from "../warehouse-addresses";
 import { bulkDimensions, bulkPackageLines } from "./bulk-quotation";
+
+// Quotes show whole pesos without ".00" (Em, 2026-12-13); old quotes with centavos keep them.
+const peso = (c: number) => Number.isInteger(c / 100) ? `₱${(c / 100).toLocaleString("en-PH", { maximumFractionDigits: 0 })}` : invoicePeso(c);
 
 /**
  * Customer quotation PDF (A4), same look as the customer invoice (Em,
