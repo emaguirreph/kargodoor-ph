@@ -113,7 +113,8 @@ const money = required(30)
 const invoiceSchema = z
   .object({
     shipment_id: z.string().uuid(),
-    delivery_charge: money,
+    // Blank delivery saves as ₱0 (Em, 2026-12-13).
+    delivery_charge: z.preprocess((value) => String(value ?? "").trim() || "0", money),
     other_charge: money,
     status: z.enum(["Draft", "Unpaid"]),
     issued_at: optionalDate,
@@ -1940,7 +1941,6 @@ export async function createView(
                       ).toFixed(2)
                     : "0"
                 }"
-                required
               >
             </label>
 

@@ -5,7 +5,7 @@ import { SiteShell, PageHero } from "@/components/v5/chrome";
 import { SizeCube, TierGrid, sizeText, tiers, type TierId } from "@/components/v5/sizes";
 import { MessengerLink } from "@/components/messenger-link";
 import { trackEvent } from "@/lib/analytics";
-import { getAirEstimate, getSeaEstimate } from "@/lib/shipping-estimate.mjs";
+import { getAirEstimate, getSeaEstimate } from "@/lib/shipping-estimate";
 
 type Service = "sea" | "air";
 

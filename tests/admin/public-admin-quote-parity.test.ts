@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { airQuote, seaQuote } from "../../lib/admin/quotation-pricing";
-import { getAirEstimate, getSeaEstimate } from "../../lib/shipping-estimate.mjs";
+import { getAirEstimate, getSeaEstimate } from "../../lib/shipping-estimate";
 
 // The website calculator must show the same amount as an admin quotation
 // (Low Value sea / Ordinary air), whole pesos, ₱30 inside (Em, 2026-12-13).

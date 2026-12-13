@@ -1461,7 +1461,7 @@ export async function handleAdmin(
             "Delivery charge (PHP)",
             record,
             "text",
-            true,
+            false,
             30,
           ) +
           // Payment status follows the invoice; it is shown here, not typed.

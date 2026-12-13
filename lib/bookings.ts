@@ -1,7 +1,7 @@
 // Shipment bookings from the website chat assistant: shared rules for the
 // public booking endpoints and the admin Bookings page.
 import { z } from "zod";
-import { getAirEstimate, getSeaEstimate } from "./shipping-estimate.mjs";
+import { getAirEstimate, getSeaEstimate } from "./shipping-estimate";
 
 import { bookingWarehouses, normalizeBookingRef, normalizePhMobile } from "./booking-rules";
 export { bookingWarehouses, bookingFileMaxBytes, bookingMaxPhotos, bookingDailyLimit, normalizeBookingRef, normalizePhMobile } from "./booking-rules";

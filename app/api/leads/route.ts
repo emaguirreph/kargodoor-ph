@@ -1,7 +1,7 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { getAirEstimate, getSeaEstimate } from "@/lib/shipping-estimate.mjs";
+import { getAirEstimate, getSeaEstimate } from "@/lib/shipping-estimate";
 import type { AdminEnv } from "@/lib/admin/security";
 import { sendLeadAlert } from "@/lib/leads/notify";
 

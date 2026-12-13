@@ -8,7 +8,7 @@ import { preload } from "react-dom";
 import { MessengerLink } from "@/components/messenger-link";
 import { trackEvent } from "@/lib/analytics";
 import { shrinkImage } from "@/lib/shrink-image";
-import { getAirEstimate, getSeaEstimate } from "@/lib/shipping-estimate.mjs";
+import { getAirEstimate, getSeaEstimate } from "@/lib/shipping-estimate";
 import { hongKongMark, isHongKongWarehouse, warehouseAddresses, type WarehouseName } from "@/lib/warehouse-addresses";
 
 /** What goes on the box: AIR + code for air, TD + code for Hong Kong sea, the code alone for other sea routes. */

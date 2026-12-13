@@ -2028,7 +2028,7 @@ test("Record payment on the shipment page makes and issues the invoice, records 
 test("₱30 transfer fee is inside every new admin shipping fee (not the website calculator), shown only inside the admin, and reported as collected vs paid", async () => {
   const { db, sql, user } = database();
   const { transferFeePesos, seaQuote, airQuote } = await import("../../lib/admin/quotation-pricing");
-  const { getSeaEstimate, getAirEstimate } = await import("../../lib/shipping-estimate.mjs");
+  const { getSeaEstimate, getAirEstimate } = await import("../../lib/shipping-estimate");
   const { financeDashboard } = await import("../../lib/admin/finance-summary");
   const { lastNiHaoTransferFee, niHaoPaymentSection } = await import("../../lib/admin/nihao-payment");
   assert.equal(transferFeePesos, 30);

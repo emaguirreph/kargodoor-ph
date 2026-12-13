@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getAirEstimate, getSeaEstimate } from "../lib/shipping-estimate.mjs";
+import { getAirEstimate, getSeaEstimate } from "../lib/shipping-estimate";
 
 test("small-package rates remain the minimum when the density charge is lower", () => {
   assert.deepEqual(getSeaEstimate(0.05, 24), {
