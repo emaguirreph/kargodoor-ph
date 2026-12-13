@@ -15,8 +15,8 @@ type Estimate = {
 };
 
 const peso = (amount: number) =>
-  `₱${amount.toLocaleString("en-PH", {
-    maximumFractionDigits: 2,
+  `₱${Math.ceil(amount).toLocaleString("en-PH", {
+    maximumFractionDigits: 0,
   })}`;
 
 function CountUp({ amount }: { amount: number }) {
@@ -323,6 +323,7 @@ export default function RatesCalculatorPage() {
                 <div className="stack">
                   <CountUp amount={estimate.amount} />
                   <p className="meta"><span>PACKAGE</span><strong>{estimate.packageName}</strong></p>
+                  <p className="meta"><span>INCLUDES</span><strong>₱30 transfer fee</strong></p>
                 </div>
               )}
               <MessengerLink className="btn btn-green" target="_blank" rel="noopener noreferrer" analyticsEvent="generate_lead">
