@@ -118,6 +118,26 @@ export default function ServicesPage() {
         </div>
       </section>
 
+      <section className="band sourcing-band" style={{ paddingTop: 0 }} aria-labelledby="sourcing-band-title">
+        <div className="wrap">
+          <div className="which rv">
+            <span className="pill"><i />NEW SERVICE</span>
+            <h2 id="sourcing-band-title">CHINA SOURCING</h2>
+            <p className="q">Need products, not just shipping?</p>
+            <p className="lead">
+              Our sourcing team in China helps you find boutique toys, brand merch, SWAG and
+              corporate gifts, with design support and quality checks. Then we ship it to you.
+            </p>
+            <div className="ctas">
+              <Link className="btn btn-green" href="/sourcing#sourcing-quote">
+                CONTACT US FOR A QUOTE <span className="arr">→</span>
+              </Link>
+              <Link className="btn btn-outline" href="/sourcing">LEARN MORE</Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section className="band tint" aria-label="Warehouses and all-in shipping inclusions">
         <div className="wrap">
           <WarehouseMap />

@@ -175,6 +175,9 @@ export default function HomePage() {
           <p className="center" style={{ marginTop: 40 }}>
             <Link className="link-arr" href="/services">EXPLORE OUR SERVICES <span className="arr">→</span></Link>
           </p>
+          <p className="center" style={{ marginTop: 14 }}>
+            <Link className="link-arr" href="/sourcing">NEW: CHINA SOURCING FOR TOYS, MERCH &amp; CORPORATE GIFTS <span className="arr">→</span></Link>
+          </p>
         </div>
       </section>
 

@@ -59,6 +59,29 @@ export function bookingAlertMessage(booking: BookingAlert, now = new Date()) {
   ], now);
 }
 
+export type SourcingAlert = { leadCode: string; fullName: string; phone: string; email: string; product: string; need: string; quantity: string; details: string };
+
+export function sourcingAlertMessage(lead: SourcingAlert, now = new Date()) {
+  return alertMessage(`New sourcing inquiry ${lead.leadCode}: ${lead.fullName}`, [
+    `A customer asked for a China sourcing quote on kargodoorph.com/sourcing.`,
+    ``,
+    `Lead: ${lead.leadCode}`,
+    `Name: ${oneLine(lead.fullName)}`,
+    `Phone: ${oneLine(lead.phone)}`,
+    `Email: ${oneLine(lead.email) || "—"}`,
+    `Looking for: ${oneLine(lead.product)}`,
+    `Type: ${oneLine(lead.need)}`,
+    `Quantity: ${oneLine(lead.quantity) || "—"}`,
+    `Details: ${oneLine(lead.details) || "—"}`,
+    ``,
+    `Open Leads in admin: https://kargodoorph.com/admin/leads`,
+  ], now);
+}
+
+export async function sendSourcingAlert(binding: SendEmailBinding | undefined, lead: SourcingAlert) {
+  await sendAlert(binding, sourcingAlertMessage(lead));
+}
+
 export type SignupAlert = { fullName: string; mobile: string; email: string; address: string; shipsWhat: string; heardFrom: string; referralCode: string };
 
 export function signupAlertMessage(signup: SignupAlert, now = new Date()) {
