@@ -92,14 +92,14 @@ export const guideInsights: Insight[] = [
         ],
       },
       {
-        heading: "Maliit lang ang box? May fixed price",
+        heading: "Maliit lang ang box? Starts at ₱250 lang",
         paragraphs: [
-          "Para sa maliliit na sea freight packages, hindi mo na kailangang mag-compute nang matagal. May fixed price ang KargoDoor PH ayon sa laki:",
+          "Para sa maliliit na sea freight packages, hindi mo na kailangang mag-compute nang matagal. May simpleng package rates ang KargoDoor PH ayon sa laki:",
         ],
         bullets: [
-          "KD Mini: hanggang 0.01 CBM, ₱250",
-          "KD Lite: hanggang 0.05 CBM, ₱750",
-          "KD Plus: hanggang 0.125 CBM, ₱1,499",
+          "KD Mini: hanggang 0.01 CBM, starts at ₱250",
+          "KD Lite: hanggang 0.05 CBM, starts at ₱750",
+          "KD Plus: hanggang 0.125 CBM, starts at ₱1,499",
           "KD Standard: higit 0.125 CBM, nagsisimula sa ₱9,500 per CBM (minimum ₱1,700)",
           "3 CBM pataas: nagsisimula sa ₱8,999 per CBM",
         ],
@@ -132,9 +132,9 @@ export const guideInsights: Insight[] = [
       {
         heading: "Sea freight rates (3–5 weeks)",
         bullets: [
-          "KD Mini: hanggang 0.01 CBM, ₱250",
-          "KD Lite: hanggang 0.05 CBM, ₱750",
-          "KD Plus: hanggang 0.125 CBM, ₱1,499",
+          "KD Mini: hanggang 0.01 CBM, starts at ₱250",
+          "KD Lite: hanggang 0.05 CBM, starts at ₱750",
+          "KD Plus: hanggang 0.125 CBM, starts at ₱1,499",
           "KD Standard: nagsisimula sa ₱9,500 per CBM, minimum ₱1,700",
           "3 CBM pataas: nagsisimula sa ₱8,999 per CBM",
           "KD Max (mabigat na cargo): nagsisimula sa ₱23 per kg",

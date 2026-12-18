@@ -5,9 +5,9 @@ import { useEffect, useRef } from "react";
 
 /* Sea Freight package tiers. Box sizes are drawn to scale: side = cube root of CBM. */
 export const tiers = [
-  { id: "mini", name: "KD Mini", from: "", price: "₱250", unit: "", range: "Up to 0.01 CBM · Fixed", cbm: 0.01 },
-  { id: "lite", name: "KD Lite", from: "", price: "₱750", unit: "", range: "Above 0.01 to 0.05 CBM · Fixed", cbm: 0.05 },
-  { id: "plus", name: "KD Plus", from: "", price: "₱1,499", unit: "", range: "Above 0.05 to 0.125 CBM · Fixed", cbm: 0.125 },
+  { id: "mini", name: "KD Mini", from: "Starts at", price: "₱250", unit: "", range: "Up to 0.01 CBM", cbm: 0.01 },
+  { id: "lite", name: "KD Lite", from: "Starts at", price: "₱750", unit: "", range: "Above 0.01 to 0.05 CBM", cbm: 0.05 },
+  { id: "plus", name: "KD Plus", from: "Starts at", price: "₱1,499", unit: "", range: "Above 0.05 to 0.125 CBM", cbm: 0.125 },
   { id: "std", name: "KD Standard", from: "Starts at", price: "₱8,999", unit: "/CBM", range: "₱8,999/CBM for 3 CBM and up · below 3 CBM from ₱9,500/CBM · minimum charge: ₱1,700", cbm: 1 },
   { id: "max", name: "KD Max", from: "Starts at", price: "₱23", unit: "/kg", range: "High-density cargo", cbm: null },
 ] as const;
