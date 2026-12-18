@@ -269,6 +269,14 @@ async function shipmentLiveEstimate(db: D1Database, params: URLSearchParams) {
   });
 }
 
+// Shipments list: verified size wins over declared, shown like Ni Hao's portal ("4 kg", "0.04").
+function listNumber(value: unknown, suffix: string): string | null {
+  if (value === null || value === undefined || value === "") return null;
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  return `${Number(number.toFixed(4))}${suffix}`;
+}
+
 const labels: Record<string, string> = {
   nihao_cost: "Ni Hao freight cost",
   shipping_charge: "KargoDoor freight charge",
@@ -2398,7 +2406,9 @@ export async function handleAdmin(
                 s.service_type,
                 s.warehouse_received_date,
                 s.payment_status,
-                ${niHaoPaymentSql} AS nihao_payment
+                ${niHaoPaymentSql} AS nihao_payment,
+                COALESCE(s.verified_weight_kg, s.weight_kg) AS list_weight_kg,
+                COALESCE(s.verified_cbm, s.cbm) AS list_cbm
               FROM shipments s
               JOIN customers c
                 ON c.id =
@@ -2431,11 +2441,12 @@ export async function handleAdmin(
             "email",
           ]
         : [
-            "tracking_number",
             "customer_code",
             "full_name",
             "cargo_item",
             "cargo_category",
+            "list_weight",
+            "list_cbm_text",
             "status",
             "arrival_window",
             "payment_status",
@@ -2446,6 +2457,8 @@ export async function handleAdmin(
         row.cargo_category = cargoCategory(row.cargo_category_item, row.cargo_category_group);
         const window = arrivalWindowDone(row.status) ? null : arrivalWindow(row.service_type, row.warehouse_received_date);
         row.arrival_window = window ? shortArrivalWindow(window) : null;
+        row.list_weight = listNumber(row.list_weight_kg, " kg");
+        row.list_cbm_text = listNumber(row.list_cbm, "");
       }
     }
 
@@ -2462,6 +2475,8 @@ export async function handleAdmin(
                       (key) =>
                         `<th>${esc(
                           (entity === "shipments" && key === "customer_code" ? "Account #" : null) ??
+                          (entity === "shipments" && key === "list_weight" ? "Weight" : null) ??
+                          (entity === "shipments" && key === "list_cbm_text" ? "CBM" : null) ??
                           labels[
                             key
                           ] ??
