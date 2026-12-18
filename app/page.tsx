@@ -63,6 +63,7 @@ const services = [
   { kind: "sea", title: "SEA FREIGHT", body: "Affordable shipping for larger, heavier, or non-urgent cargo." },
   { kind: "air", title: "AIR FREIGHT", body: "Fast shipping for smaller, lightweight, or urgent cargo." },
   { kind: "road", title: "DOOR-TO-DOOR", body: "Free delivery for 2 CBM+ within 20 km of our Malabon Warehouse." },
+  { kind: "gifts", title: "CHINA SOURCING", body: "Anything you want to sell. We find it in China, send you a sample, then ship it.", href: "/sourcing", badge: "NEW" },
 ] as const;
 
 const homeFaqQuestions = [
@@ -162,21 +163,28 @@ export default function HomePage() {
         <div className="wrap">
           <div className="head rv">
             <h2 id="services-title">OUR SERVICES</h2>
-            <p className="lead">Choose the shipping service that fits your cargo.</p>
+            <p className="lead">Sourcing and shipping from China, made simple.</p>
           </div>
-          <div className="grid g3 rv-g">
-            {services.map((service) => (
-              <article className="card svc" key={service.kind}>
-                <Scene kind={service.kind} className={`scene ${service.kind}`} />
-                <div className="txt"><h3>{service.title}</h3><p>{service.body}</p></div>
-              </article>
-            ))}
+          <div className="grid g4 svc4 rv-g">
+            {services.map((service) => {
+              const body = (
+                <>
+                  <Scene kind={service.kind} className={`scene ${service.kind}`} />
+                  {"badge" in service && <span className="svc-badge">{service.badge}</span>}
+                  <div className="txt">
+                    <h3>{service.title}</h3>
+                    <p>{service.body}</p>
+                    {"href" in service && <span className="link-arr">LEARN MORE <span className="arr">→</span></span>}
+                  </div>
+                </>
+              );
+              return "href" in service
+                ? <Link className="card svc svc-link" href={service.href} key={service.kind}>{body}</Link>
+                : <article className="card svc" key={service.kind}>{body}</article>;
+            })}
           </div>
           <p className="center" style={{ marginTop: 40 }}>
             <Link className="link-arr" href="/services">EXPLORE OUR SERVICES <span className="arr">→</span></Link>
-          </p>
-          <p className="center" style={{ marginTop: 14 }}>
-            <Link className="link-arr" href="/sourcing">NEW: CHINA SOURCING FOR TOYS, MERCH &amp; CORPORATE GIFTS <span className="arr">→</span></Link>
           </p>
         </div>
       </section>

@@ -125,8 +125,8 @@ export default function ServicesPage() {
             <h2 id="sourcing-band-title">CHINA SOURCING</h2>
             <p className="q">Need products, not just shipping?</p>
             <p className="lead">
-              Our sourcing team in China helps you find boutique toys, brand merch, SWAG and
-              corporate gifts, with design support and quality checks. Then we ship it to you.
+              Anything you want to sell, our sourcing team in China can find it. We send you a
+              sample first, check quality, then ship your order to you.
             </p>
             <div className="ctas">
               <Link className="btn btn-green" href="/sourcing#sourcing-quote">
