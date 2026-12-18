@@ -105,7 +105,7 @@
 .v5 .ptable td small{display:block;color:var(--muted);font-weight:600}
 .v5 .ptable td.pwrap{white-space:normal;min-width:220px}
 .v5 .ppill{font:800 .64rem var(--f-b);letter-spacing:.06em;text-transform:uppercase;padding:4px 9px;border-radius:999px;background:var(--surface-2);color:var(--fg);display:inline-block;text-decoration:none}
-.v5 .ppill.unpaid{background:var(--red-soft);color:var(--red)}.v5 .ppill.paid{background:var(--ok-soft);color:var(--green)}
+.v5 .ppill.unpaid{background:#fff3dc;color:#a15c00}.v5 .ppill.partial{background:#ffe4cc;color:#c2410c}.v5 .ppill.red{background:var(--red-soft);color:var(--red)}.v5 .ppill.s-sky{background:#e0f2fe;color:#0369a1}.v5 .ppill.s-blue{background:#dbe6ff;color:#1d4ed8}.v5 .ppill.s-indigo{background:#e0e7ff;color:#4338ca}.v5 .ppill.s-teal{background:#ccfbf1;color:#0f766e}.v5 .ppill.s-dark{background:#374151;color:#fff}.v5 .ppill.paid{background:var(--ok-soft);color:var(--green)}
 .v5 .ppill.link{color:var(--blue)}
 .v5 .ppills{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .v5 .ptn{font:900 .95rem var(--f-h);font-style:italic;color:var(--blue);text-decoration:none}

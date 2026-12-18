@@ -52,7 +52,19 @@ export const Icon = ({ name }: { name: string }) => (
 );
 
 const Pill = ({ children, tone = "" }: { children: ReactNode; tone?: string }) => <span className={`ppill ${tone}`}>{children}</span>;
-const payTone = (payment: string) => payment === "PAID" ? "paid" : payment === "UNPAID" || payment === "PARTIAL" ? "unpaid" : "";
+// Same colors as admin (Em, 2026-12-18): Unpaid amber, Partial orange, Paid green;
+// stages go light to dark; red only for Held, Cancelled or Overdue.
+const payTone = (payment: string) => payment === "PAID" ? "paid" : payment === "PARTIAL" ? "partial" : payment === "UNPAID" ? "unpaid" : "";
+const stageTone = (status: string) => {
+  const t = status.trim().toLowerCase();
+  if (/^(cancelled|held|on hold|overdue)$/.test(t)) return "red";
+  if (t === "delivered") return "s-dark";
+  if (/^(malabon warehouse|ready for release)$/.test(t)) return "s-teal";
+  if (/^(manila port|gatepass|arrived in philippines)$/.test(t)) return "s-indigo";
+  if (/^(sea transit|air transit|in transit|china port)$/.test(t)) return "s-blue";
+  if (/^(china warehouse|received at warehouse)$/.test(t)) return "s-sky";
+  return "";
+};
 
 function PageHead({ title, sub, eyebrow, action }: { title: string; sub?: ReactNode; eyebrow?: string; action?: ReactNode }) {
   return (
@@ -95,7 +107,7 @@ function ShipmentCard({ shipment, links, code, customer }: { shipment: PortalShi
           {shipment.item ? <div className="pstrong">{shipment.item}</div> : null}
           {shipment.category ? <small className="pmuted">{shipment.category}</small> : null}
         </div>
-        <div className="ppills"><Pill>{shipment.service}</Pill><Pill>{shipment.status}</Pill><Pill tone={payTone(shipment.payment)}>{shipment.payment}</Pill></div>
+        <div className="ppills"><Pill>{shipment.service}</Pill><Pill tone={stageTone(shipment.status)}>{shipment.status}</Pill><Pill tone={payTone(shipment.payment)}>{shipment.payment}</Pill></div>
       </div>
       <Stages shipment={shipment} />
       <dl className="pfacts">
@@ -435,7 +447,7 @@ function BillRow({ bill, links }: { bill: PortalBill; links: PortalLinks }) {
       <td><span className="ptn">{bill.trackingNumber}</span><small>{bill.invoiceNumber}</small></td>
       <td>{formatDate(bill.issuedAt)}</td><td>{formatPeso(bill.total)}</td><td>{formatPeso(bill.paid)}</td>
       <td className={bill.balance ? "pred" : ""}>{formatPeso(bill.balance)}</td>
-      <td><Pill tone={bill.status === "Paid" ? "paid" : "unpaid"}>{bill.status === "Paid" ? "PAID" : bill.status === "Partial" ? "PARTIAL" : "UNPAID"}</Pill>
+      <td><Pill tone={bill.status === "Paid" ? "paid" : bill.status === "Partial" ? "partial" : "unpaid"}>{bill.status === "Paid" ? "PAID" : bill.status === "Partial" ? "PARTIAL" : "UNPAID"}</Pill>
         {bill.proof?.status === "Pending" && bill.balance ? <small>Proof sent, checking</small> : bill.proof?.status === "Rejected" && bill.balance ? <small className="pred">Proof not accepted. Please send again.</small> : null}</td>
       <td>{links.preview ? null : <a className="plink" href={`/customer/invoice?id=${bill.invoiceId}`}>{bill.status === "Paid" ? "Receipt PDF" : "View PDF"}</a>}</td>
     </tr>
