@@ -272,13 +272,13 @@ export const faqs = [
 
         <ul className="kd-faq-list">
           <li>
-            <b>KD Mini</b> — Up to 0.01 CBM: <b>₱250 Fixed</b>
+            <b>KD Mini</b> — Up to 0.01 CBM: starts at <b>₱250</b>
           </li>
           <li>
-            <b>KD Lite</b> — Above 0.01 to 0.05 CBM: <b>₱750 Fixed</b>
+            <b>KD Lite</b> — Above 0.01 to 0.05 CBM: starts at <b>₱750</b>
           </li>
           <li>
-            <b>KD Plus</b> — Above 0.05 to 0.125 CBM: <b>₱1,499 Fixed</b>
+            <b>KD Plus</b> — Above 0.05 to 0.125 CBM: starts at <b>₱1,499</b>
           </li>
           <li>
             <b>KD Standard</b> — Above 0.125 CBM: starts at{" "}
