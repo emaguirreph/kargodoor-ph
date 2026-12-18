@@ -35,7 +35,7 @@ export function SourcingForm() {
     return (
       <div className="panel sourcing-form" role="status">
         <h3>THANK YOU! WE GOT YOUR INQUIRY.</h3>
-        <p>Our team will message you on the number you gave us. If you have photos or links of the product, send them to us on Messenger so we can quote faster.</p>
+        <p>Our team will message you on the number you gave us. If you have photos or links of the product, send them to us on Messenger so we can find it faster.</p>
         <MessengerLink className="btn btn-green" target="_blank" rel="noopener noreferrer" analyticsEvent="contact">
           SEND PHOTOS ON MESSENGER <span className="arr">→</span>
         </MessengerLink>
@@ -48,7 +48,7 @@ export function SourcingForm() {
       <h3>CONTACT US FOR A QUOTE</h3>
       <div className="field">
         <label htmlFor="src-product">WHAT ARE YOU LOOKING FOR?*</label>
-        <input id="src-product" required maxLength={200} placeholder="Example: Plush toys with our logo" value={form.product} onChange={(e) => set({ product: e.target.value })} />
+        <input id="src-product" required maxLength={200} placeholder="Example: Kitchen organizers, LED lights, tumblers" value={form.product} onChange={(e) => set({ product: e.target.value })} />
       </div>
       <div className="row2">
         <div className="field">
@@ -64,7 +64,7 @@ export function SourcingForm() {
       </div>
       <div className="field">
         <label htmlFor="src-details">DETAILS <span className="opt">(optional)</span></label>
-        <textarea id="src-details" rows={3} maxLength={1000} placeholder="Size, color, printing, target budget, deadline…" value={form.details} onChange={(e) => set({ details: e.target.value })} />
+        <textarea id="src-details" rows={3} maxLength={1000} placeholder="Size, color, logo or printing, product links, target budget, deadline…" value={form.details} onChange={(e) => set({ details: e.target.value })} />
       </div>
       <div className="row2">
         <div className="field">

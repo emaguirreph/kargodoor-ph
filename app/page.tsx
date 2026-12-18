@@ -63,7 +63,7 @@ const services = [
   { kind: "sea", title: "SEA FREIGHT", body: "Affordable shipping for larger, heavier, or non-urgent cargo." },
   { kind: "air", title: "AIR FREIGHT", body: "Fast shipping for smaller, lightweight, or urgent cargo." },
   { kind: "road", title: "DOOR-TO-DOOR", body: "Free delivery for 2 CBM+ within 20 km of our Malabon Warehouse." },
-  { kind: "gifts", title: "CHINA SOURCING", body: "Toys, brand merch and corporate gifts, sourced in China and shipped to you.", href: "/sourcing", badge: "NEW" },
+  { kind: "gifts", title: "CHINA SOURCING", body: "Anything you want to sell. We find it in China, send you a sample, then ship it.", href: "/sourcing", badge: "NEW" },
 ] as const;
 
 const homeFaqQuestions = [
