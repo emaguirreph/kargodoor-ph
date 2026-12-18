@@ -60,10 +60,10 @@ const steps = [
 ] as const;
 
 const services = [
+  { kind: "gifts", title: "CHINA SOURCING", body: "Anything you want to sell. We find it in China, send you a sample, then ship it.", href: "/sourcing", badge: "NEW" },
   { kind: "sea", title: "SEA FREIGHT", body: "Affordable shipping for larger, heavier, or non-urgent cargo." },
   { kind: "air", title: "AIR FREIGHT", body: "Fast shipping for smaller, lightweight, or urgent cargo." },
   { kind: "road", title: "DOOR-TO-DOOR", body: "Free delivery for 2 CBM+ within 20 km of our Malabon Warehouse." },
-  { kind: "gifts", title: "CHINA SOURCING", body: "Anything you want to sell. We find it in China, send you a sample, then ship it.", href: "/sourcing", badge: "NEW" },
 ] as const;
 
 const homeFaqQuestions = [
@@ -170,7 +170,7 @@ export default function HomePage() {
               const body = (
                 <>
                   <Scene kind={service.kind} className={`scene ${service.kind}`} />
-                  {"badge" in service && <span className="svc-badge">{service.badge}</span>}
+                  {"badge" in service && <span className="new-badge">{service.badge}</span>}
                   <div className="txt">
                     <h3>{service.title}</h3>
                     <p>{service.body}</p>

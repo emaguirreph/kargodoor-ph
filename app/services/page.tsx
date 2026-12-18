@@ -11,9 +11,35 @@ export const metadata = pageMetadata(
   "/services",
 );
 
-const services = [
+type Service = {
+  icon: "sea" | "air" | "road" | "source";
+  title: string;
+  description: string;
+  details: string[];
+  transit: string;
+  deliveryLinks?: boolean;
+  badge?: string;
+  tag?: string;
+  cta?: boolean;
+};
+
+const services: Service[] = [
   {
-    icon: "sea" as const,
+    icon: "source",
+    title: "CHINA SOURCING",
+    description: "Anything you want to sell. We find it in China and send you a sample first.",
+    details: [
+      "Any product: we find suppliers and compare options for you",
+      "Sample shipped to you before you order in bulk",
+      "Custom and branded items, packaging and quality checks",
+    ],
+    transit: "",
+    badge: "NEW",
+    tag: "Sample first",
+    cta: true,
+  },
+  {
+    icon: "sea",
     title: "SEA FREIGHT",
     description: "Affordable shipping for larger, heavier, or non-urgent cargo.",
     details: [
@@ -24,7 +50,7 @@ const services = [
     transit: "Estimated transit time: 3–5 weeks",
   },
   {
-    icon: "air" as const,
+    icon: "air",
     title: "AIR FREIGHT",
     description: "Fast shipping for smaller, lightweight, or urgent cargo.",
     details: [
@@ -35,7 +61,7 @@ const services = [
     transit: "Estimated transit time: 5–7 days",
   },
   {
-    icon: "road" as const,
+    icon: "road",
     title: "DOOR-TO-DOOR",
     description: "Convenient delivery from our Malabon Warehouse to your location.",
     details: [
@@ -50,8 +76,11 @@ const services = [
 const serviceIcons = {
   sea: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 17l2 4h14l2-4H3zM6 17V9h12v8M12 9V4M9 12h2M13 12h2" /></svg>,
   air: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 14l20-7-6 13-4-5-5 3 1-5z" /></svg>,
+  source: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5M8 11h6M11 8v6" /></svg>,
   road: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 6h11v10H2zM13 9h4l4 4v3h-8z" /><circle cx="6" cy="18" r="2" /><circle cx="17" cy="18" r="2" /></svg>,
 };
+
+const checkIcon = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7" /></svg>;
 
 const svg = (d: string) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
@@ -71,7 +100,7 @@ export default function ServicesPage() {
     <SiteShell>
       <PageHero>
         <h1 id="services-title">SERVICES</h1>
-        <p className="lead">Choose the shipping service that fits your cargo.</p>
+        <p className="lead">Sourcing and shipping from China, in one place.</p>
         <p className="lead hi">
           Simple options. Clear rates. Reliable shipping from China to the Philippines.
         </p>
@@ -82,15 +111,17 @@ export default function ServicesPage() {
 
       <section className="band" style={{ paddingTop: 40 }} aria-labelledby="services-title">
         <div className="wrap">
-          <div className="grid g3 flips rv-g">
+          <div className="grid g4 flips svc-flips rv-g">
             {services.map((service) => (
-              <div className="flip" tabIndex={0} key={service.title} aria-label={`${service.title}: tap or hover for details`}>
+              <div className={`flip${service.badge ? " flip-new" : ""}`} tabIndex={0} key={service.title} aria-label={`${service.title}: tap or hover for details`}>
+                {service.badge && <span className="new-badge">{service.badge}</span>}
                 <div className="flip-in">
                   <article className="face">
                     <span className={`fico i-${service.icon}`}>{serviceIcons[service.icon]}</span>
                     <h2>{service.title}</h2>
                     <p>{service.description}</p>
                     {service.transit && <span className="eta">{clockIcon}{service.transit}</span>}
+                    {service.tag && <span className="eta">{checkIcon}{service.tag}</span>}
                     <span className="flip-dots" aria-hidden="true"><i /><i /></span>
                   </article>
                   <article className="face back">
@@ -101,6 +132,11 @@ export default function ServicesPage() {
                       ))}
                     </ul>
                     {service.transit && <span className="eta">{clockIcon}{service.transit}</span>}
+                    {service.cta && (
+                      <Link className="btn btn-green btn-sm" href="/sourcing#sourcing-quote">
+                        CONTACT US FOR A QUOTE <span className="arr">→</span>
+                      </Link>
+                    )}
                     {service.deliveryLinks && (
                       <p className="muted">
                         Delivery may also be arranged through{" "}
@@ -114,26 +150,6 @@ export default function ServicesPage() {
                 </div>
               </div>
             ))}
-          </div>
-        </div>
-      </section>
-
-      <section className="band sourcing-band" style={{ paddingTop: 0 }} aria-labelledby="sourcing-band-title">
-        <div className="wrap">
-          <div className="which rv">
-            <span className="pill"><i />NEW SERVICE</span>
-            <h2 id="sourcing-band-title">CHINA SOURCING</h2>
-            <p className="q">Need products, not just shipping?</p>
-            <p className="lead">
-              Anything you want to sell, our sourcing team in China can find it. We send you a
-              sample first, check quality, then ship your order to you.
-            </p>
-            <div className="ctas">
-              <Link className="btn btn-green" href="/sourcing#sourcing-quote">
-                CONTACT US FOR A QUOTE <span className="arr">→</span>
-              </Link>
-              <Link className="btn btn-outline" href="/sourcing">LEARN MORE</Link>
-            </div>
           </div>
         </div>
       </section>

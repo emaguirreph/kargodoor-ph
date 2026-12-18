@@ -7,6 +7,7 @@ import { trackEvent } from "@/lib/analytics";
 import { MessengerLink } from "@/components/messenger-link";
 import { TrackedAnchor } from "@/components/tracked-link";
 import { ChatAssistant } from "@/components/v5/chat-assistant";
+import { SourcingPopup } from "@/components/v5/sourcing-popup";
 
 const navigation = [
   { label: "HOME", href: "/" },
@@ -144,6 +145,7 @@ export function SiteShell({ children, className }: { children: ReactNode; classN
       <Header />
       <main className={className}>{children}</main>
       <Footer />
+      <SourcingPopup />
     </div>
   );
 }
