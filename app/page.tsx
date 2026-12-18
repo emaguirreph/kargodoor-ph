@@ -169,7 +169,9 @@ export default function HomePage() {
             {services.map((service) => {
               const body = (
                 <>
-                  <Scene kind={service.kind} className={`scene ${service.kind}`} />
+                  {service.kind === "gifts"
+                    ? <div className="scene photo"><img src="/assets/sourcing-products-card.webp" srcSet="/assets/sourcing-products-card-600.webp 600w, /assets/sourcing-products-card.webp 900w" sizes="(max-width: 560px) 92vw, (max-width: 1000px) 46vw, 300px" alt="Products we can source in China: furniture, solar panels, clothes and shoes, toys, car accessories and packaging" width="900" height="600" loading="lazy" decoding="async" /></div>
+                    : <Scene kind={service.kind} className={`scene ${service.kind}`} />}
                   {"badge" in service && <span className="new-badge">{service.badge}</span>}
                   <div className="txt">
                     <h3>{service.title}</h3>

@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Scene } from "@/components/v5/art";
 
 const KEY = "kd-sourcing-popup-seen";
 // Pages where the pop-up would get in the way (or already is the sourcing page).
@@ -38,7 +37,7 @@ export function SourcingPopup() {
       <section className="modal src-pop" role="dialog" aria-modal="true" aria-labelledby="src-pop-title">
         <span className="new-badge">NEW SERVICE</span>
         <button className="x" type="button" aria-label="Close" onClick={() => setOpen(false)}>×</button>
-        <Scene kind="gifts" className="scene gifts src-pop-art" />
+        <div className="src-pop-art"><img src="/assets/sourcing-products-600.webp" alt="" width="600" height="300" decoding="async" /></div>
         <h2 id="src-pop-title">CHINA SOURCING IS HERE</h2>
         <p className="src-pop-lead">Looking for products to sell? Tell us what you want and we find it in China for you.</p>
         <ul className="src-pop-list">

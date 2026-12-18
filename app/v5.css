@@ -905,3 +905,11 @@ html.kc-open:has(.v5){overflow:hidden}
 .v5 .src-pop .btn{margin:2px 26px 0;align-self:stretch;justify-content:center}
 .v5 .src-pop-skip{border:0;background:none;color:var(--muted);font-weight:700;font-size:.88rem;cursor:pointer;text-decoration:underline}
 @media (max-width:480px){.v5 .src-pop-art{height:96px}.v5 .src-pop h2{font-size:1.25rem}.v5 .src-pop-lead{font-size:.95rem}.v5 .src-pop-list{font-size:.86rem;gap:7px}}
+
+/* Real product photos (from Em's Canva) on the China Sourcing card + pop-up */
+.v5 .scene.photo{background:#fdf1e2}
+.v5 .scene.photo img,.v5 .src-pop-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center}
+.v5 .src-pop-art{background:#fdf1e2}
+@media (max-width:560px){.v5 .svc4 .svc .scene.photo{height:210px}}
+.v5 .src-pop .src-pop-art{height:auto;aspect-ratio:2/1}
+.v5 .svc4 .scene.photo{background:linear-gradient(#fdf1e2,#fff8ef)}
