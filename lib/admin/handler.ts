@@ -1869,11 +1869,11 @@ export async function handleAdmin(
         const customer = customerPaid
           ? `${pill("green", "Paid")} ${esc(pesos(billing.paid))}${billing.lastPaymentDate ? ` on ${esc(billing.lastPaymentDate)}` : ""}`
           : billing.paid > 0
-            ? `${pill("amber", "Partly paid")} ${esc(pesos(billing.paid))} of ${esc(pesos(billing.total))}`
-            : pill("red", String(record.payment_status || "Unpaid"));
+            ? `${pill("orange", "Partly paid")} ${esc(pesos(billing.paid))} of ${esc(pesos(billing.total))}`
+            : pill("amber", String(record.payment_status || "Unpaid"));
         const nihao = niHao
           ? `${pill("green", "Paid")} ${esc(pesos(niHao.amount))} on ${esc(niHao.lastDate)}`
-          : pill("red", "Not paid");
+          : pill("amber", "Not paid");
         const editLink = record.archived_at || record.status === "Cancelled" || !canWrite
           ? ""
           : ` <a href="${path}?id=${esc(id)}&edit=1#customer-payment">Record in Edit shipment</a>`;

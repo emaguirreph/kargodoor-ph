@@ -264,8 +264,8 @@ export async function dashboard(
     const total = Number(row.invoice_total ?? 0);
     const paid = Number(row.customer_paid ?? 0);
     if (row.invoice_status === "Paid" || (total > 0 && paid >= total)) return pill("green", "Paid");
-    if (paid > 0) return pill("amber", "Partly paid");
-    return pill("red", "Not paid");
+    if (paid > 0) return pill("orange", "Partly paid");
+    return pill("amber", "Not paid");
   };
 
   const count = (value: unknown) => Number(value ?? 0);
@@ -542,7 +542,7 @@ export async function dashboard(
                             <td>${esc(r.full_name)}</td>
                             <td><span class="status-pill">${esc(r.status)}</span></td>
                             <td>${customerPaidPill(r)}</td>
-                            <td>${Number(r.nihao_paid) ? pill("green", "Paid") : pill("red", "Not paid")}</td>
+                            <td>${Number(r.nihao_paid) ? pill("green", "Paid") : pill("amber", "Not paid")}</td>
                           </tr>`,
                       )
                       .join("")}

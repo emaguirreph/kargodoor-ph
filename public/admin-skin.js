@@ -33,12 +33,24 @@
     tabs.forEach((a) => { const s = score(a); if (s > currentScore) { current = a; currentScore = s; } });
     if (current) current.setAttribute("aria-current", "page");
 
+    // Colors (Em, 2026-12-18). Shipping stages go light to dark as the cargo moves:
+    // China Warehouse light blue, Sea/Air Transit blue, Manila Port indigo,
+    // Malabon Warehouse teal, Delivered dark gray. Payment: Unpaid amber,
+    // Partial orange, Paid green, so green only means paid. Red only for
+    // Held, Cancelled or Overdue.
     const tone = (text) => {
       const t = text.trim().toLowerCase();
-      if (/^(paid|delivered|converted|approved|published|yes|active|malabon warehouse)$/.test(t)) return "green";
-      if (/^(unpaid|partial|follow-up needed|quotation sent|sent|draft|awaiting supplier dispatch|pending warehouse receipt)$/.test(t)) return "amber";
-      if (/^(cancelled|void|closed|inactive|no)$/.test(t)) return "red";
-      if (/^new$/.test(t) || /(transit|port|gatepass|china warehouse|contacted)/.test(t)) return "blue";
+      if (/^(cancelled|held|on hold|overdue|past due|void|closed|inactive|no)$/.test(t)) return "red";
+      if (/^(paid|converted|approved|published|yes|active)$/.test(t)) return "green";
+      if (/^(partial|partly paid)$/.test(t)) return "orange";
+      if (/^(unpaid|not paid|follow-up needed|quotation sent|sent|draft)$/.test(t)) return "amber";
+      if (/^delivered$/.test(t)) return "dark";
+      if (/^(malabon warehouse|ready for release)$/.test(t)) return "teal";
+      if (/^(manila port|gatepass|arrived in philippines)$/.test(t)) return "indigo";
+      if (/^(sea transit|air transit|in transit|china port)$/.test(t)) return "blue";
+      if (/^(china warehouse|received at warehouse)$/.test(t)) return "sky";
+      if (/^(awaiting supplier dispatch|pending warehouse receipt)$/.test(t)) return "gray";
+      if (/^new$/.test(t) || /(transit|port|contacted)/.test(t)) return "blue";
       return "";
     };
     document.querySelectorAll(".status-pill").forEach((pill) => {
