@@ -222,7 +222,7 @@ export function shipmentStatusMessages(input: ShipmentMessageInput): Array<[stri
             "Old 59, New 36 Rivera St Brgy Tañong Malabon City",
             "Open 7:00AM to 7:00PM, Monday to Saturday",
             "",
-            "Once booked, send us the rider's name and plate no. so we can send them the pickup steps.",
+            "Once booked, send us the rider's name and plate no. so we can notify the warehouse.",
           ]),
     ]],
 
