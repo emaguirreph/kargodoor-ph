@@ -24,78 +24,46 @@ export function leadItem(lead: Row) {
 
 function leadMessages(lead: Row) {
   const name = String(lead.full_name || "there");
-  const service = String(lead.service_type || "");
   const cbm = String(lead.cbm ?? "");
   const weight = String(lead.weight_kg ?? "");
-  const estimate = lead.estimated_rate === null || lead.estimated_rate === undefined || lead.estimated_rate === "" ? "" : pesos(lead.estimated_rate);
   const id = String(lead.id || "lead");
   const item = leadItem(lead);
-  const inquiry = [
-    "📦 Your Inquiry",
-    item && `Item: ${item}`,
-    service && `Service: ${service}`,
-    cbm && `Declared Gross Volume (CBM): ${cbm}`,
-    weight && `Declared Weight (kg): ${weight}`,
-    estimate && `Estimated Rate: ${estimate}`,
-  ];
-  const needed = [
-    "• Item description and photo",
-    "• Quantity, dimensions or total CBM, and weight",
-    "• Supplier location in China",
-  ];
+  // Em's short versions (2026-12-19); every message ends with messageFooter "💚💙 KargoDoor PH".
+  const first = name.trim().split(/\s+/)[0] || "there";
+  const fee = lead.estimated_rate === null || lead.estimated_rate === undefined || lead.estimated_rate === ""
+    ? ""
+    : `₱${Math.ceil(Number(lead.estimated_rate) / 100).toLocaleString("en-PH")}`;
+  const about = item && fee ? `your ${item} estimate (${fee})` : item ? `your ${item} estimate` : fee ? `your estimate (${fee})` : "your shipping estimate";
   const messages = [
-    // Em's own wording (2026-12-19), with her own sign-off instead of messageFooter.
-    ["initial", "Initial Reply", [
-      `Hi ${name}! 😊`,
+    ["initial", "Initial Reply", finishMessage([
+      `Hi ${first}! 😊`,
       "",
       "Thank you for your inquiry through the KargoDoor PH Shipping Calculator!",
       "",
-      ...(item || cbm || estimate ? [
-        "📦 Your Shipping Estimate",
-        ...(item ? [`• Item: ${item}`] : []),
-        ...(cbm ? [`• Declared Gross Volume (CBM): ${cbm}`] : []),
-        ...(estimate ? [`• Estimated Shipping Fee: ${estimate}`] : []),
+      ...(item || cbm || fee ? [
+        "📦 YOUR SHIPPING ESTIMATE",
+        item && `• Item: ${item}`,
+        cbm && `• Declared Gross Volume (CBM): ${cbm}`,
+        weight && `• Declared Weight (kg): ${weight}`,
+        fee && `• Estimated Shipping Fee: ${fee}`,
         "",
       ] : []),
-      "📋 To prepare your official quotation, please provide:",
-      "• Item description and photo",
+      "📋 To prepare your official quotation, please send:",
+      "• Item photo",
       "• Total quantity",
       "• Gross dimensions or total CBM",
       "• Gross weight, including packaging",
       "• Supplier location in China",
-      "",
-      "Important Reminders:",
-      "• Rates are subject to cargo classification, actual measurements, and weight verification at our China warehouse.",
-      "• Final shipping fees will be based on warehouse-verified dimensions and weight.",
-      "• Prohibited items include firearms, ammunition, explosives, illegal drugs, high-powered laser machines, and other prohibited or restricted goods.",
-      "• Batteries, chemicals, liquids, and other sensitive cargo are subject to prior approval.",
-      "",
-      "Send us your shipment details so we can assist you further!",
-      "",
-      "💚💙 KargoDoor PH",
-    ].join("\n")],
+    ])],
     ["follow-up", "Follow-Up", finishMessage([
-      `Hi ${name}! 😊`,
+      `Hi ${first}! 😊 Just following up on ${about}.`,
       "",
-      `Just following up on your ${service ? `${service} ` : ""}inquiry with KargoDoor PH.`,
-      "",
-      ...inquiry,
-      "",
-      "Next Steps:",
-      "Would you still like us to prepare a quotation for your cargo? Just reply with your updated item details, dimensions or CBM, and weight when you’re ready.",
-      "",
+      "Would you like us to prepare your official quotation? Just reply with your item photo, quantity, and box size and weight.",
     ])],
     ["check-in", "Check-In", finishMessage([
-      `Hi ${name}! 😊`,
+      `Hi ${first}! 😊 Do you still need help shipping your cargo from China?`,
       "",
-      "We wanted to check if you still need help shipping your cargo from China to the Philippines.",
-      "",
-      "Next Steps:",
-      "If you’re ready, please send us:",
-      ...needed,
-      "",
-      "We’ll prepare your quotation right away.",
-      "",
+      "Reply anytime and we'll send your quotation right away.",
     ])],
   ] as const;
   return `<section><h2>Lead Messages</h2><p class="muted">Edit any message before copying it to Messenger, WhatsApp, Viber, or email.</p>${messages.map(([key, title, body]) => { const messageId = `lead-message-${id}-${key}`; return `<details class="customer-notification"><summary>${esc(title)}</summary><textarea id="${esc(messageId)}" aria-label="${esc(title)} lead message" style="min-height:220px;white-space:pre-wrap">${esc(body)}</textarea><div class="actions">${copyButton(messageId, `Copy ${title}`)}</div></details>`; }).join("")}${copyScript()}</section>`;

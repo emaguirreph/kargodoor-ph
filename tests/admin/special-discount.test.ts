@@ -34,9 +34,10 @@ test("special discount keeps at least 10% gross margin", () => {
 
 test("invoice message shows the fee before discount and the discount only when there is one", () => {
   const [, , withDiscount] = invoiceMessages({ customerName: "Ana", shippingFee: 48000, discount: 5000, discountLabel: "Special discount 10%", total: 48000 })[0]!;
-  assert.match(withDiscount, /Shipping Fee: ₱530\.00\nSpecial discount 10%: -₱50\.00/);
+  assert.match(withDiscount, /Shipping Fee: ₱530\nSpecial discount 10%: -₱50\n💰 Total Due: ₱480/);
   const [, , plain] = invoiceMessages({ customerName: "Ana", shippingFee: 53000, total: 53000 })[0]!;
-  assert.match(plain, /Shipping Fee: ₱530\.00/);
+  assert.match(plain, /💰 Total Due: ₱530/);
+  assert.doesNotMatch(plain, /Shipping Fee/);
   assert.ok(!/discount/i.test(plain));
 });
 
@@ -56,7 +57,7 @@ test("additional fee counts as income in the 10% margin check", () => {
 
 test("invoice message names the additional fee", () => {
   const [, , body] = invoiceMessages({ customerName: "Ana", shippingFee: 53000, otherCharge: 85000, otherChargeLabel: "Large shipment fee", total: 138000 })[0]!;
-  assert.match(body, /Large shipment fee: ₱850\.00/);
+  assert.match(body, /Large shipment fee: ₱850\n💰 Total Due: ₱1,380/);
 });
 
 test("special discount can be a typed peso amount (Em 2026-12-19: 1200 off)", () => {

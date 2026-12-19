@@ -187,16 +187,18 @@ const shipment = (id: string) => shipmentSchema.parse(shipmentInput(id));
 test("shipping instructions include the customer account code and supplier details", () => {
   const customerMessage = customerShippingInstructions({ name: "Maria", customerCode: "KD-10025", service: "Air Freight", warehouse: "Guangzhou" });
   assert.match(customerMessage, /Hi Maria/);
-  assert.match(customerMessage, /Cargo Code: KD-10025/);
+  assert.match(customerMessage, /Account\/Cargo Code: KD-10025/);
   assert.match(customerMessage, /Shipping Method: Air Freight ✈️/);
-  assert.match(customerMessage, /Assigned Warehouse: Guangzhou/);
+  assert.match(customerMessage, /China Warehouse: Guangzhou/);
   assert.match(customerMessage, /广州市白云区江高镇沙溪东路18号166通达仓库/);
   assert.match(customerMessage, /中文说明（请转发供应商）/);
-  assert.match(customerMessage, /ENGLISH – SHIPPING REMINDERS/);
-  assert.ok(customerMessage.includes("\nKD-10025\n") && !customerMessage.includes("SEA KD-10025"));
-  assert.ok(customerMessage.includes("AIR KD-10025"));
-  assert.match(customerMessage, /will NOT be accepted by the warehouse/);
-  assert.match(customerMessage, /ONCE SHIPPED, PLEASE SEND US/);
+  assert.match(customerMessage, /🇬🇧 ENGLISH/);
+  assert.match(customerMessage, /PROHIBITED \/ RESTRICTED ITEMS/);
+  assert.doesNotMatch(customerMessage, /Supplier: \[/);
+  // Air shipment: only the AIR label (Em, 2026-12-19).
+  assert.ok(customerMessage.includes("\nAIR KD-10025\n") && !customerMessage.includes("\nKD-10025\n"));
+  assert.match(customerMessage, /will NOT be accepted/);
+  assert.match(customerMessage, /ONCE SHIPPED, PLEASE SEND US THE FOLLOWING TO TRACK YOUR ITEM IN CHINA:/);
   assert.match(customerMessage, /💚💙 KargoDoor PH$/);
 
   const addressMessage = customerWarehouseAddressMessage({ name: "Maria", customerCode: "KD-10025", warehouse: "Yiwu" });
@@ -210,13 +212,12 @@ test("shipping instructions include the customer account code and supplier detai
   // Hong Kong sea cargo is labelled TD KDOOR-XXXX; other sea routes use the plain KDOOR-XXXX (Em, 2026-11-11).
   const hongKongMessage = customerShippingInstructions({ name: "Maria", customerCode: "KDOOR-1234", service: "Sea Freight", warehouse: "Hong Kong" });
   assert.match(hongKongMessage, /Shipping Mark: TD KDOOR-1234/);
-  assert.match(hongKongMessage, /SEA FREIGHT \(HONG KONG\) – Label Example\n\nTD KDOOR-1234\n/);
+  assert.match(hongKongMessage, /Label EVERY box:\nTD KDOOR-1234\n/);
   assert.doesNotMatch(hongKongMessage, /SEA KDOOR-1234|AIR KDOOR-1234/);
   assert.match(customerWarehouseAddressMessage({ name: "Maria", customerCode: "KDOOR-1234", warehouse: "Hong Kong" }), /place TD KDOOR-1234 clearly/);
   const guangzhouMessage = customerShippingInstructions({ name: "Maria", customerCode: "KDOOR-1234", service: "Sea Freight", warehouse: "Guangzhou" });
   assert.match(guangzhouMessage, /\nKDOOR-1234\n/);
   assert.doesNotMatch(guangzhouMessage, /SEA KDOOR-1234/);
-  assert.match(guangzhouMessage, /\(Hong Kong warehouse: TD KDOOR-1234\)/);
   assert.doesNotMatch(guangzhouMessage, /Shipping Mark:/);
 
   const shipmentMessage = shipmentShippingInstructions({
@@ -224,13 +225,16 @@ test("shipping instructions include the customer account code and supplier detai
     customerCode: "KD-10025",
     service: "Sea Freight",
     warehouse: "Guangzhou",
+    item: "Coffee cups",
+    phone: "09171234567",
   });
+  assert.match(shipmentMessage, /Item: Coffee cups\nRecipient: 09171234567/);
   assert.match(shipmentMessage, /Shipping Method: Sea Freight 🚢/);
-  assert.match(shipmentMessage, /Assigned Warehouse: Guangzhou/);
+  assert.match(shipmentMessage, /China Warehouse: Guangzhou/);
   assert.match(shipmentMessage, /广州市白云区江高镇沙溪东路18号166通达仓库/);
-  assert.match(shipmentMessage, /Courier: SF Express/);
-  assert.match(shipmentMessage, /Tracking\/Waybill No\.: SF123456789/);
-  assert.match(shipmentMessage, /Packing List/);
+  assert.match(shipmentMessage, /Courier \(e\.g\. SF Express\)/);
+  assert.match(shipmentMessage, /Tracking\/Waybill No\./);
+  assert.match(shipmentMessage, /Packing list/);
   assert.match(warehouseAddress("Tongda Air Cargo"), /TONGDA AIR CARGO/);
 
   const seaSupplier = supplierShipmentMessage({ customerName: "Norie Vergara", customerCode: "KDOOR-1234", service: "Sea Freight", warehouse: "Guangzhou", item: "Storage racks", clientPhone: "09171234567" });
@@ -250,9 +254,9 @@ test("shipping instructions include the customer account code and supplier detai
   assert.match(airSupplier, /CLIENT PHONE NUMBER: \[Add the client's phone number\]/);
   assert.match(supplierShipmentMessage({ customerCode: "KDOOR-1234", service: "Sea Freight", warehouse: "Hong Kong" }), /CARGO CODE: TD KDOOR-1234\n/);
   const onceShipped = onceShippedMessage();
-  assert.match(onceShipped, /^📲 ONCE SHIPPED, PLEASE SEND US:\n/);
-  assert.match(onceShipped, /• Total Packages: 1\n/);
-  assert.match(onceShipped, /applicable freight rates\.\n\n💚💙 KargoDoor PH$/);
+  assert.match(onceShipped, /^📲 ONCE SHIPPED, PLEASE SEND US THE FOLLOWING TO TRACK YOUR ITEM IN CHINA:\n/);
+  assert.match(onceShipped, /• Total number of boxes\n/);
+  assert.match(onceShipped, /📸\n\n💚💙 KargoDoor PH$/);
   assert.match(supplierShipmentMessage({}), /CARGO CODE: \[Add the customer's KDOOR code\][\s\S]*\[Choose the China warehouse on Edit shipment\]/);
 });
 
@@ -462,8 +466,8 @@ test("shipments get a Ni Hao cost estimate from the Ni Hao rates unless Ni Hao's
 test("air shipments get an Air Transit notification with the flight date", () => {
   const air = shipmentStatusMessages({ customerName: "Ana", tracking: "KDAIR-123456", service: "Air Freight", flightDate: "2026-10-30" });
   const message = air.find(([key]) => key === "air-transit")![2];
-  assert.match(message, /on its flight to the Philippines/);
-  assert.match(message, /Flight Date: 2026-10-30/);
+  assert.match(message, /on its flight to Manila/);
+  assert.match(message, /Track: https:\/\/www\.kargodoorph\.com\/track\?tracking=KDAIR-123456/);
   const sea = shipmentStatusMessages({ customerName: "Ana", tracking: "KDSEA-123456", service: "Sea Freight", flightDate: "2026-10-30" });
   assert.doesNotMatch(sea.find(([key]) => key === "sea-transit")![2], /Flight Date/);
   assert.doesNotMatch(sea.find(([key]) => key === "china-port")![2], /Flight Date/);
