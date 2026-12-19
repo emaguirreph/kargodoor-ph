@@ -34,8 +34,8 @@ function leadMessages(lead: Row) {
     "📦 Your Inquiry",
     item && `Item: ${item}`,
     service && `Service: ${service}`,
-    cbm && `CBM: ${cbm}`,
-    weight && `Weight: ${weight} kg`,
+    cbm && `Declared Gross Volume (CBM): ${cbm}`,
+    weight && `Declared Weight (kg): ${weight}`,
     estimate && `Estimated Rate: ${estimate}`,
   ];
   const needed = [
@@ -44,20 +44,36 @@ function leadMessages(lead: Row) {
     "• Supplier location in China",
   ];
   const messages = [
-    ["initial", "Initial Reply", finishMessage([
+    // Em's own wording (2026-12-19), with her own sign-off instead of messageFooter.
+    ["initial", "Initial Reply", [
       `Hi ${name}! 😊`,
       "",
-      `Thank you for contacting KargoDoor PH! We received your ${service ? `${service} ` : ""}inquiry from our website calculator.`,
+      "Thank you for your inquiry through the KargoDoor PH Shipping Calculator!",
       "",
-      ...inquiry,
+      ...(item || cbm || estimate ? [
+        "📦 Your Shipping Estimate",
+        ...(item ? [`• Item: ${item}`] : []),
+        ...(cbm ? [`• Declared Gross Volume (CBM): ${cbm}`] : []),
+        ...(estimate ? [`• Estimated Shipping Fee: ${estimate}`] : []),
+        "",
+      ] : []),
+      "📋 To prepare your official quotation, please provide:",
+      "• Item description and photo",
+      "• Total quantity",
+      "• Gross dimensions or total CBM",
+      "• Gross weight, including packaging",
+      "• Supplier location in China",
       "",
-      "Next Steps:",
-      "To prepare your official quotation, please send us:",
-      ...needed,
+      "Important Reminders:",
+      "• Rates are subject to cargo classification, actual measurements, and weight verification at our China warehouse.",
+      "• Final shipping fees will be based on warehouse-verified dimensions and weight.",
+      "• Prohibited items include firearms, ammunition, explosives, illegal drugs, high-powered laser machines, and other prohibited or restricted goods.",
+      "• Batteries, chemicals, liquids, and other sensitive cargo are subject to prior approval.",
       "",
-      "The estimated rate is based on the details you entered. Your final rate will be confirmed in your quotation.",
+      "Send us your shipment details so we can assist you further!",
       "",
-    ])],
+      "💚💙 KargoDoor PH",
+    ].join("\n")],
     ["follow-up", "Follow-Up", finishMessage([
       `Hi ${name}! 😊`,
       "",

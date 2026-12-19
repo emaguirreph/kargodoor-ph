@@ -18,7 +18,7 @@ const headers = {
 function view(title: string, body: string, status = 200) {
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · KargoDoorPH</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f7fc;font-family:Arial,sans-serif;color:#0b1f45;padding:16px;box-sizing:border-box}.card{background:#fff;border:1px solid #e1e8f3;border-radius:18px;box-shadow:0 18px 40px -26px rgba(0,40,120,.35);padding:32px 26px;max-width:440px;width:100%;box-sizing:border-box;text-align:center}img{height:56px}h1{color:#003b9d;font-size:1.5rem;margin:18px 0 10px}p{line-height:1.5;color:#3e4c68}button,a.btn{display:inline-block;margin-top:14px;background:#003b9d;color:#fff;border:0;border-radius:999px;padding:14px 28px;font-size:1rem;font-weight:700;text-decoration:none;cursor:pointer}</style></head>
-<body><main class="card"><img src="/assets/kargodoor-logo-tagline-transparent.png" alt="KargoDoorPH">${body}<p style="margin-top:22px">Thank you for trusting KargoDoorPH.com! 💚 💙</p></main></body></html>`, { status, headers });
+<body><main class="card"><img src="/assets/kargodoor-logo-tagline-transparent.png" alt="KargoDoorPH">${body}<p style="margin-top:22px">💚💙 KargoDoor PH</p></main></body></html>`, { status, headers });
 }
 
 const params = (url: URL) => ({ c: url.searchParams.get("c") ?? "", t: url.searchParams.get("t") ?? "" });

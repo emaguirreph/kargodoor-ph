@@ -42,7 +42,7 @@ test("send code, wrong tries, then the right code verifies the email", async () 
   await sendEmailCode(db, ID, mail.send, t0);
   assert.equal(mail.sent.length, 1);
   assert.equal(mail.sent[0].to, "juan@example.test");
-  assert.match(mail.sent[0].text, /Thank you for trusting KargoDoorPH\.com!/);
+  assert.match(mail.sent[0].text, /💚💙 KargoDoor PH/);
   const code = codeOf(mail.sent[0].text);
   const wrong = code === "000000" ? "000001" : "000000";
   assert.equal(await checkEmailCode(db, ID, wrong, t0), "wrong");

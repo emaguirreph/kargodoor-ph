@@ -36,7 +36,7 @@ export function loginCodeEmail(name: string, code: string) {
     `Enter it on the sign-in page to open MY KargoDoorPH. The code expires in ${LOGIN_CODE_MINUTES} minutes and works only once.`,
     `If you did not try to sign in, you can ignore this email.`,
     ``,
-    `Thank you for trusting KargoDoorPH.com! 💚 💙`,
+    `💚💙 KargoDoor PH`,
   ].join("\n");
   const html = `<div style="font-family:Arial,sans-serif;font-size:16px;color:#0b1f45;line-height:1.5;max-width:520px">
 <p>Hi ${first.replace(/[<>&"']/g, "")},</p>
@@ -44,7 +44,7 @@ export function loginCodeEmail(name: string, code: string) {
 <p style="font-size:32px;font-weight:800;letter-spacing:8px;color:#003b9d;margin:8px 0 16px">${code}</p>
 <p>Enter it on the sign-in page to open MY KargoDoorPH.</p>
 <p style="color:#5a6a88;font-size:14px">The code expires in ${LOGIN_CODE_MINUTES} minutes and works only once. If you did not try to sign in, you can ignore this email.</p>
-<p>Thank you for trusting KargoDoorPH.com! 💚 💙</p>
+<p>💚💙 KargoDoor PH</p>
 </div>`;
   return { subject, text, html };
 }

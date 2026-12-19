@@ -5,7 +5,7 @@
  */
 
 /** Sign-off at the end of every customer message (Em, 2026-11-02). */
-export const messageFooter = "Thank you for trusting KargoDoorPH.com! 💚 💙";
+export const messageFooter = "💚💙 KargoDoor PH";
 
 /** Older per-message sign-offs, replaced by messageFooter. */
 const legacySignOff = /^Thank you for (trusting|choosing|supporting) KargoDoor ?PH(\.com)?! 💚$/;
@@ -25,6 +25,9 @@ export type ShipmentMessageInput = {
   cargoCode?: unknown;
   /** Cargo item or description, for the rider message. */
   item?: unknown;
+  /** Boxes/pieces and gross dimensions text: shown only, never priced. */
+  quantity?: unknown;
+  grossDimensions?: unknown;
   service?: unknown;
   warehouse?: unknown;
   received?: unknown;
@@ -118,11 +121,30 @@ export function shipmentStatusMessages(input: ShipmentMessageInput): Array<[stri
   const trackLink = `https://www.kargodoorph.com/track${tracking ? `?tracking=${encodeURIComponent(tracking)}` : ""}`;
 
   const hi = `Hi ${name}! 😊`;
+  // Cargo lines Em wants in every status update (2026-12-19); verified size once measured, else declared.
+  const item = text(input.item);
+  const quantity = text(input.quantity);
+  const grossDimensions = text(input.grossDimensions);
+  const grossWeight = verifiedWeight || declaredWeight;
+  const volume = verifiedCbm || declaredCbm;
+  // Em, 2026-12-19: label sizes "Declared …" or "Verified …" in every message.
+  const sizeLabel = verifiedCbm || verifiedWeight ? "Verified" : "Declared";
+  const cargoLines = (withSize = true) => {
+    const lines = [
+      item && `• Item: ${item}`,
+      quantity && `• Quantity: ${quantity} ${quantity === "1" ? "pc" : "pcs"}`,
+      grossDimensions && `• Gross Dimensions: ${grossDimensions}`,
+      withSize && volume && `• ${sizeLabel} Gross Volume (CBM): ${volume}`,
+      withSize && grossWeight && `• ${sizeLabel} Weight (kg): ${grossWeight}`,
+    ].filter((line): line is string => Boolean(line));
+    return lines.length ? ["", ...lines] : [];
+  };
   const details = (...extra: Array<string | false>) => [
     "📦 Shipment Details",
     tracking && `Tracking Number: ${tracking}`,
     cargoCode && `Account/Cargo Code: ${cargoCode}`,
     ...extra,
+    ...cargoLines(),
   ];
   const track = `📍 Track your shipment anytime: ${trackLink}`;
 
@@ -146,15 +168,19 @@ export function shipmentStatusMessages(input: ShipmentMessageInput): Array<[stri
       "",
       `Good news! Your items have safely arrived at our ${warehouse ? `${warehouse} warehouse` : "warehouse"} in China.`,
       "",
-      ...details(received && `Received: ${received}`),
+      "📦 Shipment Details",
+      tracking && `Tracking Number: ${tracking}`,
+      cargoCode && `Account/Cargo Code: ${cargoCode}`,
+      received && `Received: ${received}`,
+      ...cargoLines(false),
       "",
       "📝 Declared Measurements",
-      declaredCbm && `• CBM: ${declaredCbm}`,
-      declaredWeight && `• Weight: ${declaredWeight} kg`,
+      declaredCbm && `• Declared Gross Volume (CBM): ${declaredCbm}`,
+      declaredWeight && `• Declared Weight (kg): ${declaredWeight}`,
       "",
       "✅ Warehouse-Verified Measurements",
-      `• CBM: ${hasVerified ? verifiedCbm : "Pending warehouse verification"}`,
-      `• Weight: ${hasVerified ? `${verifiedWeight} kg` : "Pending warehouse verification"}`,
+      `• Verified Gross Volume (CBM): ${hasVerified ? verifiedCbm : "Pending warehouse verification"}`,
+      `• Verified Weight (kg): ${hasVerified ? verifiedWeight : "Pending warehouse verification"}`,
       "",
       hasVerified
         ? `For your shipment, we'll use the verified ${verifiedCbm} CBM and ${verifiedWeight} kg.`

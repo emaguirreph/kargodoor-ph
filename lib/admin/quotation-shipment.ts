@@ -174,6 +174,14 @@ export async function createShipmentFromApprovedQuotation(
     // The quotation's special discount and additional fee carry over (final_amount is already after the discount).
     Number(quote.discount_percent ?? 0) || 0, Number(quote.discount_amount ?? 0) || 0, Number(quote.additional_fee ?? 0) || 0,
     Number(quote.additional_fee ?? 0) > 0 ? String(quote.additional_fee_label || "Additional fee") : null));
+  // Quantity and gross dimensions carry over for the customer messages only (Em, 2026-12-19); pricing ignores them.
+  const cargoInfo = cargoSnapshot as Record<string, unknown>;
+  const positive = (value: unknown) => { const n = Number(value ?? 0); return Number.isFinite(n) && n > 0 ? n : 0; };
+  const packageQuantity = Number.isInteger(positive(cargoInfo.packageQuantity)) && positive(cargoInfo.packageQuantity) <= 100000 ? positive(cargoInfo.packageQuantity) : 0;
+  const dims = [cargoInfo.length, cargoInfo.width, cargoInfo.height].map(positive);
+  const grossDimensions = dims.every(Boolean) ? `${dims.map((d) => String(Number(d.toFixed(2)))).join(" × ")} ${String(cargoInfo.measurementUnit || "cm")}`.slice(0, 120) : null;
+  if (packageQuantity || grossDimensions)
+    statements.push(db.prepare("UPDATE shipments SET package_quantity = ?, gross_dimensions = ? WHERE id = ?").bind(packageQuantity || null, grossDimensions, shipmentId));
   statements.push(db.prepare(
     "INSERT INTO activity_log (id, admin_user_id, action, entity_type, entity_id, old_value, new_value, notes, created_at) VALUES (?, ?, 'create_from_approved_quotation', 'shipments', ?, NULL, ?, ?, ?)",
   ).bind(randomUUID(), adminUserId, shipmentId, JSON.stringify({

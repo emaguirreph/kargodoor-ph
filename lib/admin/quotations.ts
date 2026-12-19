@@ -15,7 +15,7 @@ import {
 } from "./security";
 import { esc, niHaoSourceTag, page, quotePesos as pesos } from "./ui";
 import { finishMessage } from "./customer-messages";
-import { customerShippingInstructions, customerWarehouseAddressMessage, supplierRequirements } from "./shipping-instructions";
+import { customerShippingInstructions, customerWarehouseAddressMessage } from "./shipping-instructions";
 import {
   airItems,
   airQuote,
@@ -203,15 +203,58 @@ function quotationAmountLines(q: Row) {
   ];
 }
 
+/** Pesos without centavos when whole (₱1,529), like the quotes Em sends by hand. */
+const wholePesos = (centavos: unknown) => {
+  const value = Number(centavos ?? 0) / 100;
+  const digits = Number.isInteger(value) ? 0 : 2;
+  return new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP", minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
+};
+
+/** Quotation Sent: Em's own wording and sign-off (2026-12-19). Amount first, no supplier instructions. */
+function quotationSentLines(q: Row, cargo: Record<string, unknown>): string[] {
+  const n = (v: unknown) => { const x = Number(v ?? 0); return Number.isFinite(x) && x > 0 ? x : 0; };
+  const fmt = (x: number) => String(Number(x.toFixed(6)));
+  const freight = String(q.freight_type || "");
+  const isAir = /air/i.test(freight);
+  const item = String(cargo.description || cargo.item || "").trim();
+  const packages = n(cargo.packageQuantity);
+  const dims = [cargo.length, cargo.width, cargo.height].map(n);
+  const kg = n(cargo.weight);
+  const cbm = n(cargo.cbm);
+  const discount = Number(q.discount_amount ?? 0), fee = Number(q.additional_fee ?? 0);
+  return [
+    "Hello po! Here’s your estimated shipping quotation from China to Manila. 😊",
+    "",
+    "📦 SHIPMENT DETAILS",
+    ...(item ? [`• Item: ${item}`] : []),
+    ...(packages ? [`• Quantity: ${fmt(packages)} ${packages === 1 ? "pc" : "pcs"}`] : []),
+    ...(dims.every(Boolean) ? [`• Package Dimensions: ${dims.map(fmt).join(" × ")} ${String(cargo.measurementUnit || "cm")}`] : []),
+    ...(cbm ? [`• Declared Gross Volume (CBM): ${fmt(cbm)}`] : []),
+    ...(kg ? [`• Declared Weight (kg): ${fmt(kg)}`] : []),
+    "",
+    isAir ? `✈️ AIR FREIGHT: ${wholePesos(quotationTotal(q))}` : `🚢 ${freight === "Full Container" ? "FULL CONTAINER" : "SEA FREIGHT"}: ${wholePesos(quotationTotal(q))}`,
+    ...(discount ? [`Includes ${discountLabel(q.discount_percent)}: -${wholePesos(discount)}`] : []),
+    ...(fee ? [`Includes ${String(q.additional_fee_label || "Additional fee")}: ${wholePesos(fee)}`] : []),
+    isAir ? "ETA: 3–7 days" : "ETA: 3–5 weeks",
+    "",
+    "✅ All-in shipping rates",
+    "✅ Customs clearance, duties and taxes included",
+    "✅ No upfront shipping fees",
+    "✅ Online shipment tracking",
+    "",
+    "Final shipping fees are subject to actual warehouse measurements. ETA is subject to port congestion or flight availability.",
+    "",
+    "💚💙 KargoDoor PH",
+  ];
+}
+
 function quotationCustomerMessage(q: Row, accountNumber = "") {
   const customer = snapshot(q.customer_snapshot).data;
   const cargo = snapshot(q.cargo_snapshot).data;
   const name = String(customer.name || "there");
   const warehouse = String(cargo.originWarehouse || "");
   const quotationNumber = String(q.quotation_number || "");
-  const validUntil = String(q.valid_until || "");
 
-  const supplierInstructions = supplierRequirements.split("\n");
 
   const messages: Array<[string, string, string[]]> = [
     [
@@ -228,26 +271,7 @@ function quotationCustomerMessage(q: Row, accountNumber = "") {
     [
       "sent",
       "Quotation Sent",
-      [
-        `Hi ${name}! 😊`,
-        "",
-        "Here’s your KargoDoor quotation.",
-        "",
-        "📄 Quotation Details",
-        `Quotation No.: ${quotationNumber}`,
-        ...quotationAmountLines(q),
-        `Service: ${String(q.freight_type || "")}`,
-        warehouse ? `Origin Warehouse: ${warehouse}` : "",
-        validUntil ? `Valid Until: ${validUntil}` : "",
-        "",
-        "Next Steps:",
-        "Please review the cargo details and estimated all-in rate. If you have any questions or would like to proceed, just reply to this message and we’ll be happy to assist.",
-        "",
-        "Final charges may change if the actual dimensions, CBM, weight, quantity, cargo category, or warehouse inspection results differ from the quoted information.",
-        "",
-        ...supplierInstructions,
-        "",
-        ],
+      quotationSentLines(q, cargo),
     ],
     [
       "follow-up",
@@ -292,7 +316,7 @@ function quotationCustomerMessage(q: Row, accountNumber = "") {
     ${messages
       .map(([key, title, lines]) => {
         const id = `quotation-message-${String(q.id || "").replace(/[^\w-]/g, "")}-${key}`;
-        const body = key === "nihao-quote-request"
+        const body = key === "nihao-quote-request" || key === "sent"
           ? lines.join("\n")
           : key === "shipping-instructions"
             ? customerShippingInstructions(warehouseDetails)

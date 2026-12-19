@@ -98,6 +98,8 @@ function database(includePhase1 = true) {
   sql.exec(readFileSync("migrations/admin/0051_meetings.sql", "utf8"));
   if (includePhase1)
     sql.exec(readFileSync("migrations/admin/0055_lead_followups.sql", "utf8"));
+  if (includePhase1)
+    sql.exec(readFileSync("migrations/admin/0056_shipment_quantity_dimensions.sql", "utf8"));
   const user = randomUUID();
   sql
     .prepare("INSERT INTO admin_users VALUES (?,?,?,?,?,?)")
@@ -177,6 +179,8 @@ const shipmentInput = (id: string) =>
     supplier_courier: "",
     verified_cbm: "",
     verified_weight_kg: "",
+    package_quantity: "",
+    gross_dimensions: "",
   });
 const shipment = (id: string) => shipmentSchema.parse(shipmentInput(id));
 
@@ -193,7 +197,7 @@ test("shipping instructions include the customer account code and supplier detai
   assert.ok(customerMessage.includes("AIR KD-10025"));
   assert.match(customerMessage, /will NOT be accepted by the warehouse/);
   assert.match(customerMessage, /ONCE SHIPPED, PLEASE SEND US/);
-  assert.match(customerMessage, /Thank you for trusting KargoDoorPH\.com! 💚 💙$/);
+  assert.match(customerMessage, /💚💙 KargoDoor PH$/);
 
   const addressMessage = customerWarehouseAddressMessage({ name: "Maria", customerCode: "KD-10025", warehouse: "Yiwu" });
   assert.match(addressMessage, /Hi Maria/);
@@ -238,7 +242,7 @@ test("shipping instructions include the customer account code and supplier detai
   assert.match(seaSupplier, /ITEM: Storage racks/);
   assert.match(seaSupplier, /CLIENT PHONE NUMBER: 09171234567/);
   assert.ok(seaSupplier.includes(warehouseAddress("Guangzhou")));
-  assert.match(seaSupplier, /Thank you for trusting KargoDoorph\.com$/);
+  assert.match(seaSupplier, /💚💙 KargoDoor PH$/);
   const airSupplier = supplierShipmentMessage({ customerCode: "KDOOR-1234", service: "Air Freight", warehouse: "Tongda Air Cargo" });
   assert.match(airSupplier, /SHIPMENT: AIR ✈️/);
   assert.match(airSupplier, /CARGO CODE: AIR KDOOR-1234/);
@@ -248,7 +252,7 @@ test("shipping instructions include the customer account code and supplier detai
   const onceShipped = onceShippedMessage();
   assert.match(onceShipped, /^📲 ONCE SHIPPED, PLEASE SEND US:\n/);
   assert.match(onceShipped, /• Total Packages: 1\n/);
-  assert.match(onceShipped, /applicable freight rates\.\n\nThank you for trusting KargoDoorPH\.com! 💚 💙$/);
+  assert.match(onceShipped, /applicable freight rates\.\n\n💚💙 KargoDoor PH$/);
   assert.match(supplierShipmentMessage({}), /CARGO CODE: \[Add the customer's KDOOR code\][\s\S]*\[Choose the China warehouse on Edit shipment\]/);
 });
 
@@ -678,7 +682,7 @@ test("phase 1 migration preserves existing shipment, invoice, and payment relati
   const { sql, db, user } = database(false);
   const customerId = await saveRecord(db, "customers", customer, user, "", "");
   const legacyShipment = {
-    ...Object.fromEntries(Object.entries(shipment(customerId)).filter(([key]) => !["supplier_waybill_number", "supplier_courier", "verified_cbm", "verified_weight_kg"].includes(key))),
+    ...Object.fromEntries(Object.entries(shipment(customerId)).filter(([key]) => !["supplier_waybill_number", "supplier_courier", "verified_cbm", "verified_weight_kg", "package_quantity", "gross_dimensions"].includes(key))),
     status: "Received at Warehouse",
   };
   const shipmentId = await saveRecord(db, "shipments", legacyShipment, user, "", "");
@@ -1816,7 +1820,7 @@ test("shipment notifications include warehouse pickup instructions after Malabon
   assert.match(body, /FSW COMMERCIAL WAREHOUSE RENTAL/);
   assert.match(body, /Wingvan Trucks\nAllowed only from 10:00 PM – 2:00 AM\./);
   assert.doesNotMatch(body, /\*\*/);
-  assert.match(body, /Thank you for trusting KargoDoorPH\.com! 💚 💙$/);
+  assert.match(body, /💚💙 KargoDoor PH$/);
 });
 
 test("shipment status notifications follow Em's order and Nihao addresses end with Malabon", () => {
@@ -1841,8 +1845,8 @@ test("every customer message ends with the KargoDoorPH.com footer, once", () => 
     customerWarehouseAddressMessage({ name: "Maria", customerCode: "KD-1", warehouse: "Yiwu" }),
   ];
   for (const body of all) {
-    assert.ok(body.endsWith("Thank you for trusting KargoDoorPH.com! 💚 💙"), body.slice(-80));
-    assert.equal(body.split("Thank you for trusting KargoDoorPH.com!").length, 2);
+    assert.ok(body.endsWith("💚💙 KargoDoor PH"), body.slice(-80));
+    assert.equal(body.split("💚💙 KargoDoor PH").length, 2);
     assert.doesNotMatch(body, /China to PH, Made SIMPLE/);
   }
 });
