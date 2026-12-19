@@ -183,7 +183,7 @@ export function shipmentStatementPdf(statement: ShipmentStatement, today = phili
     row("Declared size", `${or(s.cbm)} CBM  |  ${or(s.weight_kg)} kg`),
     row("Verified size", `${or(s.verified_cbm)} CBM  |  ${or(s.verified_weight_kg)} kg`),
     ...heading("KargoDoor billing (money in)"),
-    ...(num(s.discount_amount) ? [row("Freight before discount", peso(num(s.shipping_charge) + num(s.discount_amount))), row(`Special discount ${Math.round(num(s.discount_percent) * 100) / 100}%`, `- ${peso(num(s.discount_amount))}`)] : []),
+    ...(num(s.discount_amount) ? [row("Freight before discount", peso(num(s.shipping_charge) + num(s.discount_amount))), row(num(s.discount_percent) > 0 ? `Special discount ${Math.round(num(s.discount_percent) * 100) / 100}%` : "Special discount", `- ${peso(num(s.discount_amount))}`)] : []),
     row("Freight charge", peso(num(s.shipping_charge))),
     ...(num(s.additional_fee) ? [row(text(s.additional_fee_label) || "Additional fee", peso(num(s.additional_fee)))] : []),
     ...(num(s.delivery_charge) ? [row("Delivery charge", peso(num(s.delivery_charge)))] : []),
