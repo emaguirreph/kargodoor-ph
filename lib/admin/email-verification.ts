@@ -68,7 +68,7 @@ export function verificationEmail(name: string, code: string, link: string) {
     `The link and code expire in ${CODE_HOURS} hours and work only once.`,
     `If you did not request this, you can ignore this email.`,
     ``,
-    `Thank you for trusting KargoDoorPH! 💚 💙`,
+    `💚💙 KargoDoor PH`,
   ].join("\n");
   const html = `<div style="font-family:Arial,sans-serif;font-size:16px;color:#0b1f45;line-height:1.5;max-width:520px">
 <p>Hi ${esc(first)},</p>
@@ -77,7 +77,7 @@ export function verificationEmail(name: string, code: string, link: string) {
 <p>Button not working? Send us this one-time code on Messenger:</p>
 <p style="font-size:30px;font-weight:800;letter-spacing:8px;color:#003b9d;margin:6px 0 18px">${esc(code)}</p>
 <p style="color:#5a6a88;font-size:14px">The link and code expire in ${CODE_HOURS} hours and work only once. If you did not request this, you can ignore this email.</p>
-<p>Thank you for trusting KargoDoorPH! 💚 💙</p>
+<p>💚💙 KargoDoor PH</p>
 </div>`;
   return { subject, text, html };
 }

@@ -5,7 +5,7 @@
  */
 
 /** Sign-off at the end of every customer message (Em, 2026-11-02). */
-export const messageFooter = "Thank you for trusting KargoDoorPH! 💚 💙";
+export const messageFooter = "💚💙 KargoDoor PH";
 
 /** Older per-message sign-offs, replaced by messageFooter. */
 const legacySignOff = /^Thank you for (trusting|choosing|supporting) KargoDoor ?PH(\.com)?! 💚$/;
