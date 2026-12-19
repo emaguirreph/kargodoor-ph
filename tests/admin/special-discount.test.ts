@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applySpecialDiscount, discountAmount, discountLabel, maxDiscountPercent } from "../../lib/admin/special-discount";
+import { applySpecialDiscount, discountAmount, discountLabel, maxDiscountAmount, maxDiscountPercent } from "../../lib/admin/special-discount";
 import { invoiceMessages } from "../../lib/admin/customer-messages";
 
 test("special discount is any % off the base fee, never the ₱30 transfer fee", () => {
@@ -57,4 +57,26 @@ test("additional fee counts as income in the 10% margin check", () => {
 test("invoice message names the additional fee", () => {
   const [, , body] = invoiceMessages({ customerName: "Ana", shippingFee: 53000, otherCharge: 85000, otherChargeLabel: "Large shipment fee", total: 138000 })[0]!;
   assert.match(body, /Large shipment fee: ₱850\.00/);
+});
+
+test("special discount can be a typed peso amount (Em 2026-12-19: 1200 off)", () => {
+  // Sea ₱10,030 charge, Ni Hao ₱7,000: ₱1,200 off leaves (₱8,830 − ₱7,000) / ₱8,830 = 20.7%.
+  assert.deepEqual(applySpecialDiscount({ grossCharge: 1003000, transferFee: 3000, percent: 0, amount: 120000, niHaoCost: 700000 }), { percent: 0, amount: 120000, netCharge: 883000 });
+  // A peso amount wins over a percent.
+  assert.equal(applySpecialDiscount({ grossCharge: 1003000, transferFee: 3000, percent: 10, amount: 120000, niHaoCost: 700000 }).percent, 0);
+  // Never more than the base fee: the ₱30 transfer fee is not discounted.
+  assert.throws(() => applySpecialDiscount({ grossCharge: 53000, transferFee: 3000, percent: 0, amount: 51000, niHaoCost: 0 }), /more than the ₱500\.00 base fee/);
+  // Most in pesos that keeps 10%: ₱10,030 − ₱7,000 / 0.9 = ₱2,252.
+  assert.equal(maxDiscountAmount(1003000, 3000, 700000), 225200);
+  assert.throws(() => applySpecialDiscount({ grossCharge: 1003000, transferFee: 3000, percent: 0, amount: 300000, niHaoCost: 700000 }), /₱3,000\.00 special discount leaves 0.4% gross margin.*most you can give on this shipment is ₱2,252\.00.*Save anyway/);
+  assert.equal(discountLabel(0), "Special discount");
+});
+
+test("below 10% margin saves only when the admin ticks Save anyway", () => {
+  const low = { grossCharge: 363000, transferFee: 3000, percent: 0, amount: 36000, niHaoCost: 306000 };
+  assert.throws(() => applySpecialDiscount(low), /leaves 6.4% gross margin/);
+  assert.deepEqual(applySpecialDiscount({ ...low, allowLowMargin: true }), { percent: 0, amount: 36000, netCharge: 327000 });
+  assert.equal(applySpecialDiscount({ ...low, amount: 0, percent: 10, allowLowMargin: true }).amount, 36000);
+  // Still needs a Ni Hao cost to know the margin.
+  assert.throws(() => applySpecialDiscount({ ...low, niHaoCost: null, allowLowMargin: true }), /Enter the Ni Hao cost/);
 });

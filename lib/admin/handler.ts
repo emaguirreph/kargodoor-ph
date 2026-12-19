@@ -51,7 +51,7 @@ import { notificationKeyFor, shipmentStatusMessages } from "./customer-messages"
 import { messageList } from "./message-list";
 import { copyButton, copyScript, customerPortalAccessMessage, customerWelcomeMessage, nihaoAddressBook, onceShippedMessage, shipmentShippingInstructions, supplierShipmentMessage, warehouseAddress } from "./shipping-instructions";
 import { leadsPage } from "./leads";
-import { applySpecialDiscount, discountLabel, maxDiscountPercent, percentNumber } from "./special-discount";
+import { applySpecialDiscount, discountLabel, grossMargin, maxDiscountAmount, maxDiscountPercent, minGrossMargin, percentNumber, percentText } from "./special-discount";
 import { manualShipmentRate, resolveManualShipmentCharge, resolveQuotationShipmentCharge, syncVerifiedFreightToInvoice, verifiedShipmentFreight } from "./shipment-verified-pricing";
 import { airItems, itemCategories } from "./quotation-pricing";
 import { cargoCategory, cargoCategorySql, cargoItemSql, shipmentCargo, type ShipmentCargo } from "./shipment-cargo";
@@ -129,25 +129,79 @@ const grossChargeRecord = (record: RecordData): RecordData =>
     ? record
     : { ...record, shipping_charge: Number(record.shipping_charge) + Number(record.discount_amount ?? 0) };
 
-/** Special discount: any % off the base fee, with the most this shipment's margin allows. */
+/**
+ * Special discount: a peso amount (Em, 2026-12-19: "just add 1200 discount") or any % off the
+ * base fee, with the most this shipment's margin allows. Below 10% gross margin it warns in red
+ * and only saves when "Save anyway" is ticked. /admin-special-discount.js keeps the hint live.
+ */
 const specialDiscountField = (record: RecordData) => {
-  const chosen = Number(record.discount_percent ?? 0) || 0;
+  const percent = Number(record.discount_percent ?? 0) || 0;
+  const amount = Number(record.discount_amount ?? 0) || 0;
+  const mode = percent > 0 ? "percent" : "peso";
   const hasCharge = record.shipping_charge !== null && record.shipping_charge !== undefined && record.shipping_charge !== "";
-  const gross = hasCharge ? Number(record.shipping_charge) + Number(record.discount_amount ?? 0) : 0;
+  const gross = hasCharge ? Number(record.shipping_charge) + amount : 0;
   const fee = record.transfer_fee_collected ?? 3000;
+  const extra = Number(record.additional_fee ?? 0) || 0;
   const hasCost = record.nihao_cost !== null && record.nihao_cost !== undefined && record.nihao_cost !== "";
-  const best = hasCharge && hasCost ? maxDiscountPercent(gross, fee, record.nihao_cost, Number(record.additional_fee ?? 0)) : 0;
-  const status = chosen && Number(record.discount_amount ?? 0) > 0
-    ? `Customer pays ${esc(pesos(record.shipping_charge))} freight after ${esc(pesos(record.discount_amount))} off. Invoice shows "${esc(discountLabel(chosen))}". `
+  const bestPercent = hasCharge && hasCost ? maxDiscountPercent(gross, fee, record.nihao_cost, extra) : 0;
+  const bestAmount = hasCharge && hasCost ? maxDiscountAmount(gross, fee, record.nihao_cost, extra) : 0;
+  const margin = amount > 0 && hasCharge && hasCost ? grossMargin(Number(record.shipping_charge) + extra, record.nihao_cost) : null;
+  const low = margin !== null && margin < minGrossMargin - 1e-9;
+  const status = amount > 0
+    ? `Customer pays ${esc(pesos(record.shipping_charge))} freight after ${esc(pesos(amount))} off. Invoice shows "${esc(discountLabel(percent))}". `
     : "";
   const limit = !hasCharge
     ? "Needs the charge and Ni Hao cost first."
     : !hasCost
       ? "Enter the Ni Hao cost first so the 10% minimum margin can be checked."
-      : best
-        ? `Most you can give here: ${esc(percentNumber(best))}% (keeps at least 10% gross margin).`
-        : "Margin too thin for a discount here (must keep at least 10% gross margin).";
-  return `<label>Special discount (%)<input name="discount_percent" type="text" inputmode="decimal" maxlength="6" placeholder="0" value="${chosen ? esc(percentNumber(chosen)) : ""}"><small class="muted" style="display:block">${status}Off the base fee, not the ₱30 transfer fee. Leave blank for none. ${limit}</small></label>`;
+      : bestAmount
+        ? `Most you can give and keep 10% gross margin: ${esc(pesos(bestAmount))}${bestPercent ? ` (about ${esc(percentNumber(bestPercent))}%)` : ""}.`
+        : "Margin is already under 10% before any discount.";
+  const value = mode === "percent" ? percentNumber(percent) : amount ? String(amount / 100) : "";
+  return `<div class="special-discount" data-special-discount data-transfer-fee="${esc(String(fee))}">
+    <label for="discount_value">Special discount</label>
+    <div class="special-discount-row">
+      <select name="discount_mode" aria-label="Discount type"><option value="peso"${mode === "peso" ? " selected" : ""}>₱ off</option><option value="percent"${mode === "percent" ? " selected" : ""}>% off</option></select>
+      <input id="discount_value" name="discount_value" type="text" inputmode="decimal" maxlength="12" placeholder="${mode === "percent" ? "e.g. 10" : "e.g. 1200"}" value="${esc(value)}">
+    </div>
+    <small class="muted" style="display:block" data-discount-hint data-limit="${esc(limit)}">${status}Type pesos (e.g. 1200) or switch to % off. Off the base fee, not the ₱30 transfer fee. Leave blank for none. ${limit}</small>
+    <p class="special-discount-warning" role="alert" data-discount-warning${low ? "" : " hidden"}>${low ? `This discount leaves ${esc(percentText(margin!))} gross margin, below the 10% minimum.` : ""}</p>
+    <label class="special-discount-confirm" data-discount-confirm${low ? "" : " hidden"}><input type="checkbox" name="discount_low_margin" value="1"${low ? " checked" : ""}> Save anyway, I accept less than 10% margin on this shipment</label>
+  </div><script src="/admin-special-discount.js" defer></script>`;
+};
+
+/**
+ * The Edit shipment discount box: discount_mode "peso" or "percent" + discount_value, and the
+ * "Save anyway" tick. Taken out of the form before the shipment fields are checked. Forms without
+ * the box (older pages, tests) fall back to the discount_percent field.
+ */
+type DiscountInput = { present: boolean; mode: string; value: string; lowMargin: boolean };
+const takeDiscountInput = (form: URLSearchParams): DiscountInput => {
+  for (const key of ["discount_mode", "discount_value", "discount_low_margin"])
+    if (form.getAll(key).length > 1) throw new AdminError("Unexpected or repeated form field.");
+  const input = {
+    present: form.has("discount_value"),
+    mode: form.get("discount_mode") === "percent" ? "percent" : "peso",
+    value: String(form.get("discount_value") ?? ""),
+    lowMargin: form.get("discount_low_margin") === "1",
+  };
+  form.delete("discount_mode");
+  form.delete("discount_value");
+  form.delete("discount_low_margin");
+  return input;
+};
+const readDiscountInput = (input: DiscountInput, current: RecordData): { percent: number; amount: number } => {
+  if (!input.present) return { percent: Number(current.discount_percent ?? 0) || 0, amount: 0 };
+  const raw = input.value.trim().replace(/^php/i, "").replace(/[₱,%\s]/g, "");
+  if (!raw) return { percent: 0, amount: 0 };
+  if (!/^\d{0,9}(\.\d{1,2})?$/.test(raw) || raw === ".")
+    throw new AdminError(input.mode === "percent" ? "Type the discount as a percent, e.g. 10 or 12.5." : "Type the discount in pesos, e.g. 1200.");
+  const number = Number(raw);
+  if (input.mode === "percent") {
+    if (number >= 100) throw new AdminError("The special discount must be below 100%.");
+    return { percent: number, amount: 0 };
+  }
+  return { percent: 0, amount: Math.round(number * 100) };
 };
 
 /** Additional fee the customer pays (e.g. Ni Hao's large-shipment fee), typed in pesos, with its invoice label. */
@@ -200,6 +254,13 @@ html body .shipment-money-kd .shipment-pay-box button{background:linear-gradient
 .shipment-money-nh .shipment-pay-box{border-color:#f0aaa4}
 html body .shipment-money-nh .shipment-pay-box button{background:linear-gradient(135deg,#a3261f,#d33a2c);box-shadow:0 10px 20px -12px rgba(163,38,31,.8)}
 @media(max-width:520px){.shipment-money{padding:14px}.shipment-pay-box{padding:12px}}
+/* Special discount: [₱ off | % off] + amount, a red warning under 10% margin and the "Save anyway" tick. */
+.special-discount-row{display:grid;grid-template-columns:minmax(92px,auto) minmax(0,1fr);gap:8px}
+.special-discount-row select,.special-discount-row input{margin-top:6px}
+.special-discount-warning{margin:8px 0 0;padding:9px 12px;border-radius:10px;background:#fdecec;border:1px solid #f0aaa4;color:#a3261f;font-size:.92rem;font-weight:600}
+.special-discount-confirm{display:flex!important;align-items:flex-start;gap:8px;margin-top:8px;font-size:.92rem;font-weight:600;color:#a3261f}
+.special-discount-confirm input{width:auto;margin:3px 0 0;flex:none}
+.special-discount [hidden]{display:none!important}
 .compact-record-form label[hidden]{display:none!important}
 /* Phone: one column that never grows wider than the screen (a wide table used to stretch it). */
 @media(max-width:760px){.compact-record-form .grid{grid-template-columns:minmax(0,1fr)!important}.compact-record-form .grid>*{min-width:0}
@@ -715,6 +776,7 @@ export async function handleAdmin(
 
       // Ni Hao details have their own table; take them out before the shipment fields are checked.
       const niHaoDetails = entity === "shipments" ? takeNiHaoDetails(form) : null;
+      const discountInput = entity === "shipments" ? takeDiscountInput(form) : null;
 
       let values =
         parseForm(
@@ -788,13 +850,16 @@ export async function handleAdmin(
         // Additional fee passed on to the customer; label only when there is a fee.
         current.additional_fee = Number(current.additional_fee ?? 0) || 0;
         current.additional_fee_label = current.additional_fee ? (String(current.additional_fee_label ?? "").trim() || "Additional fee") : null;
-        // Special discount (% off the base fee), never below 10% gross margin.
+        // Special discount: pesos or % off the base fee; below 10% gross margin only with "Save anyway".
+        const typed = readDiscountInput(discountInput!, current);
         const discount = applySpecialDiscount({
           grossCharge: Number(current.shipping_charge),
           transferFee: previousRow?.transfer_fee_collected ?? 3000,
-          percent: Number(current.discount_percent ?? 0),
+          percent: typed.percent,
+          amount: typed.amount,
           niHaoCost: niHao.cost,
           additionalFee: Number(current.additional_fee),
+          allowLowMargin: discountInput!.lowMargin,
         });
         current.discount_percent = discount.percent;
         current.discount_amount = discount.amount;
@@ -831,7 +896,7 @@ export async function handleAdmin(
           Number.isSafeInteger((values as RecordData).delivery_charge)
             ? Number((values as RecordData).delivery_charge)
             : undefined,
-          Number((values as RecordData).discount_percent ?? 0)
+          Number((values as RecordData).discount_amount ?? 0) > 0
             ? { amount: Number((values as RecordData).discount_amount ?? 0), reason: discountLabel((values as RecordData).discount_percent) }
             : { amount: 0, reason: null },
           { amount: Number((values as RecordData).additional_fee ?? 0), label: ((values as RecordData).additional_fee_label as string | null) ?? null },
