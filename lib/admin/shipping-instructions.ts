@@ -9,6 +9,9 @@ export type ShippingInstructionCustomer = {
   service?: unknown;
   warehouse?: unknown;
   warehouseAddress?: unknown;
+  /** Filled from the shipment or quotation so the box label needs no typing. */
+  item?: unknown;
+  phone?: unknown;
 };
 
 export type ShippingInstructionShipment = ShippingInstructionCustomer & {
@@ -35,71 +38,54 @@ export function warehouseAddress(warehouse: unknown): string {
 
 const divider = "━━━━━━━━━━━━━━";
 
+/** First name for the short "Hi Juan! 😊" greeting (Em's short messages, 2026-12-19). */
+export const firstName = (value: unknown, fallback = "there") => text(value).split(/\s+/)[0] || fallback;
+
+/** Not allowed / needs approval list, in Shipping Instructions (Em, 2026-12-19). */
+export const prohibitedItemsLines = [
+  "🚫 PROHIBITED / RESTRICTED ITEMS",
+  "• Not allowed: firearms, ammunition, explosives, illegal drugs, high-powered laser machines, and other prohibited or restricted goods.",
+  "• Needs our approval first: batteries, chemicals, liquids, and other sensitive cargo.",
+];
+
+/** Once-shipped ask, Em's wording (2026-12-19). */
+const onceShippedLines = [
+  "📲 ONCE SHIPPED, PLEASE SEND US THE FOLLOWING TO TRACK YOUR ITEM IN CHINA:",
+  "• Courier (e.g. SF Express)",
+  "• Tracking/Waybill No.",
+  "• Total number of boxes",
+  "• Receipt or box photo 📸",
+];
+
 /**
- * Supplier rules in Chinese and English, with label examples for the customer's cargo code.
- * For the Hong Kong warehouse only the TD label is shown; with no warehouse, the TD label is noted under sea.
+ * Supplier rules: the Chinese text unchanged (Em: "leave the Chinese supplier alone"), then a short
+ * English part with only the label for this shipment (sea, air or Hong Kong TD), and prohibited items.
  */
-export function supplierRequirementsText(code = "KDOOR-XXXX", warehouse?: unknown): string {
-  const hongKong = isHongKongWarehouse(warehouse);
-  const labelExamples = hongKong
-    ? [
-        "🚢 SEA FREIGHT (HONG KONG) – Label Example",
-        "",
-        hongKongMark(code),
-        "Item: [Product Name]",
-        "Supplier: [Supplier Phone Number]",
-        "Recipient: [PH Phone Number]",
-      ]
-    : [
-        "🚢 SEA FREIGHT – Label Example",
-        "",
-        code,
-        "Item: [Product Name]",
-        "Supplier: [Chinese Phone Number]",
-        "Recipient: [PH Phone Number]",
-        `(Hong Kong warehouse: ${hongKongMark(code)})`,
-        "",
-        "✈️ AIR FREIGHT – Label Example",
-        "",
-        `AIR ${code}`,
-        "Item: [Product Name]",
-        "Supplier: [Chinese Phone Number]",
-        "Recipient: [PH Phone Number]",
-      ];
+export function supplierRequirementsText(code = "KDOOR-XXXX", warehouse?: unknown, service?: unknown, item?: unknown, phone?: unknown): string {
+  const known = Boolean(text(service));
+  const mark = supplierShippingMark(code, service, warehouse);
   return [
-    "📌 IMPORTANT SUPPLIER INSTRUCTIONS",
+    "📌 SUPPLIER INSTRUCTIONS",
     "",
     "🇨🇳 中文说明（请转发供应商）",
-    "",
     "1️⃣ 每件货物必须贴好唛头标签，注明客户代号、菲律宾收货人电话及中国寄件人电话，否则仓库不予收货。",
-    "",
     "2️⃣ 每票货须附装箱单，注明中文品名、材质、数量、重量及寄件人电话。",
-    "",
     "3️⃣ 包装必须完整无损，易碎品需加固，否则仓库不予接收。",
     "",
-    divider,
+    "🇬🇧 ENGLISH",
+    "1️⃣ Label EVERY box:",
+    mark,
+    `Item: ${text(item, "[Product Name]")}`,
+    `Recipient: ${text(phone, "[PH Phone Number]")}`,
+    ...(!known && !isHongKongWarehouse(warehouse) ? [`(Air freight: AIR ${code})`] : []),
     "",
-    "🇬🇧 ENGLISH – SHIPPING REMINDERS",
+    "2️⃣ Packing list: product name in Chinese, material, quantity, weight, supplier phone.",
     "",
-    "1️⃣ Cargo Label – Required on EVERY package",
+    "3️⃣ Packaging: secure and undamaged. Fragile items need extra protection.",
     "",
-    "Each package must display the cargo code, item name, supplier's contact number, and Philippine recipient's phone number.",
+    "⚠️ Boxes with missing labels or damaged packaging will NOT be accepted.",
     "",
-    ...labelExamples,
-    "",
-    "2️⃣ Packing List",
-    "",
-    "Every shipment must include:",
-    "• Product description in Chinese",
-    "• Material/composition",
-    "• Quantity and weight",
-    "• Supplier's phone number",
-    "",
-    "3️⃣ Proper Packaging",
-    "",
-    "All packages must be securely packed and undamaged. Fragile items require additional protection.",
-    "",
-    "⚠️ IMPORTANT: Packages with incomplete labels or damaged packaging will NOT be accepted by the warehouse.",
+    ...prohibitedItemsLines,
   ].join("\n");
 }
 
@@ -111,46 +97,30 @@ const shippingMethod = (service: unknown) => {
   return /air/i.test(value) ? `${value} ✈️` : `${value} 🚢`;
 };
 
-/** Full shipping instructions the customer forwards to their supplier. */
+/** Shipping instructions the customer forwards to their supplier (Em's short version, 2026-12-19). */
 function shippingInstructionsMessage(details: ShippingInstructionCustomer): string {
-  const name = text(details.name, "there");
   const code = text(details.customerCode, "[account/cargo code]");
   const warehouse = text(details.warehouse, "[Confirm the assigned warehouse]");
   const address = text(details.warehouseAddress || warehouseAddress(warehouse), "[Add warehouse address]");
   return [
-    `Hi ${name}! 😊`,
+    `Hi ${firstName(details.name)}! 😊 Please forward this to your supplier before they ship.`,
     "",
-    "Here are the shipping instructions for your KargoDoor PH shipment. Please forward these details to your supplier before shipping.",
-    "",
-    "📦 YOUR SHIPPING DETAILS",
-    "",
-    `Cargo Code: ${code}`,
-    ...(isHongKongWarehouse(warehouse) ? [`Shipping Mark: ${hongKongMark(code)}`] : []),
-    `Shipping Method: ${shippingMethod(details.service)}`,
-    `Assigned Warehouse: ${warehouse}`,
+    "📦 YOUR DETAILS",
+    `• Account/Cargo Code: ${code}`,
+    ...(isHongKongWarehouse(warehouse) ? [`• Shipping Mark: ${hongKongMark(code)}`] : []),
+    `• Shipping Method: ${shippingMethod(details.service)}`,
+    `• China Warehouse: ${warehouse}`,
     "",
     "📍 CHINA WAREHOUSE ADDRESS",
-    "",
     address,
     "",
     divider,
     "",
-    supplierRequirementsText(code, warehouse),
+    supplierRequirementsText(code, warehouse, details.service, details.item, details.phone),
     "",
     divider,
     "",
-    "📲 ONCE SHIPPED, PLEASE SEND US:",
-    "",
-    "Example:",
-    "",
-    "• Courier: SF Express",
-    "• Tracking/Waybill No.: SF123456789",
-    "• Total Packages: 2",
-    "• Receipt or Package Photo: 📸",
-    "",
-    "This allows us to monitor your shipment before it reaches our China warehouse.",
-    "",
-    "📦 Shipping Reminder: Final shipping charges will be based on the actual CBM and weight verified by our China warehouse, using the applicable freight rates.",
+    ...onceShippedLines,
     "",
     messageFooter,
   ].join("\n");
@@ -158,31 +128,21 @@ function shippingInstructionsMessage(details: ShippingInstructionCustomer): stri
 
 /** Welcome message: Account/Cargo Code and customer portal login in one message. */
 export function customerWelcomeMessage(customer: PortalAccessMessage): string {
-  const name = text(customer.name, "there");
   const code = text(customer.customerCode, "[account/cargo code]");
   const login = text(customer.login, "[email or mobile number]");
   const loginLabel = text(customer.loginLabel, "email or mobile number");
   const password = text(customer.temporaryPassword, "[temporary password]");
   return finishMessage([
-    `Hi ${name}! 😊`,
+    `Hi ${firstName(customer.name)}! 😊 Welcome to KargoDoor PH!`,
     "",
-    "Welcome to KargoDoor PH! Your account is all set.",
+    `🔑 Account/Cargo Code: ${code}`,
+    "Your supplier must write this code on every box.",
     "",
-    "🔑 Your Account Details",
-    `Account/Cargo Code: ${code}`,
-    "",
-    "💻 Your Customer Portal",
-    "Login page: https://kargodoorph.com/customer/login",
-    `Login ${loginLabel}: ${login}`,
+    "💻 Customer Portal",
+    "Login: https://kargodoorph.com/customer/login",
+    `${loginLabel.charAt(0).toUpperCase()}${loginLabel.slice(1)}: ${login}`,
     `Temporary password: ${password}`,
-    "",
-    "Next Steps:",
-    "1. Please use your Account/Cargo Code on your supplier’s shipping label so we can identify your packages when they arrive at our China warehouse.",
-    "2. Sign in to the portal and change your password right away. Never share your temporary password with anyone.",
-    "3. We’ll send your warehouse address and shipping instructions next.",
-    "",
-    "You can use the portal to view your shipment and payment updates anytime.",
-    "",
+    "Please change your password after you sign in.",
   ]);
 }
 
@@ -240,6 +200,13 @@ export function copyScript(): string {
   return `<script src="/admin-copy.js" defer></script>`;
 }
 
+/** Shipping mark on the boxes: AIR KDOOR-XXXX for air, TD KDOOR-XXXX for Hong Kong, otherwise KDOOR-XXXX. */
+export function supplierShippingMark(code: string, service: unknown, warehouse: unknown): string {
+  if (/air/i.test(text(service))) return `AIR ${code}`;
+  if (isHongKongWarehouse(warehouse)) return hongKongMark(code);
+  return code;
+}
+
 export type SupplierMessageShipment = {
   customerName?: unknown;
   customerCode?: unknown;
@@ -250,16 +217,10 @@ export type SupplierMessageShipment = {
   clientPhone?: unknown;
 };
 
-/** Shipping mark on the boxes: AIR KDOOR-XXXX for air, TD KDOOR-XXXX for Hong Kong, otherwise KDOOR-XXXX. */
-export function supplierShippingMark(code: string, service: unknown, warehouse: unknown): string {
-  if (/air/i.test(text(service))) return `AIR ${code}`;
-  if (isHongKongWarehouse(warehouse)) return hongKongMark(code);
-  return code;
-}
-
 /**
  * Short message the client forwards to their supplier, filled in from the
  * shipment (Em, 2026-11-11). Missing details show a [bracketed] placeholder.
+ * Used by the customer portal only; removed from the admin shipment page (Em, 2026-12-19).
  */
 export function supplierShipmentMessage(shipment: SupplierMessageShipment): string {
   const name = text(shipment.customerName, "there");
@@ -298,20 +259,7 @@ export function supplierShipmentMessage(shipment: SupplierMessageShipment): stri
   ].join("\n");
 }
 
-/** Asks the client for the supplier's courier details once shipped. Em's wording, 2026-11-11. */
+/** Asks the client for the supplier's courier details once shipped (Em's wording, 2026-12-19). */
 export function onceShippedMessage(): string {
-  return finishMessage([
-    "📲 ONCE SHIPPED, PLEASE SEND US:",
-    "",
-    "Example:",
-    "",
-    "• Courier: SF Express",
-    "• Tracking/Waybill No.: SF123456789",
-    "• Total Packages: 1",
-    "• Receipt or Package Photo: 📸",
-    "",
-    "This allows us to monitor your shipment before it reaches our China warehouse.",
-    "",
-    "📦 Shipping Reminder: Final shipping charges will be based on the actual CBM and weight verified by our China warehouse, using the applicable freight rates.",
-  ]);
+  return finishMessage(onceShippedLines);
 }

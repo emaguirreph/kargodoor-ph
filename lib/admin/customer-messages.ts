@@ -47,22 +47,33 @@ export type ShipmentMessageInput = {
   deliveryCharge?: unknown;
 };
 
-const peso = (centavos: number) =>
-  new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(centavos / 100);
+
+/** ₱1,529 when whole, ₱1,529.50 otherwise. */
+const wholePeso = (centavos: number) => {
+  const value = centavos / 100;
+  const digits = Number.isInteger(value) ? 0 : 2;
+  return new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP", minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
+};
+
+/** "2026-12-01" → "Dec 1, 2026"; anything else is shown as typed. */
+const shortDate = (value: string) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return value;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+};
 
 /** Bank and GCash details, same as the customer portal. */
 export const paymentInstructions = [
-  "💳 Payment Instructions",
-  "Bank Transfer",
-  "Bank: UnionBank of the Philippines",
+  "💳 HOW TO PAY",
+  "UnionBank of the Philippines",
   "Account Name: KargoDoor Cargo Forwarding",
-  "Account Number: 002170017106",
+  "Account No.: 002170017106",
   "",
-  "GCash",
-  "GCash Number: 0919 932 3077",
+  "GCash: 0919 932 3077",
   "Account Name: EMMARUTH AGUIRRE",
   "",
-  "Once paid, please send us a screenshot of your payment receipt so we can confirm it right away.",
+  "Please send us a screenshot of your payment so we can confirm it right away.",
 ];
 
 const text = (value: unknown) => (value === null || value === undefined ? "" : String(value).trim());
@@ -94,15 +105,10 @@ export const notificationKeyForStatus: Record<string, string> = {
 export function shipmentStatusMessages(input: ShipmentMessageInput): Array<[string, string, string]> {
   const name = text(input.customerName) || "there";
   const tracking = text(input.tracking);
-  const cargoCode = text(input.cargoCode);
   const service = text(input.service);
   const warehouse = text(input.warehouse);
   const received = text(input.received);
   const eta = text(input.eta);
-  const flightDate = text(input.flightDate);
-  const arrival = text(input.arrival);
-  const delivered = text(input.delivered) || arrival;
-  const paymentStatus = text(input.paymentStatus);
   const declaredCbm = text(input.declaredCbm);
   const declaredWeight = text(input.declaredWeight);
   const verifiedCbm = text(input.verifiedCbm);
@@ -111,229 +117,121 @@ export function shipmentStatusMessages(input: ShipmentMessageInput): Array<[stri
   const amount = (value: unknown) => (value === null || value === undefined || value === "" ? null : Number(value));
   const shippingCharge = amount(input.shippingCharge);
   const deliveryCharge = amount(input.deliveryCharge) ?? 0;
-  const shippingCost = [
-    "💰 Shipping Cost",
-    `Shipping Fee: ${shippingCharge === null ? "To be confirmed" : peso(shippingCharge)}`,
-    deliveryCharge > 0 && `Delivery Fee: ${peso(deliveryCharge)}`,
-    shippingCharge !== null && `Total Amount Due: ${peso(shippingCharge + deliveryCharge)}`,
-  ];
   const isAir = /air/i.test(service);
   const trackLink = `https://www.kargodoorph.com/track${tracking ? `?tracking=${encodeURIComponent(tracking)}` : ""}`;
+  const totalDue = shippingCharge === null ? "To be confirmed" : wholePeso(shippingCharge + deliveryCharge);
 
-  const hi = `Hi ${name}! 😊`;
-  // Cargo lines Em wants in every status update (2026-12-19); verified size once measured, else declared.
+  // Em's short versions (2026-12-19): first name, what happened, key details, next step.
+  const hi = `Hi ${name.split(/\s+/)[0] || "there"}! 😊`;
   const item = text(input.item);
   const quantity = text(input.quantity);
   const grossDimensions = text(input.grossDimensions);
   const grossWeight = verifiedWeight || declaredWeight;
   const volume = verifiedCbm || declaredCbm;
-  // Em, 2026-12-19: label sizes "Declared …" or "Verified …" in every message.
+  // Sizes say "Declared …" until the China warehouse measures, then "Verified …". Quantity and dimensions hide when blank.
   const sizeLabel = verifiedCbm || verifiedWeight ? "Verified" : "Declared";
-  const cargoLines = (withSize = true) => {
-    const lines = [
-      item && `• Item: ${item}`,
-      quantity && `• Quantity: ${quantity} ${quantity === "1" ? "pc" : "pcs"}`,
-      grossDimensions && `• Gross Dimensions: ${grossDimensions}`,
-      withSize && volume && `• ${sizeLabel} Gross Volume (CBM): ${volume}`,
-      withSize && grossWeight && `• ${sizeLabel} Weight (kg): ${grossWeight}`,
-    ].filter((line): line is string => Boolean(line));
-    return lines.length ? ["", ...lines] : [];
-  };
-  const details = (...extra: Array<string | false>) => [
-    "📦 Shipment Details",
-    tracking && `Tracking Number: ${tracking}`,
-    cargoCode && `Account/Cargo Code: ${cargoCode}`,
-    ...extra,
-    ...cargoLines(),
+  const details = [
+    "📦 SHIPMENT DETAILS",
+    tracking && `• Tracking No.: ${tracking}`,
+    item && `• Item: ${item}`,
+    quantity && `• Quantity: ${quantity} ${quantity === "1" ? "pc" : "pcs"}`,
+    grossDimensions && `• Declared Gross Dimensions: ${grossDimensions}`,
+    volume && `• ${sizeLabel} Gross Volume (CBM): ${volume}`,
+    grossWeight && `• ${sizeLabel} Weight (kg): ${grossWeight}`,
   ];
-  const track = `📍 Track your shipment anytime: ${trackLink}`;
+  const track = `Track: ${trackLink}`;
+  const etaLine = eta && `Estimated Arrival Date: ${eta}`;
+  const at = warehouse ? `our ${warehouse} warehouse` : "our China warehouse";
 
   const messages: Array<[string, string, Array<string | false>]> = [
     ["awaiting-supplier-dispatch", "Awaiting Supplier Package", [
-      hi,
+      `${hi} Your shipment is all set!`,
       "",
-      `Your KargoDoor shipment is all set! We're now waiting for your supplier to send your package to our ${warehouse ? `${warehouse} warehouse` : "warehouse"} in China.`,
+      `We're waiting for your supplier to send it to ${at}. Please send us the courier tracking no. once it ships.`,
       "",
-      ...details(warehouse && `China Warehouse: ${warehouse}`),
-      "",
-      "Next Steps:",
-      `Please remind your supplier to put ${cargoCode ? `your Account/Cargo Code ${cargoCode}` : "your Account/Cargo Code"} on every package. Once it ships, send us the courier name and tracking number so we can watch for it.`,
-      "",
-      "As soon as your package arrives, we'll check it and send you the next update.",
-      "",
+      ...details,
     ]],
 
     ["china-warehouse", "China Warehouse", [
-      hi,
+      `${hi} Good news! Your cargo arrived at ${at}${received ? ` on ${shortDate(received)}` : ""}. 📦`,
       "",
-      `Good news! Your items have safely arrived at our ${warehouse ? `${warehouse} warehouse` : "warehouse"} in China.`,
-      "",
-      "📦 Shipment Details",
-      tracking && `Tracking Number: ${tracking}`,
-      cargoCode && `Account/Cargo Code: ${cargoCode}`,
-      received && `Received: ${received}`,
-      ...cargoLines(false),
-      "",
-      "📝 Declared Measurements",
-      declaredCbm && `• Declared Gross Volume (CBM): ${declaredCbm}`,
-      declaredWeight && `• Declared Weight (kg): ${declaredWeight}`,
-      "",
-      "✅ Warehouse-Verified Measurements",
-      `• Verified Gross Volume (CBM): ${hasVerified ? verifiedCbm : "Pending warehouse verification"}`,
-      `• Verified Weight (kg): ${hasVerified ? verifiedWeight : "Pending warehouse verification"}`,
+      ...details,
+      etaLine,
       "",
       hasVerified
-        ? `For your shipment, we'll use the verified ${verifiedCbm} CBM and ${verifiedWeight} kg.`
-        : "We'll use the verified CBM and weight once the warehouse has measured your cargo.",
-      "",
-      "Next Steps:",
-      "No action needed from you.",
-      "Please check your customer portal for shipping updates.",
-      "",
+        ? "We'll use the verified volume and weight for your shipping fee."
+        : "We'll use the verified volume and weight once the warehouse measures your cargo.",
     ]],
 
     ["china-port", "China Port", [
-      hi,
-      "",
       isAir
-        ? "Good news! Your shipment has cleared customs in China and is now waiting to board its flight to the Philippines. ✈️"
-        : "Good news! Your shipment has cleared customs in China and is now at the port, waiting to board the vessel to the Philippines. 🚢",
-      "",
-      ...details(service && `Service: ${service}`, warehouse && `Origin Warehouse: ${warehouse}`, isAir && flightDate && `Flight Date: ${flightDate}`),
-      "",
-      "Next Steps:",
-      `No action needed from you. We'll update you once your shipment ${isAir ? "takes off" : "departs China"}.`,
+        ? `${hi} Your shipment cleared China customs and is waiting to board its flight. ✈️`
+        : `${hi} Your shipment cleared China customs and is waiting to board the vessel. 🚢`,
       "",
       track,
-      "",
     ]],
 
     ["sea-transit", "Sea Transit", [
-      hi,
-      "",
-      "Your shipment is now on the vessel, sailing to the Philippines. 🚢🌊",
-      "",
-      ...details(service && `Service: ${service}`, eta && `Estimated Arrival: ${eta}`),
-      "",
-      "Next Steps:",
-      "No action needed from you. We'll send another update once the ship docks in Manila.",
+      `${hi} Your shipment is now sailing to Manila. 🚢`,
+      etaLine,
       "",
       track,
-      "",
     ]],
 
     ["air-transit", "Air Transit", [
-      hi,
-      "",
-      "Your shipment is now on its flight to the Philippines. ✈️",
-      "",
-      ...details(service && `Service: ${service}`, flightDate && `Flight Date: ${flightDate}`, eta && `Estimated Arrival: ${eta}`),
-      "",
-      "Next Steps:",
-      "No action needed from you. We'll send another update once your shipment lands in Manila.",
+      `${hi} Your shipment is on its flight to Manila. ✈️`,
+      etaLine,
       "",
       track,
-      "",
     ]],
 
     ["manila-port", "Manila Port", [
-      hi,
-      "",
-      "Your shipment has arrived in Manila! 🇵🇭 It's now going through customs clearance.",
-      "",
-      ...details(),
-      "",
-      "Next Steps:",
-      "No action needed from you. We'll let you know once customs clearance is complete and your cargo is released from the port.",
+      `${hi} Your shipment has arrived in Manila 🇵🇭 and is now in customs clearance.`,
       "",
       track,
-      "",
     ]],
 
     ["gatepass", "Gatepass", [
-      hi,
-      "",
-      "Good news! Your shipment has cleared customs and has been released from the port. 🎉",
-      "",
-      ...details(),
-      "",
-      "Next Steps:",
-      "Your cargo is now on its way to our Malabon warehouse. We'll message you once it arrives so we can arrange your pickup or delivery.",
-      "",
+      `${hi} Your shipment cleared customs! 🎉 It's now on its way to our Malabon warehouse.`,
     ]],
 
     ["malabon-warehouse", "Malabon Warehouse", [
-      hi,
+      `${hi} Your shipment arrived at our Malabon warehouse and is ready for pickup or delivery! 📦`,
       "",
-      "Good news! Your shipment has safely arrived at our Malabon warehouse and is now ready for pickup or delivery arrangements.",
+      ...details,
       "",
-      ...details(),
-      "",
-      "Next Steps:",
-      "Please coordinate with our team to arrange your preferred pickup or delivery schedule.",
-      "",
-      "Kindly note that all outstanding shipping charges must be settled before your cargo can be released for pickup or delivery.",
-      "",
-      ...shippingCost,
+      `💰 Total Due: ${totalDue}`,
       "",
       ...paymentInstructions,
       "",
+      `Reply "Pickup" or "Delivery" so we can schedule it.`,
     ]],
 
     ["payment-request", "Payment Instructions Reminder", [
-      hi,
+      `${hi} Your shipment is ready for release. Just one more step!`,
       "",
-      "Your shipment is almost ready for release! Just one more step before we can arrange your pickup or delivery.",
-      "",
-      ...details(paymentStatus && `Payment Status: ${paymentStatus}`),
-      "",
-      ...shippingCost,
+      `💰 Total Due: ${totalDue}`,
       "",
       ...paymentInstructions,
-      "",
-      "Next Steps:",
-      "Please settle your shipping charges. You can also view your invoice in your KargoDoor customer portal: https://kargodoorph.com/customer/login",
-      "",
-      "Once your payment is confirmed, we'll schedule your pickup or delivery right away.",
-      "",
     ]],
 
     ["out-for-delivery", "Out for Delivery", [
-      hi,
+      `${hi} Your shipment is out for delivery! 🚚`,
       "",
-      "Your shipment is out for delivery! 🚚",
-      "",
-      ...details(),
-      "",
-      "Next Steps:",
-      "Please make sure someone is available to receive your cargo, and keep your phone on in case our driver needs to reach you.",
-      "",
-      "We'll update you once your delivery is complete.",
-      "",
+      "Please keep your phone on so our driver can reach you.",
     ]],
 
     ["delivered", "Delivered", [
-      hi,
+      `${hi} Your shipment was delivered. 🎉`,
       "",
-      "Your KargoDoor shipment has been delivered! 🎉",
-      "",
-      ...details(delivered && `Delivered: ${delivered}`),
-      "",
-      "We hope everything arrived in great condition. If you have any concerns about your cargo, just reply to this message and we'll help you right away.",
-      "",
-      "",
-      "SOURCE • SHIP • RECEIVE",
+      "Any concern with your cargo? Just reply here and we'll help right away.",
     ]],
 
     ["feedback", "Feedback / Referral", [
-      hi,
+      `${hi} Thank you for shipping with KargoDoor PH!`,
       "",
-      "Thank you for choosing KargoDoor PH! We hope your shipping experience was smooth and easy.",
-      "",
-      "⭐ We'd love to hear your feedback. Just reply here and let us know how we did.",
-      "",
-      "🤝 Know a friend, business owner, online seller, or entrepreneur who imports from China? We'd really appreciate your referral.",
-      "",
+      "⭐ How did we do? Just reply here.",
+      "🤝 Know someone who imports from China? We'd love your referral.",
     ]],
   ];
 
@@ -460,108 +358,62 @@ export type InvoiceMessageInput = {
 
 /** [key, title, message] for invoice and payment updates. */
 export function invoiceMessages(input: InvoiceMessageInput): Array<[string, string, string]> {
+  // Em's short versions (2026-12-19).
   const name = text(input.customerName) || "there";
-  const cargoCode = text(input.cargoCode);
+  const hi = `Hi ${name.split(/\s+/)[0] || "there"}! 😊`;
   const invoiceNumber = text(input.invoiceNumber);
   const tracking = text(input.tracking);
   const num = (value: unknown) => Number(value ?? 0) || 0;
+  const discount = num(input.discount);
   const deliveryFee = num(input.deliveryFee);
   const otherCharge = num(input.otherCharge);
   const total = num(input.total);
   const paid = num(input.paid);
   const balance = Math.max(total - paid, 0);
   const dueDate = text(input.dueDate);
-  const hi = `Hi ${name}! 😊`;
-  const details = [
-    "🧾 Invoice Details",
-    invoiceNumber && `Invoice No.: ${invoiceNumber}`,
-    tracking && `Tracking Number: ${tracking}`,
-    cargoCode && `Account/Cargo Code: ${cargoCode}`,
-  ];
-  const charges = [
-    "💰 Charges",
-    ...(num(input.discount) > 0
-      ? [
-          `Shipping Fee: ${peso(num(input.shippingFee) + num(input.discount))}`,
-          `${text(input.discountLabel) || "Special discount"}: -${peso(num(input.discount))}`,
-        ]
-      : [`Shipping Fee: ${peso(num(input.shippingFee))}`]),
-    deliveryFee > 0 && `Delivery Fee: ${peso(deliveryFee)}`,
-    otherCharge > 0 && `${text(input.otherChargeLabel) || "Other Charges"}: ${peso(otherCharge)}`,
-    `Total Amount Due: ${peso(total)}`,
-    dueDate && `Due Date: ${dueDate}`,
-  ];
-  const release = "Kindly note that all outstanding shipping charges must be settled and verified before your cargo can be released for pickup or delivery.";
-  const portal = "You can also check your shipment and payment status in your KargoDoor customer portal: https://kargodoorph.com/customer/login";
+  // The fee breakdown shows only when there is more than the shipping fee.
+  const breakdown = discount > 0 || deliveryFee > 0 || otherCharge > 0
+    ? [
+        `Shipping Fee: ${wholePeso(num(input.shippingFee) + discount)}`,
+        discount > 0 && `${text(input.discountLabel) || "Special discount"}: -${wholePeso(discount)}`,
+        deliveryFee > 0 && `Delivery Fee: ${wholePeso(deliveryFee)}`,
+        otherCharge > 0 && `${text(input.otherChargeLabel) || "Other Charges"}: ${wholePeso(otherCharge)}`,
+      ]
+    : [];
 
   const messages: Array<[string, string, Array<string | false>]> = [
     ["invoice-issued", "Invoice Issued", [
-      hi,
+      `${hi} Here’s your invoice${tracking ? ` for shipment ${tracking}` : ""}.`,
       "",
-      `Here’s your KargoDoor invoice${tracking ? ` for shipment ${tracking}` : ""}.`,
-      "",
-      ...details,
-      "",
-      ...charges,
+      invoiceNumber && `🧾 Invoice No.: ${invoiceNumber}`,
+      ...breakdown,
+      `💰 Total Due: ${wholePeso(total)}`,
+      dueDate && `Due Date: ${shortDate(dueDate)}`,
       "",
       ...paymentInstructions,
       "",
-      "Next Steps:",
-      release,
-      "",
-      portal,
-      "",
+      "You can also see it in your portal: https://kargodoorph.com/customer/login",
     ]],
     ["payment-reminder", "Payment Reminder", [
-      hi,
+      `${hi} Friendly reminder: invoice${invoiceNumber ? ` ${invoiceNumber}` : ""} ${dueDate ? `is due on ${shortDate(dueDate)}` : "is still open"}.`,
       "",
-      `Just a friendly reminder about your KargoDoor invoice${invoiceNumber ? ` ${invoiceNumber}` : ""}.`,
-      "",
-      ...details,
-      "",
-      "💰 Balance",
-      `Total Amount Due: ${peso(total)}`,
-      paid > 0 && `Amount Paid: ${peso(paid)}`,
-      `Remaining Balance: ${peso(balance)}`,
-      dueDate && `Due Date: ${dueDate}`,
+      `💰 Balance: ${wholePeso(balance)}`,
       "",
       ...paymentInstructions,
       "",
-      "Next Steps:",
-      release,
-      "",
-      "If you’ve already paid, please send us your payment receipt and we’ll update your account right away.",
-      "",
+      "Already paid? Just send us your receipt.",
     ]],
     ["partial-payment", "Partial Payment Received", [
-      hi,
+      `${hi} Thank you! We received your payment of ${wholePeso(paid)}.`,
       "",
-      `Thank you! We’ve received your payment of ${peso(paid)}.`,
+      `💰 Remaining Balance: ${wholePeso(balance)}`,
       "",
-      ...details,
-      "",
-      "💰 Balance",
-      `Total Amount Due: ${peso(total)}`,
-      `Amount Paid: ${peso(paid)}`,
-      `Remaining Balance: ${peso(balance)}`,
-      "",
-      ...paymentInstructions,
-      "",
-      "Next Steps:",
-      "Please settle the remaining balance so we can arrange the release of your cargo for pickup or delivery.",
-      "",
+      "Please settle the balance so we can release your cargo. Payment details are in your invoice.",
     ]],
     ["payment-received", "Payment Received (Fully Paid)", [
-      hi,
+      `${hi} We received your full payment. Your invoice${invoiceNumber ? ` ${invoiceNumber}` : ""} is fully paid! ✅`,
       "",
-      "Good news! We’ve received your full payment. Your invoice is now fully paid. ✅",
-      "",
-      ...details,
-      `Amount Paid: ${peso(paid)}`,
-      "",
-      "Next Steps:",
-      "We’ll now arrange your pickup or delivery schedule and keep you updated.",
-      "",
+      "We'll arrange your pickup or delivery next.",
     ]],
   ];
 

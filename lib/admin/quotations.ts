@@ -15,7 +15,7 @@ import {
 } from "./security";
 import { esc, niHaoSourceTag, page, quotePesos as pesos } from "./ui";
 import { finishMessage } from "./customer-messages";
-import { customerShippingInstructions, customerWarehouseAddressMessage } from "./shipping-instructions";
+import { customerShippingInstructions, customerWarehouseAddressMessage, firstName } from "./shipping-instructions";
 import {
   airItems,
   airQuote,
@@ -228,7 +228,7 @@ function quotationSentLines(q: Row, cargo: Record<string, unknown>): string[] {
     "📦 SHIPMENT DETAILS",
     ...(item ? [`• Item: ${item}`] : []),
     ...(packages ? [`• Quantity: ${fmt(packages)} ${packages === 1 ? "pc" : "pcs"}`] : []),
-    ...(dims.every(Boolean) ? [`• Package Dimensions: ${dims.map(fmt).join(" × ")} ${String(cargo.measurementUnit || "cm")}`] : []),
+    ...(dims.every(Boolean) ? [`• Declared Gross Dimensions: ${dims.map(fmt).join(" × ")} ${String(cargo.measurementUnit || "cm")}`] : []),
     ...(cbm ? [`• Declared Gross Volume (CBM): ${fmt(cbm)}`] : []),
     ...(kg ? [`• Declared Weight (kg): ${fmt(kg)}`] : []),
     "",
@@ -277,35 +277,25 @@ function quotationCustomerMessage(q: Row, accountNumber = "") {
       "follow-up",
       "Quotation Follow-Up",
       [
-        `Hi ${name}! 😊`,
+        `Hi ${firstName(name)}! 😊 Just checking on your quotation ${quotationNumber}.`,
         "",
-        `Just following up on your KargoDoor Quotation ${quotationNumber}.`,
+        /air/i.test(String(q.freight_type || "")) ? `✈️ AIR FREIGHT: ${wholePesos(quotationTotal(q))}` : `🚢 ${String(q.freight_type) === "Full Container" ? "FULL CONTAINER" : "SEA FREIGHT"}: ${wholePesos(quotationTotal(q))}`,
+        /air/i.test(String(q.freight_type || "")) ? "ETA: 3–7 days" : "ETA: 3–5 weeks",
         "",
-        "📄 Quotation Details",
-        ...quotationAmountLines(q),
-        `Service: ${String(q.freight_type || "")}`,
-        "",
-        "Next Steps:",
-        "Please let us know if you have any questions about the quotation or if you’re ready to proceed. We’ll be happy to guide you through the next step.",
-        "",
-        ],
+        "Reply YES and we'll send your shipping instructions right away.",
+      ],
     ],
     [
       "approved",
       "Quotation Approved — Next Steps",
       [
-        `Hi ${name}! 😊`,
+        `Hi ${firstName(name)}! 😊 Thank you for approving your quotation ${quotationNumber}! 🎉`,
         "",
-        `Thank you for approving KargoDoor Quotation ${quotationNumber}! We’re ready to proceed with your shipment.`,
-        "",
-        "Next Steps:",
-        "We’ll create your shipment record and send your KargoDoor Account/Cargo Code and shipping instructions for your supplier.",
-        "",
-        "Please make sure your supplier follows the shipping instructions before sending the cargo to our China warehouse.",
+        "Next, we'll send your Account/Cargo Code and the shipping instructions for your supplier.",
       ],
     ],
   ];
-  const warehouseDetails = { name: customer.name, customerCode: accountNumber, service: q.freight_type, warehouse };
+  const warehouseDetails = { name: customer.name, customerCode: accountNumber, service: q.freight_type, warehouse, item: cargo.description || cargo.item, phone: customer.mobile };
   messages.push(["shipping-instructions", "Shipping Instructions", []]);
   messages.push(["warehouse-address", "Warehouse Address", []]);
   messages.push(["formal-export", "Formal Export Request", ["Formal Export Request 出口报关", "", "For suppliers needing formal export through the supplier’s name, please contact via WeChat:", "出口报关请联系:", "Guangzhou 广州报关联系微信/电话：18150099580", "Yiwu 义乌报关联系微信/电话：18050882066"]]);
