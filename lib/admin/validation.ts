@@ -359,6 +359,9 @@ const shipmentObjectSchema = z
 
     supplier_waybill_number: optional(120),
     supplier_courier: optional(120),
+    // Display only in customer messages (Em, 2026-12-19); not used for pricing.
+    package_quantity: optionalWhole(100000),
+    gross_dimensions: optional(120),
     verified_cbm: optionalDecimal(1000000, 6),
     verified_weight_kg: optionalDecimal(100000000),
   })
@@ -511,6 +514,8 @@ export const schemaKeys: Record<
     "supplier_courier",
     "verified_cbm",
     "verified_weight_kg",
+    "package_quantity",
+    "gross_dimensions",
   ],
 };
 

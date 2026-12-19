@@ -98,6 +98,8 @@ function database(includePhase1 = true) {
   sql.exec(readFileSync("migrations/admin/0051_meetings.sql", "utf8"));
   if (includePhase1)
     sql.exec(readFileSync("migrations/admin/0055_lead_followups.sql", "utf8"));
+  if (includePhase1)
+    sql.exec(readFileSync("migrations/admin/0056_shipment_quantity_dimensions.sql", "utf8"));
   const user = randomUUID();
   sql
     .prepare("INSERT INTO admin_users VALUES (?,?,?,?,?,?)")
@@ -177,6 +179,8 @@ const shipmentInput = (id: string) =>
     supplier_courier: "",
     verified_cbm: "",
     verified_weight_kg: "",
+    package_quantity: "",
+    gross_dimensions: "",
   });
 const shipment = (id: string) => shipmentSchema.parse(shipmentInput(id));
 
@@ -678,7 +682,7 @@ test("phase 1 migration preserves existing shipment, invoice, and payment relati
   const { sql, db, user } = database(false);
   const customerId = await saveRecord(db, "customers", customer, user, "", "");
   const legacyShipment = {
-    ...Object.fromEntries(Object.entries(shipment(customerId)).filter(([key]) => !["supplier_waybill_number", "supplier_courier", "verified_cbm", "verified_weight_kg"].includes(key))),
+    ...Object.fromEntries(Object.entries(shipment(customerId)).filter(([key]) => !["supplier_waybill_number", "supplier_courier", "verified_cbm", "verified_weight_kg", "package_quantity", "gross_dimensions"].includes(key))),
     status: "Received at Warehouse",
   };
   const shipmentId = await saveRecord(db, "shipments", legacyShipment, user, "", "");

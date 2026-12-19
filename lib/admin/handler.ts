@@ -301,6 +301,8 @@ const labels: Record<string, string> = {
   weight_kg: "Declared weight (kg)",
   supplier_waybill_number: "Supplier waybill number",
   supplier_courier: "Supplier courier",
+  package_quantity: "Quantity",
+  gross_dimensions: "Gross dimensions",
   verified_cbm: "Verified CBM",
   verified_weight_kg: "Verified weight (kg)",
 
@@ -1301,6 +1303,9 @@ export async function handleAdmin(
             .replace("<label>", `<label style="grid-column-start:1" data-show-status="Malabon Warehouse|Delivered"${["Malabon Warehouse", "Delivered"].includes(String(record.status || "")) ? "" : " hidden"}>`) +
           input("delivered_date", "Delivered date", record, "date")
             .replace("<label>", `<label data-show-status="Delivered"${record.status === "Delivered" ? "" : " hidden"}>`) +
+          input("package_quantity", "Quantity (boxes/pcs, for messages only)", record, "number", false)
+            .replace("<label>", '<label style="grid-column-start:1">') +
+          input("gross_dimensions", "Gross dimensions (e.g. 98 × 22 × 56 cm)", record, "text", false, 120) +
           input(
             "cbm",
             "Declared CBM",
@@ -2134,6 +2139,8 @@ export async function handleAdmin(
           tracking: record.tracking_number,
           cargoCode: record.cargo_code || linkedCustomer?.customer_code,
           item: cargoInfo?.item,
+          quantity: record.package_quantity,
+          grossDimensions: record.gross_dimensions,
           service: record.service_type,
           warehouse: record.china_warehouse,
           received: record.warehouse_received_date,

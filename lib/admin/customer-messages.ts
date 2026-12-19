@@ -25,6 +25,9 @@ export type ShipmentMessageInput = {
   cargoCode?: unknown;
   /** Cargo item or description, for the rider message. */
   item?: unknown;
+  /** Boxes/pieces and gross dimensions text: shown only, never priced. */
+  quantity?: unknown;
+  grossDimensions?: unknown;
   service?: unknown;
   warehouse?: unknown;
   received?: unknown;
@@ -120,6 +123,8 @@ export function shipmentStatusMessages(input: ShipmentMessageInput): Array<[stri
   const hi = `Hi ${name}! 😊`;
   // Cargo lines Em wants in every status update (2026-12-19); verified size once measured, else declared.
   const item = text(input.item);
+  const quantity = text(input.quantity);
+  const grossDimensions = text(input.grossDimensions);
   const grossWeight = verifiedWeight || declaredWeight;
   const volume = verifiedCbm || declaredCbm;
   // Em, 2026-12-19: label sizes "Declared …" or "Verified …" in every message.
@@ -127,6 +132,8 @@ export function shipmentStatusMessages(input: ShipmentMessageInput): Array<[stri
   const cargoLines = (withSize = true) => {
     const lines = [
       item && `• Item: ${item}`,
+      quantity && `• Quantity: ${quantity} ${quantity === "1" ? "pc" : "pcs"}`,
+      grossDimensions && `• Gross Dimensions: ${grossDimensions}`,
       withSize && volume && `• ${sizeLabel} Gross Volume (CBM): ${volume}`,
       withSize && grossWeight && `• ${sizeLabel} Weight (kg): ${grossWeight}`,
     ].filter((line): line is string => Boolean(line));
