@@ -118,11 +118,24 @@ export function shipmentStatusMessages(input: ShipmentMessageInput): Array<[stri
   const trackLink = `https://www.kargodoorph.com/track${tracking ? `?tracking=${encodeURIComponent(tracking)}` : ""}`;
 
   const hi = `Hi ${name}! 😊`;
+  // Cargo lines Em wants in every status update (2026-12-19); verified size once measured, else declared.
+  const item = text(input.item);
+  const grossWeight = verifiedWeight || declaredWeight;
+  const volume = verifiedCbm || declaredCbm;
+  const cargoLines = (withSize = true) => {
+    const lines = [
+      item && `• Item: ${item}`,
+      withSize && grossWeight && `• Gross Weight: ${grossWeight} kg`,
+      withSize && volume && `• Volume: ${volume} CBM`,
+    ].filter((line): line is string => Boolean(line));
+    return lines.length ? ["", ...lines] : [];
+  };
   const details = (...extra: Array<string | false>) => [
     "📦 Shipment Details",
     tracking && `Tracking Number: ${tracking}`,
     cargoCode && `Account/Cargo Code: ${cargoCode}`,
     ...extra,
+    ...cargoLines(),
   ];
   const track = `📍 Track your shipment anytime: ${trackLink}`;
 
@@ -146,7 +159,11 @@ export function shipmentStatusMessages(input: ShipmentMessageInput): Array<[stri
       "",
       `Good news! Your items have safely arrived at our ${warehouse ? `${warehouse} warehouse` : "warehouse"} in China.`,
       "",
-      ...details(received && `Received: ${received}`),
+      "📦 Shipment Details",
+      tracking && `Tracking Number: ${tracking}`,
+      cargoCode && `Account/Cargo Code: ${cargoCode}`,
+      received && `Received: ${received}`,
+      ...cargoLines(false),
       "",
       "📝 Declared Measurements",
       declaredCbm && `• CBM: ${declaredCbm}`,
