@@ -33,23 +33,27 @@
     tabs.forEach((a) => { const s = score(a); if (s > currentScore) { current = a; currentScore = s; } });
     if (current) current.setAttribute("aria-current", "page");
 
-    // Colors (Em, 2026-12-18). Shipping stages go light to dark as the cargo moves:
-    // China Warehouse light blue, Sea/Air Transit blue, Manila Port indigo,
-    // Malabon Warehouse teal, Delivered dark gray. Payment: Unpaid amber,
-    // Partial orange, Paid green, so green only means paid. Red only for
+    // Colors (Em, 2026-12-19): shipping stages follow Ni Hao's portal colors, one
+    // strong color per stage so no two look alike: China Warehouse orange, China
+    // Port purple, China Customs yellow, Sea/Air Transit cyan, Manila Port indigo,
+    // Gatepass blue, Malabon Warehouse gold, Delivered/Received green.
+    // Payment stays soft: Unpaid amber, Partial orange, Paid green. Red only for
     // Held, Cancelled or Overdue.
     const tone = (text) => {
       const t = text.trim().toLowerCase();
       if (/^(cancelled|held|on hold|overdue|past due|void|closed|inactive|no)$/.test(t)) return "red";
+      if (/^(delivered|received)$/.test(t)) return "st-done";
       if (/^(paid|converted|approved|published|yes|active)$/.test(t)) return "green";
       if (/^(partial|partly paid)$/.test(t)) return "orange";
       if (/^(unpaid|not paid|follow-up needed|quotation sent|sent|draft)$/.test(t)) return "amber";
-      if (/^delivered$/.test(t)) return "dark";
-      if (/^(malabon warehouse|ready for release)$/.test(t)) return "teal";
-      if (/^(manila port|gatepass|arrived in philippines)$/.test(t)) return "indigo";
-      if (/^(sea transit|air transit|in transit|china port)$/.test(t)) return "blue";
-      if (/^(china warehouse|received at warehouse)$/.test(t)) return "sky";
-      if (/^(awaiting supplier dispatch|pending warehouse receipt)$/.test(t)) return "gray";
+      if (/^(malabon warehouse|ready for release)$/.test(t)) return "st-malabon";
+      if (/^gatepass$/.test(t)) return "st-gate";
+      if (/^(manila port|arrived in philippines)$/.test(t)) return "st-mnlport";
+      if (/^(sea transit|air transit|in transit)$/.test(t)) return "st-transit";
+      if (/^china customs?$/.test(t)) return "st-cncustom";
+      if (/^china port$/.test(t)) return "st-cnport";
+      if (/^(china warehouse|received at warehouse)$/.test(t)) return "st-cnwh";
+      if (/^(awaiting supplier dispatch|pending warehouse receipt)$/.test(t)) return "st-wait";
       if (/^new$/.test(t) || /(transit|port|contacted)/.test(t)) return "blue";
       return "";
     };
