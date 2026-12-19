@@ -52,17 +52,22 @@ export const Icon = ({ name }: { name: string }) => (
 );
 
 const Pill = ({ children, tone = "" }: { children: ReactNode; tone?: string }) => <span className={`ppill ${tone}`}>{children}</span>;
-// Same colors as admin (Em, 2026-12-18): Unpaid amber, Partial orange, Paid green;
-// stages go light to dark; red only for Held, Cancelled or Overdue.
+// Same colors as admin. Payment (2026-12-18): Unpaid amber, Partial orange, Paid
+// green. Stages (Em, 2026-12-19) follow Ni Hao's colors, one per stage.
+// Red only for Held, Cancelled or Overdue.
 const payTone = (payment: string) => payment === "PAID" ? "paid" : payment === "PARTIAL" ? "partial" : payment === "UNPAID" ? "unpaid" : "";
 const stageTone = (status: string) => {
   const t = status.trim().toLowerCase();
   if (/^(cancelled|held|on hold|overdue)$/.test(t)) return "red";
-  if (t === "delivered") return "s-dark";
-  if (/^(malabon warehouse|ready for release)$/.test(t)) return "s-teal";
-  if (/^(manila port|gatepass|arrived in philippines)$/.test(t)) return "s-indigo";
-  if (/^(sea transit|air transit|in transit|china port)$/.test(t)) return "s-blue";
-  if (/^(china warehouse|received at warehouse)$/.test(t)) return "s-sky";
+  if (/^(delivered|received)$/.test(t)) return "st-done";
+  if (/^(malabon warehouse|ready for release)$/.test(t)) return "st-malabon";
+  if (t === "gatepass") return "st-gate";
+  if (/^(manila port|arrived in philippines)$/.test(t)) return "st-mnlport";
+  if (/^(sea transit|air transit|in transit)$/.test(t)) return "st-transit";
+  if (/^china customs?$/.test(t)) return "st-cncustom";
+  if (t === "china port") return "st-cnport";
+  if (/^(china warehouse|received at warehouse)$/.test(t)) return "st-cnwh";
+  if (/^(awaiting supplier dispatch|pending warehouse receipt)$/.test(t)) return "st-wait";
   return "";
 };
 
