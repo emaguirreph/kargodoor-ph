@@ -294,7 +294,7 @@ export function supplierShipmentMessage(shipment: SupplierMessageShipment): stri
     "All packages must be securely packed and undamaged. Fragile items require additional protection.",
     "⚠️ IMPORTANT: Packages with incomplete labels or damaged packaging will NOT be accepted by the warehouse.",
     "",
-    "Thank you for trusting KargoDoorph.com",
+    "Thank you for trusting KargoDoorph",
   ].join("\n");
 }
 
