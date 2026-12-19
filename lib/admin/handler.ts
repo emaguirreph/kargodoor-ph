@@ -2466,7 +2466,8 @@ export async function handleAdmin(
       rows.length
         ? `
           ${entity === "customers" && rows.length > 10 ? `<input id="customer-list-expand" class="customer-list-expand" type="checkbox"><style>.customer-list-expand{position:absolute;inline-size:1px;block-size:1px;opacity:0}.customer-list-expand:not(:checked)~.table tr.customer-list-extra{display:none}.customer-list-expand:checked~.customer-list-show-more .more{display:none}.customer-list-expand:not(:checked)~.customer-list-show-more .less{display:none}</style>` : ""}
-          <div class="table">
+          ${entity === "shipments" ? `<style>@media(min-width:761px){main:has(.shipment-list){width:100%;max-width:none;padding-left:16px;padding-right:16px}}.shipment-list td:nth-child(1),.shipment-list td:nth-child(7),.shipment-list td:nth-child(8){white-space:nowrap}.shipment-list tr.shipment-row{cursor:pointer}.shipment-list tr.shipment-row:hover td{background:#f1f7ff}.shipment-list tr.shipment-row:focus-visible{outline:3px solid #0099cf;outline-offset:-3px}</style><script src="/admin-row-link.js" defer></script>` : ""}
+          <div class="table${entity === "shipments" ? " shipment-list" : ""}">
             <table>
               <thead>
                 <tr>
@@ -2502,7 +2503,7 @@ export async function handleAdmin(
                   )
                   .map(
                     (row, index) =>
-                      `<tr${entity === "customers" && index >= 10 ? ' class="customer-list-extra"' : ""}>
+                      `<tr${entity === "customers" && index >= 10 ? ' class="customer-list-extra"' : ""}${entity === "shipments" ? ` class="shipment-row" data-href="${path}?id=${esc(row.id)}" tabindex="0" title="Click to open"` : ""}>
                         ${keys
                           .map(
                             (
