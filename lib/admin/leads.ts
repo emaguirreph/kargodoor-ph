@@ -34,8 +34,8 @@ function leadMessages(lead: Row) {
     "📦 Your Inquiry",
     item && `Item: ${item}`,
     service && `Service: ${service}`,
-    cbm && `CBM: ${cbm}`,
-    weight && `Weight: ${weight} kg`,
+    cbm && `Declared Gross Volume (CBM): ${cbm}`,
+    weight && `Declared Weight (kg): ${weight}`,
     estimate && `Estimated Rate: ${estimate}`,
   ];
   const needed = [
@@ -53,7 +53,7 @@ function leadMessages(lead: Row) {
       ...(item || cbm || estimate ? [
         "📦 Your Shipping Estimate",
         ...(item ? [`• Item: ${item}`] : []),
-        ...(cbm ? [`• Volume: ${cbm} CBM`] : []),
+        ...(cbm ? [`• Declared Gross Volume (CBM): ${cbm}`] : []),
         ...(estimate ? [`• Estimated Shipping Fee: ${estimate}`] : []),
         "",
       ] : []),

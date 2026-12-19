@@ -122,11 +122,13 @@ export function shipmentStatusMessages(input: ShipmentMessageInput): Array<[stri
   const item = text(input.item);
   const grossWeight = verifiedWeight || declaredWeight;
   const volume = verifiedCbm || declaredCbm;
+  // Em, 2026-12-19: label sizes "Declared …" or "Verified …" in every message.
+  const sizeLabel = verifiedCbm || verifiedWeight ? "Verified" : "Declared";
   const cargoLines = (withSize = true) => {
     const lines = [
       item && `• Item: ${item}`,
-      withSize && grossWeight && `• Gross Weight: ${grossWeight} kg`,
-      withSize && volume && `• Volume: ${volume} CBM`,
+      withSize && volume && `• ${sizeLabel} Gross Volume (CBM): ${volume}`,
+      withSize && grossWeight && `• ${sizeLabel} Weight (kg): ${grossWeight}`,
     ].filter((line): line is string => Boolean(line));
     return lines.length ? ["", ...lines] : [];
   };
@@ -166,12 +168,12 @@ export function shipmentStatusMessages(input: ShipmentMessageInput): Array<[stri
       ...cargoLines(false),
       "",
       "📝 Declared Measurements",
-      declaredCbm && `• CBM: ${declaredCbm}`,
-      declaredWeight && `• Weight: ${declaredWeight} kg`,
+      declaredCbm && `• Declared Gross Volume (CBM): ${declaredCbm}`,
+      declaredWeight && `• Declared Weight (kg): ${declaredWeight}`,
       "",
       "✅ Warehouse-Verified Measurements",
-      `• CBM: ${hasVerified ? verifiedCbm : "Pending warehouse verification"}`,
-      `• Weight: ${hasVerified ? `${verifiedWeight} kg` : "Pending warehouse verification"}`,
+      `• Verified Gross Volume (CBM): ${hasVerified ? verifiedCbm : "Pending warehouse verification"}`,
+      `• Verified Weight (kg): ${hasVerified ? verifiedWeight : "Pending warehouse verification"}`,
       "",
       hasVerified
         ? `For your shipment, we'll use the verified ${verifiedCbm} CBM and ${verifiedWeight} kg.`
