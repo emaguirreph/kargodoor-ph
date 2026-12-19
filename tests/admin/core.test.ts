@@ -1814,6 +1814,20 @@ test("bank accounts: Ni Hao and KargoDoor tabs, account tags on expenses and cas
   assert.doesNotMatch(viewer, /Record payment to Ni Hao/);
 });
 
+test("Malabon message: Lalamove pickup under 2 CBM, delivery offer from 2 CBM, no blank detail lines", () => {
+  const malabon = (cbm: number) => shipmentStatusMessages({ customerName: "Archie Cruz", tracking: "KDSEA-438113", item: "Pet Container", declaredCbm: cbm, declaredWeight: 36, shippingCharge: 2330 }).find(([key]) => key === "malabon-warehouse")![2];
+  const small = malabon(0.23);
+  assert.match(small, /ready for pickup! 📦/);
+  assert.match(small, /• Item: Pet Container\n• Declared Gross Volume \(CBM\): 0\.23\n/);
+  assert.match(small, /🛵 PICKUP VIA LALAMOVE\nBook a Lalamove to:\nTongda Malabon Warehouse/);
+  assert.match(small, /rider's name and plate no\./);
+  assert.doesNotMatch(small, /Delivery/);
+  const big = malabon(2);
+  assert.match(big, /ready for delivery or pickup! 📦/);
+  assert.match(big, /🚚 DELIVERY\nSince your shipment is 2 CBM and above/);
+  assert.doesNotMatch(big, /Lalamove/);
+});
+
 test("shipment notifications include warehouse pickup instructions after Malabon Warehouse", () => {
   const messages = shipmentStatusMessages({ customerName: "Maria", tracking: "KDSEA-123456" });
   const keys = messages.map(([key]) => key);
