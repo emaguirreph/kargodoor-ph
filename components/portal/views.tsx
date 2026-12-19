@@ -291,7 +291,7 @@ export function DashboardView({ data, links }: ViewProps) {
           <h2>Active shipments</h2>
           {active.length ? (
             <div className="ptable"><table><thead><tr><th>Shipment</th><th>Type</th><th>Status</th><th>Est. arrival</th></tr></thead><tbody>
-              {active.slice(0, 5).map((s) => <tr key={s.id}><td><a className="ptn" href={links.href("shipments") + `#${s.trackingNumber}`}>{s.trackingNumber}</a>{s.item ? <small>{s.item}</small> : null}</td><td>{s.service}</td><td>{s.status}</td><td>{s.eta ?? "—"}</td></tr>)}
+              {active.slice(0, 5).map((s) => <tr key={s.id}><td><a className="ptn" href={shipmentLink(links, s)}>{s.trackingNumber}</a>{s.item ? <small>{s.item}</small> : null}</td><td>{s.service}</td><td>{s.status}</td><td>{s.eta ?? "—"}</td></tr>)}
             </tbody></table></div>
           ) : <div className="pempty">No active shipments yet. <a className="plink" href={links.href("book")}>Book your next shipment →</a></div>}
           {data.bookings.length ? <p className="pmuted">Waiting for approval: {data.bookings.map((b) => b.ref).join(", ")}</p> : null}
@@ -365,28 +365,68 @@ export function HowToShipView({ data, links }: ViewProps) {
   );
 }
 
-export function ShipmentsView({ data, links }: ViewProps) {
-  const active = data.shipments.filter((s) => s.active);
-  const history = data.shipments.filter((s) => !s.active);
+const kg = (value: number | null) => value ? `${value.toLocaleString("en-PH", { maximumFractionDigits: 2 })} kg` : "—";
+const cbm = (value: number | null) => value ? value.toLocaleString("en-PH", { maximumFractionDigits: 3 }) : "—";
+const arrivalText = (s: PortalShipment) =>
+  s.eta ?? (s.status === "Delivered" ? `Delivered ${formatDate(s.deliveredDate ?? s.updatedAt)}` : s.arrivedDate ? `Arrived ${formatDate(s.arrivedDate)}` : "—");
+const shipmentLink = (links: PortalLinks, s: PortalShipment) => links.href("shipments", `ship=${encodeURIComponent(s.trackingNumber)}`);
+
+/** One shipment opened from the My Shipments table: full card with progress steps and supplier instructions. */
+function ShipmentDetails({ data, links, shipment }: { data: PortalData; links: PortalLinks; shipment: PortalShipment }) {
   return (
     <>
-      <PageHead title="My Shipments" sub={<>Your code: <b>{data.customer.customer_code}</b> · {active.length} active, {history.length} done</>} />
+      <PageHead eyebrow="My Shipments" title={shipment.item || shipment.trackingNumber} sub={<>Account # <b>{data.customer.customer_code}</b> · {shipment.trackingNumber}</>}
+        action={<a className="pbtn pbtn-line" href={links.href("shipments")}>← ALL SHIPMENTS</a>} />
+      <ShipmentCard shipment={shipment} links={links} code={data.customer.customer_code} customer={data.customer} />
+    </>
+  );
+}
+
+export function ShipmentsView({ data, links, query }: ViewProps) {
+  const wanted = String(query.ship ?? "").trim().toUpperCase();
+  const opened = wanted ? data.shipments.find((s) => s.trackingNumber.toUpperCase() === wanted) : null;
+  if (opened) return <ShipmentDetails data={data} links={links} shipment={opened} />;
+  const active = data.shipments.filter((s) => s.active);
+  const history = data.shipments.filter((s) => !s.active);
+  const rows = [...active, ...history];
+  const code = data.customer.customer_code;
+  return (
+    <>
+      <PageHead title="My Shipments" sub={<>Your code: <b>{code}</b> · {active.length} active, {history.length} done</>} />
+      {wanted ? <Notice kind="err">We couldn&apos;t find {wanted} in your account. Pick a shipment below.</Notice> : null}
       {data.bookings.length ? <section className="pcard"><h2>Waiting for approval</h2><p className="pmuted">We&apos;re checking these bookings. Once approved, they show here with live status.</p>
         <div className="ptable"><table><thead><tr><th>Booking no.</th><th>Item</th><th>Type</th><th>Sent</th></tr></thead><tbody>
           {data.bookings.map((b) => <tr key={b.ref}><td className="ptn">{b.ref}</td><td>{b.item}</td><td>{b.service}</td><td>{formatDate(b.createdAt)}</td></tr>)}
         </tbody></table></div></section> : null}
-      {active.length ? active.map((s) => <ShipmentCard key={s.id} shipment={s} links={links} code={data.customer.customer_code} customer={data.customer} />) : (
-        <section className="pcard pempty">No active shipments yet.<br />Already shipping with us and expecting to see cargo here? <MessengerLink className="plink" target="_blank" rel="noopener noreferrer">Message us</MessengerLink> with your name and we&apos;ll link it.</section>
-      )}
-      <section className="pcard">
-        <h2>Shipment history</h2>
-        {history.length ? (
-          <div className="ptable"><table><thead><tr><th>Shipment</th><th>Type</th><th>Status</th><th>Delivered</th><th>Total</th><th></th></tr></thead><tbody>
-            {history.map((s) => <tr key={s.id}><td><span className="ptn">{s.trackingNumber}</span>{s.item ? <small>{s.item}</small> : null}</td><td>{s.service}</td><td>{s.status}</td><td>{formatDate(s.deliveredDate ?? (s.status === "Delivered" ? s.updatedAt : null))}</td><td>{formatPeso(s.total)}</td>
-              <td>{s.invoiceId && !links.preview ? <a className="plink" href={`/customer/invoice?id=${s.invoiceId}`}>{s.payment === "PAID" ? "Receipt PDF" : "Bill PDF"}</a> : null}</td></tr>)}
+      {rows.length ? (
+        <section className="pcard">
+          <div className="prow"><h2>All shipments</h2><small className="pmuted">Tap a shipment to see its progress, bill and supplier instructions.</small></div>
+          {/* Whole row opens the shipment: every cell is a link, so no script is needed. */}
+          <div className="ptable pship-table"><table><thead><tr><th>Account #</th><th>Item</th><th>Qty</th><th>Weight</th><th>CBM</th><th>Status</th><th>Est. arrival</th></tr></thead><tbody>
+            {rows.map((s) => {
+              const href = shipmentLink(links, s);
+              const cell = (label: string, children: ReactNode, className?: string) => (
+                <td data-label={label} className={className}><a className="pcell" href={href} tabIndex={label === "Item" ? undefined : -1}>{children}</a></td>
+              );
+              return (
+                <tr key={s.id} className={s.active ? "" : "pdone"}>
+                  {cell("Account #", <span className="pacct">{code}</span>)}
+                  {cell("Item", <><b>{s.item || "Item not set"}</b><small>{s.trackingNumber} · {s.service === "Air Freight" ? "Air" : s.service === "Full Container" ? "FCL" : "Sea"}</small></>, "pwrap pitem")}
+                  {cell("Qty", s.quantity ?? "—")}
+                  {cell("Weight", kg(s.weightKg))}
+                  {cell("CBM", cbm(s.cbm))}
+                  {cell("Status", <Pill tone={stageTone(s.status)}>{s.status}</Pill>)}
+                  {cell("Est. arrival", <>{arrivalText(s)}{s.eta && s.etaSpan ? <small>{s.service === "Air Freight" ? "Air" : "Sea"} {s.etaSpan}</small> : null}</>, "peta")}
+                </tr>
+              );
+            })}
           </tbody></table></div>
-        ) : <p className="pempty">No delivered shipments yet. Your history builds up here.</p>}
-      </section>
+          <p className="pmuted pfine">Weight and CBM are the China warehouse&apos;s measurements once your cargo is received; before that, what was declared.</p>
+        </section>
+      ) : null}
+      {!active.length ? (
+        <section className="pcard pempty">No active shipments yet.<br />Already shipping with us and expecting to see cargo here? <MessengerLink className="plink" target="_blank" rel="noopener noreferrer">Message us</MessengerLink> with your name and we&apos;ll link it.</section>
+      ) : null}
     </>
   );
 }

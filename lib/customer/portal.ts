@@ -18,6 +18,8 @@ export type PortalShipment = {
   service: string; status: string; warehouse: string;
   receivedDate: string | null; arrivedDate: string | null; deliveredDate: string | null;
   declared: string | null; verified: string | null;
+  /** For the My Shipments table: verified size when measured, else declared. */
+  cbm: number | null; weightKg: number | null; quantity: string | null;
   freight: number; delivery: number;
   invoiceId: string | null; invoiceNumber: string | null; invoiceStatus: string | null;
   total: number; paid: number; balance: number;
@@ -73,6 +75,31 @@ const cbmText = (value: unknown) => num(value) > 0 ? `${num(value).toLocaleStrin
 const kgText = (value: unknown) => num(value) > 0 ? `${num(value).toLocaleString("en-PH", { maximumFractionDigits: 2 })} kg` : null;
 const measure = (cbm: unknown, kg: unknown) => [cbmText(cbm), kgText(kg)].filter(Boolean).join(" · ") || null;
 
+const plural = (n: number, word: string) => `${n.toLocaleString("en-PH")} ${word}${n === 1 ? "" : "s"}`;
+/**
+ * Quantity for the My Shipments table. Quotation shipments: packages from the
+ * quotation (bulk = all package lines added up), plus units for phones and
+ * tablets. Shipments added by hand only have Units.
+ */
+export function shipmentQuantity(snapshot: unknown, units: unknown): string | null {
+  let cargo: Record<string, unknown> = {};
+  try { cargo = snapshot ? JSON.parse(String(snapshot)) ?? {} : {}; } catch { cargo = {}; }
+  const parts: string[] = [];
+  if (Array.isArray(cargo.bulkPackages)) {
+    const count = cargo.bulkPackages.reduce((sum: number, line: unknown) => {
+      const n = Math.floor(Number((line as Record<string, unknown> | null)?.packageCount) || 1);
+      return sum + Math.max(1, n);
+    }, 0);
+    if (count) parts.push(plural(count, "pkg"));
+  } else if (snapshot) {
+    const pkgs = Math.floor(Number(cargo.packageQuantity) || 0);
+    if (pkgs > 0) parts.push(plural(pkgs, "pkg"));
+  }
+  const unitCount = Math.floor(Number(cargo.units) || Number(units) || 0);
+  if (unitCount > 0) parts.push(plural(unitCount, "unit"));
+  return parts.join(" · ") || null;
+}
+
 /** Bills the customer can see: sent (not Draft) and not voided. */
 const visibleBill = (status: unknown) => ["Unpaid", "Partial", "Paid"].includes(String(status ?? ""));
 
@@ -84,7 +111,7 @@ export async function loadPortal(db: D1Database, customerId: string): Promise<Po
 
   const [shipmentRows, billRows, proofRows, bookingRows, concernRows, referralRow] = await Promise.all([
     db.prepare(`SELECT s.id, s.tracking_number, COALESCE(${cargoItemSql}, '') AS item, ${cargoCategorySql.item} AS category_item, ${cargoCategorySql.group} AS category_group,
-        s.service_type, s.status, s.china_warehouse, s.cbm, s.weight_kg, s.verified_cbm, s.verified_weight_kg,
+        s.service_type, s.status, s.china_warehouse, s.cargo_quantity, q.cargo_snapshot, s.cbm, s.weight_kg, s.verified_cbm, s.verified_weight_kg,
         s.warehouse_received_date, s.actual_arrival, s.delivered_date, s.shipping_charge, s.delivery_charge, s.additional_fee, s.updated_at,
         i.id AS invoice_id, i.invoice_number, i.status AS invoice_status, i.delivery_charge AS invoice_delivery_charge,
         i.total + i.other_charge AS invoice_total,
@@ -124,6 +151,9 @@ export async function loadPortal(db: D1Database, customerId: string): Promise<Po
       service: String(row.service_type), status, warehouse: String(row.china_warehouse ?? ""),
       receivedDate: str(row.warehouse_received_date), arrivedDate: str(row.actual_arrival), deliveredDate: str(row.delivered_date),
       declared: measure(row.cbm, row.weight_kg), verified: measure(row.verified_cbm, row.verified_weight_kg),
+      cbm: num(row.verified_cbm) > 0 ? num(row.verified_cbm) : num(row.cbm) > 0 ? num(row.cbm) : null,
+      weightKg: num(row.verified_weight_kg) > 0 ? num(row.verified_weight_kg) : num(row.weight_kg) > 0 ? num(row.weight_kg) : null,
+      quantity: shipmentQuantity(row.cargo_snapshot, row.cargo_quantity),
       freight: num(row.shipping_charge), delivery,
       invoiceId: billed ? String(row.invoice_id) : null, invoiceNumber: billed ? str(row.invoice_number) : null, invoiceStatus,
       total, paid, balance: Math.max(0, total - paid),
