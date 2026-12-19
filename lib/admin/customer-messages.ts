@@ -138,7 +138,9 @@ export function shipmentStatusMessages(input: ShipmentMessageInput): Array<[stri
     grossDimensions && `• Declared Gross Dimensions: ${grossDimensions}`,
     volume && `• ${sizeLabel} Gross Volume (CBM): ${volume}`,
     grossWeight && `• ${sizeLabel} Weight (kg): ${grossWeight}`,
-  ];
+  ].filter((line): line is string => Boolean(line));
+  // Em (2026-12-20): most clients book a Lalamove to pick up; we offer delivery only from 2 CBM.
+  const bigShipment = Number(volume) >= 2;
   const track = `Track: ${trackLink}`;
   const etaLine = eta && `Estimated Arrival Date: ${eta}`;
   const at = warehouse ? `our ${warehouse} warehouse` : "our China warehouse";
@@ -196,7 +198,9 @@ export function shipmentStatusMessages(input: ShipmentMessageInput): Array<[stri
     ]],
 
     ["malabon-warehouse", "Malabon Warehouse", [
-      `${hi} Your shipment arrived at our Malabon warehouse and is ready for pickup or delivery! 📦`,
+      bigShipment
+        ? `${hi} Your shipment arrived at our Malabon warehouse and is ready for delivery or pickup! 📦`
+        : `${hi} Your shipment arrived at our Malabon warehouse and is ready for pickup! 📦`,
       "",
       ...details,
       "",
@@ -204,7 +208,22 @@ export function shipmentStatusMessages(input: ShipmentMessageInput): Array<[stri
       "",
       ...paymentInstructions,
       "",
-      `Reply "Pickup" or "Delivery" so we can schedule it.`,
+      ...(bigShipment
+        ? [
+            "🚚 DELIVERY",
+            "Since your shipment is 2 CBM and above, we can deliver it to you.",
+            `Reply "Delivery" with your complete address and we'll confirm the schedule, or reply "Pickup" if you'll pick it up.`,
+          ]
+        : [
+            "🛵 PICKUP VIA LALAMOVE",
+            "Book a Lalamove to:",
+            "Tongda Malabon Warehouse",
+            "PIN: FSW COMMERCIAL WAREHOUSE RENTAL",
+            "Old 59, New 36 Rivera St Brgy Tañong Malabon City",
+            "Open 7:00AM to 7:00PM, Monday to Saturday",
+            "",
+            "Once booked, send us the rider's name and plate no. so we can send them the pickup steps.",
+          ]),
     ]],
 
     ["payment-request", "Payment Instructions Reminder", [
