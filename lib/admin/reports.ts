@@ -363,13 +363,13 @@ export async function dashboard(
     },
   ].filter((item) => item.show);
 
-  // Every stage always shows, even at 0 (Em, 2026-12-22). China Customs is not a
-  // status shipments can be saved with yet, so it stays 0 until it is added.
+  // These stages always show, even at 0. Awaiting Supplier Dispatch and China Customs
+  // were taken out because KargoDoor does not use them (Em, 2026-12-22).
   const stages = [
-    "Awaiting Supplier Dispatch", "China Warehouse", "China Port", "China Customs", "Sea Transit",
-    "Air Transit", "Manila Port", "Gatepass", "Malabon Warehouse", "Delivered",
+    "China Warehouse", "China Port", "Sea Transit", "Air Transit",
+    "Manila Port", "Gatepass", "Malabon Warehouse", "Delivered",
   ];
-  // Old statuses still on a shipment get their own box, so no shipment goes missing from the counts.
+  // Any other status still on a shipment gets its own box, so no shipment goes missing from the counts.
   const pipeline = [...stages, ...[...statusCounts.keys()].filter((status) => !stages.includes(status))]
     .map((status) => ({ status, n: statusCounts.get(status) ?? 0 }));
 
@@ -378,7 +378,6 @@ export async function dashboard(
     "Awaiting Supplier Dispatch": ["wait", `<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>`],
     "China Warehouse": ["cnwh", `<path d="M18 21V10a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1v11"/><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 1.132-1.803l7.95-3.974a2 2 0 0 1 1.837 0l7.948 3.974A2 2 0 0 1 22 8z"/><path d="M6 13h12"/><path d="M6 17h12"/>`],
     "China Port": ["cnport", `<path d="M12 10.189V14"/><path d="M12 2v3"/><path d="M19 13V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6"/><path d="M19.38 20A11.6 11.6 0 0 0 21 14l-8.188-3.639a2 2 0 0 0-1.624 0L3 14a11.6 11.6 0 0 0 2.81 7.76"/><path d="M2 21c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1s1.2 1 2.5 1c2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/>`],
-    "China Customs": ["cncustom", `<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>`],
     "Sea Transit": ["transit", `<path d="M2 12q2.5 2 5 0t5 0 5 0 5 0"/><path d="M2 19q2.5 2 5 0t5 0 5 0 5 0"/><path d="M2 5q2.5 2 5 0t5 0 5 0 5 0"/>`],
     "Air Transit": ["transit", `<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>`],
     "Manila Port": ["mnlport", `<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>`],
@@ -439,8 +438,8 @@ export async function dashboard(
         .money-card.money-out{border-top-color:#c62828}
         .money-card span{display:block;color:#374151;font-size:.94rem}
         .money-card strong{display:block;color:#154876;font-size:1.5rem;line-height:1.2;margin-top:4px;overflow-wrap:anywhere}
-        .dashboard-pipeline{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
-        @media(min-width:1800px){.dashboard-pipeline{grid-template-columns:repeat(10,minmax(0,1fr))}}
+        .dashboard-pipeline{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+        @media(min-width:1600px){.dashboard-pipeline{grid-template-columns:repeat(8,minmax(0,1fr))}}
         .pipeline-stage{display:flex;flex-direction:column;align-items:center;background:var(--st-bg,#f8fafc);border:1px solid var(--st-line,#cbd5e1);border-radius:10px;padding:14px 8px;min-width:0;text-align:center;text-decoration:none;color:inherit}
         .pipeline-stage:hover,.pipeline-stage:focus-visible{border-color:var(--st-icon,#64748b)}
         .pipeline-stage svg{flex:none;width:28px;height:28px;margin-bottom:8px;color:var(--st-icon,#64748b);fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -450,7 +449,6 @@ export async function dashboard(
         .stage-wait{--st-bg:#f8fafc;--st-line:#cbd5e1;--st-icon:#64748b}
         .stage-cnwh{--st-bg:#fff7ed;--st-line:#fed7aa;--st-icon:#ea580c}
         .stage-cnport{--st-bg:#faf5ff;--st-line:#e9d5ff;--st-icon:#9333ea}
-        .stage-cncustom{--st-bg:#fffbeb;--st-line:#fde68a;--st-icon:#d97706}
         .stage-transit{--st-bg:#ecfeff;--st-line:#a5f3fc;--st-icon:#0e7490}
         .stage-mnlport{--st-bg:#eef2ff;--st-line:#c7d2fe;--st-icon:#4f46e5}
         .stage-gate{--st-bg:#eff6ff;--st-line:#bfdbfe;--st-icon:#2563eb}
@@ -532,8 +530,8 @@ export async function dashboard(
           ${pipeline
             .map(
               (stage) => `
-                <a class="pipeline-stage stage-${(stageLook[stage.status] ?? stageLook[stages[0]])[0]}" href="${esc(statusLink(stage.status))}">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">${(stageLook[stage.status] ?? stageLook[stages[0]])[1]}</svg>
+                <a class="pipeline-stage stage-${(stageLook[stage.status] ?? stageLook["Awaiting Supplier Dispatch"])[0]}" href="${esc(statusLink(stage.status))}">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">${(stageLook[stage.status] ?? stageLook["Awaiting Supplier Dispatch"])[1]}</svg>
                   <span>${esc(stage.status)}</span>
                   <strong>${stage.n}</strong>
                   <small>${stage.n === 1 ? "shipment" : "shipments"}</small>

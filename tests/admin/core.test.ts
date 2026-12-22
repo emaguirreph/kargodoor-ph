@@ -754,8 +754,11 @@ test("dashboard attention and shared follow-up note preserve role boundaries", a
   assert.match(html, /<h2>Today<\/h2>/);
   assert.match(html, /All caught up/);
   // Every stage shows even at 0, each linking to the filtered Shipments list.
-  for (const stage of ["Awaiting Supplier Dispatch", "China Warehouse", "China Port", "China Customs", "Sea Transit", "Air Transit", "Manila Port", "Gatepass", "Malabon Warehouse", "Delivered"])
+  for (const stage of ["China Warehouse", "China Port", "Sea Transit", "Air Transit", "Manila Port", "Gatepass", "Malabon Warehouse", "Delivered"])
     assert.match(html, new RegExp(`href="/admin/shipments\\?status=${encodeURIComponent(stage)}">\\s*<svg[^>]*>.*?</svg>\\s*<span>${stage}</span>\\s*<strong>0</strong>\\s*<small>shipments</small>`));
+  // Not used by KargoDoor, so no box when no shipment has them.
+  for (const stage of ["Awaiting Supplier Dispatch", "China Customs"])
+    assert.ok(!html.includes(`<span>${stage}</span>`), `${stage} box is gone`);
   // Mockup order: Today, Money, Shipments, Meetings.
   assert.deepEqual([...html.matchAll(/<h2>(Today|Money|Shipments|Meetings)/g)].map((m) => m[1]), ["Today", "Money", "Shipments", "Meetings"]);
   assert.match(html, /href="\/admin\/quotations\?new=1"/);
