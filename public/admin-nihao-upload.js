@@ -27,13 +27,25 @@
     let update = () => {};
     if (form && button) {
       update = () => {
-        const n = new FormData(form).getAll("link").filter(Boolean).length;
-        button.textContent = n ? `Confirm and save ${n} link${n === 1 ? "" : "s"}` : "Nothing to save yet";
+        const n = new FormData(form).getAll("link").filter(Boolean).length + form.querySelectorAll('[name="status"]:checked').length;
+        button.textContent = n ? `Review ${n} change${n === 1 ? "" : "s"}` : "Nothing to change yet";
         button.disabled = !n;
       };
       form.addEventListener("change", update);
       window.addEventListener("pageshow", update);
       update();
+    }
+    const apply = document.querySelector("[data-nihao-apply]");
+    const yes = apply?.querySelector('button[type="submit"]');
+    if (apply && yes) {
+      const tally = () => {
+        const n = apply.querySelectorAll('[name="apply"]:checked').length;
+        yes.textContent = n ? `Yes, update ${n} shipment${n === 1 ? "" : "s"}` : "Nothing is ticked";
+        yes.disabled = !n;
+      };
+      apply.addEventListener("change", tally);
+      window.addEventListener("pageshow", tally);
+      tally();
     }
     const ignored = document.querySelector("[data-nihao-ignored]");
     if (ignored) {

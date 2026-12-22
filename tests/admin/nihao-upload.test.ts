@@ -5,14 +5,14 @@ import { DatabaseSync } from "node:sqlite";
 import type { D1Database } from "@cloudflare/workers-types";
 import type { AdminEnv } from "../../lib/admin/security";
 import { readShipmentFilters, shipmentWhere } from "../../lib/admin/shipment-list";
-import { kdoorCode, niHaoPreview, niHaoUploadRequest, parseCsv, planNiHaoUpload, readNiHaoExport, type LinkShipment } from "../../lib/admin/nihao-upload";
+import { kdoorCode, niHaoPreview, niHaoStatus, niHaoUploadRequest, parseCsv, planNiHaoUpload, planStatusChanges, readNiHaoExport, type LinkShipment } from "../../lib/admin/nihao-upload";
 
 const head = '"Customer","Tracking Number","Container Code","China Received Date","PH Warehouse Received Date","Box Label","Courier Number","Weight (kg)","CBM","Description","Package","Client Remarks","Length","Width","Height","Packages in Warehouse","Status"';
 const line = (tracking: string, label: string, courier = "", customer = "KDOOR") =>
   `"${customer}","${tracking}","GG001","2026-12-01","","${label}","${courier}","3","0.02","Goods, mixed","1","","34","26","20","1","china_port"`;
 const csv = (...lines: string[]) => `\uFEFF${[head, ...lines].join("\r\n")}\r\n`;
 const ship = (id: string, code: string, saved = "", more: Partial<LinkShipment> = {}): LinkShipment => ({
-  id, tracking_number: `KDSEA-${id}`, customer_code: code, item: "Goods", status: "China Port", cbm: 0.02, weight: 3, courier: null, archived: false, saved, ...more,
+  id, tracking_number: `KDSEA-${id}`, customer_code: code, item: "Goods", service_type: "Sea Freight", status: "China Port", cbm: 0.02, weight: 3, courier: null, archived: false, saved, ...more,
 });
 const plan = (shipments: LinkShipment[], ...lines: string[]) => planNiHaoUpload(readNiHaoExport(csv(...lines)), shipments);
 
@@ -98,7 +98,7 @@ function setup() {
     };
     return statement;
   };
-  const db = { prepare, batch: async (list: ReturnType<typeof prepare>[]) => { for (const item of list) await item.run(); } } as unknown as D1Database;
+  const db = { prepare, batch: async (list: ReturnType<typeof prepare>[]) => { const results = []; for (const item of list) results.push(await item.run()); return results; } } as unknown as D1Database;
   const env = (email = "admin@example.test") => ({ ADMIN_DB: db, ADMIN_ORIGIN: "http://localhost:8787", ADMIN_CSRF_SECRET: "x".repeat(40), ADMIN_LOCAL_DEV: "true", LOCAL_ADMIN_EMAIL: email }) as unknown as AdminEnv;
   return { sql, env, id };
 }
@@ -134,8 +134,8 @@ test("preview saves nothing; confirm saves only the Ni Hao number and logs it", 
   const link = preview.match(/type="checkbox" name="link" value="([^"]+)"/)![1];
   assert.equal(link, `${id(2)}|9000000002|`);
 
-  const confirm = (...links: string[]) => niHaoUploadRequest(post([["csrf", token(preview)], ["action", "confirm"], ...links.map((value): [string, string] => ["link", value])]), env());
-  assert.match(await (await confirm(link, "")).text(), /1 Ni Hao number saved/);
+  const confirm = (...links: string[]) => niHaoUploadRequest(post([["csrf", token(preview)], ["action", "confirm"], ...links.filter(Boolean).map((value): [string, string] => ["apply", JSON.stringify({ id: value.split("|")[0], links: [value] })])]), env());
+  assert.match(await (await confirm(link, "")).text(), /Ni Hao number added: 9000000002/);
   assert.equal(details()[1].nihao_tracking, "9000000002");
   assert.equal(shipments(), shipmentsBefore, "status and every other shipment field stay the same");
   assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM activity_log WHERE notes='Ni Hao CSV upload'").get()!.n, 1);
@@ -160,10 +160,72 @@ test("Shipments search finds a Ni Hao tracking number", () => {
 });
 
 test("viewers, old forms and wrong files are refused", async () => {
-  const { sql, env, id } = setup();
+  const { sql, env } = setup();
   assert.equal((await niHaoUploadRequest(new Request(url), env("viewer@example.test"))).status, 403);
-  assert.equal((await niHaoUploadRequest(post([["csrf", "1.x"], ["action", "confirm"], ["link", `${id(2)}|9000000002|`]]), env())).status, 403);
+  assert.equal((await niHaoUploadRequest(post([["csrf", "1.x"], ["action", "confirm"], ["apply", "{}"]]), env())).status, 403);
   const csrf = (await (await niHaoUploadRequest(new Request(url), env())).text()).match(/name="csrf" value="([^"]+)"/)![1];
   assert.match(await (await niHaoUploadRequest(post([["csrf", csrf], ["file", new File(["PK\u0003\u0004"], "orders.xlsx")]]), env())).text(), /Excel workbook/);
   assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM shipment_nihao_details").get()!.n, 1);
+});
+
+test("Ni Hao statuses in our words, the furthest one counts", () => {
+  for (const [theirs, ours] of [["china_warehouse", "China Warehouse"], ["china_port", "China Port"], ["china_custom", "China Port"], ["sea_transit", "Sea Transit"],
+    ["manila_port", "Manila Port"], ["gatepass,manila_port", "Gatepass"], ["malabon_warehouse", "Malabon Warehouse"], ["ready_for_delivery", "Malabon Warehouse"],
+    ["received,malabon_warehouse", "Delivered"], ["delivered", "Delivered"], ["cancelled", null], ["", null], ["something_new", null]] as const)
+    assert.equal(niHaoStatus(theirs, "Sea Freight"), ours, theirs);
+  assert.equal(niHaoStatus("sea_transit", "Air Freight"), "Air Transit");
+});
+
+test("status changes only go forward, and several packages follow the one furthest behind", () => {
+  const pair = (shipment: LinkShipment, ...orders: [string, string][]) => orders.map(([tracking, status]) => ({ row: { tracking, status }, shipment }));
+  const result = planStatusChanges([
+    ...pair(ship("1", "KDOOR-1001", "9000000001"), ["9000000001", "manila_port"]),
+    ...pair(ship("2", "KDOOR-1001", "9000000002"), ["9000000002", "china_port"]),
+    ...pair(ship("3", "KDOOR-1001", "9000000003", { status: "Delivered" }), ["9000000003", "malabon_warehouse"]),
+    ...pair(ship("4", "KDOOR-1001", "9000000004, 9000000005"), ["9000000004", "received"], ["9000000005", "sea_transit"]),
+    ...pair(ship("5", "KDOOR-1001", "9000000006, 9000000007"), ["9000000006", "gatepass"]),
+    ...pair(ship("6", "KDOOR-1001", "9000000008", { status: "Cancelled" }), ["9000000008", "gatepass"]),
+    ...pair(ship("7", "KDOOR-1001", "9000000009"), ["9000000009", "something_new"]),
+    ...pair(ship("8", "KDOOR-1001", "9000000010-1"), ["9000000010", "sea_transit"]),
+  ]);
+  assert.deepEqual(result.changes.map((item) => [item.shipment.id, item.to, item.missing.length]),
+    [["1", "Manila Port", 0], ["4", "Sea Transit", 0], ["5", "Gatepass", 1], ["8", "Sea Transit", 0]]);
+  assert.deepEqual(result.held.map((item) => item.shipment.id), ["3", "7"]);
+});
+
+test("upload, review and confirm: statuses are saved only after the last step", async () => {
+  const { sql, env, id } = setup();
+  sql.prepare("UPDATE shipments SET shipping_charge=50000 WHERE id=?").run(id(1));
+  const token = (html: string) => html.match(/name="csrf" value="([^"]+)"/)![1];
+  const unescape = (value: string) => value.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+  const values = (html: string, name: string) => [...html.matchAll(new RegExp(`name="${name}" value="([^"]+)"`, "g"))].map((match): [string, string] => [name, unescape(match[1])]);
+  const statuses = () => sql.prepare("SELECT status FROM shipments ORDER BY id").all().map((row) => row.status);
+  const send = async (...fields: [string, string | File][]) => (await niHaoUploadRequest(post(fields), env())).text();
+  const csrf = token(await (await niHaoUploadRequest(new Request(url), env())).text());
+
+  const file = new File([csv(line("9000000001", "KDOOR-1001").replace("china_port", "malabon_warehouse"), line("9000000002", "KDOOR1001"))], "orders.csv");
+  const preview = await send(["csrf", csrf], ["file", file]);
+  assert.deepEqual(values(preview, "status"), [["status", id(1)]]);
+  const review = await send(["csrf", csrf], ["action", "review"], ...values(preview, "status"), ...values(preview, "link"), ...values(preview, "order"));
+  const moves = (from: string, to: string) => new RegExp(`Status now">${from}</td><td data-label="New status">${to}<`);
+  assert.match(review, moves("China Warehouse", "Malabon Warehouse"));
+  assert.match(review, moves("China Warehouse", "China Port"), "the newly linked shipment follows Ni Hao too");
+  assert.match(review, /Add 9000000002/);
+  assert.deepEqual(statuses(), ["China Warehouse", "China Warehouse"]);
+
+  const apply = values(review, "apply");
+  assert.equal(apply.length, 2);
+  const done = await send(["csrf", csrf], ["action", "confirm"], ...apply);
+  assert.match(done, /2 shipments updated/);
+  assert.match(done, /Status: China Warehouse → Malabon Warehouse/);
+  assert.match(done, /Draft invoice made/);
+  assert.deepEqual(statuses(), ["Malabon Warehouse", "China Port"]);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM invoices WHERE status='Draft'").get()!.n, 1);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM activity_log WHERE action='change_status' AND notes='Ni Hao CSV upload'").get()!.n, 2);
+
+  // Pressing Yes twice changes nothing; a status can not be sent backwards.
+  assert.match(await send(["csrf", csrf], ["action", "confirm"], ...apply), /changed after the preview/);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM activity_log WHERE action='change_status'").get()!.n, 2);
+  assert.match(await send(["csrf", csrf], ["action", "confirm"], ["apply", JSON.stringify({ id: id(1), links: [], from: "Malabon Warehouse", to: "China Port" })]), /not valid/);
+  assert.deepEqual(statuses(), ["Malabon Warehouse", "China Port"]);
 });
