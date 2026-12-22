@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import type { D1Database } from "@cloudflare/workers-types";
 import type { SendEmail } from "../lib/admin/email-verification";
-import { followupEmail, inquiryEmail, LEAD_ARTICLES, leadEmailStatus, MAX_LEAD_EMAILS_PER_DAY, runLeadFollowupEmails, sendInquiryEmail, type LeadForEmail } from "../lib/leads/lead-emails";
+import { followupEmail, inquiryEmail, LEAD_ARTICLES, leadEmailStatus, MAX_LEAD_EMAILS_PER_DAY, runLeadFollowupEmails, sendInquiryEmail, sendLeadMessageOnce, type LeadForEmail } from "../lib/leads/lead-emails";
 
 const DAY = 24 * 3600_000;
 const NOON = Date.parse("2026-12-22T04:00:00Z"); // 12:00 Manila
@@ -117,4 +117,17 @@ test("every email asks them to sign up and to contact us first about sensitive c
   const flagged = (item: string) => /may need our approval first/.test(inquiryEmail({ ...lead, notes: `Item: ${item}` }).text);
   for (const item of ["Power banks", "Cellphones", "Perfume", "Sewing machine", "Vitamins"]) assert.ok(flagged(item), item);
   for (const item of ["Phone cases", "Shirts", "Bags"]) assert.ok(!flagged(item), item);
+});
+
+test("emails sent by hand never cause or repeat a day 3 email", async () => {
+  const { db, lead, sent, send } = setup();
+  const byHand = async (id: string, key: "initial" | "follow-up" | "check-in") => sendLeadMessageOnce(db, id, key, `${id}@x.com`, async () => {}, NOON);
+  for (const id of ["old", "handfollow", "handcheck", "plain"]) lead(id, `${id}@x.com`);
+  await byHand("old", "initial");
+  for (const id of ["handfollow", "handcheck", "plain"]) await sendInquiryEmail(db, id, send, NOON);
+  await byHand("handfollow", "follow-up"); await byHand("handcheck", "check-in");
+  sent.length = 0;
+  await runLeadFollowupEmails(db, send, NOON + 3 * DAY);
+  assert.deepEqual(sent.map((m) => m.to), ["plain@x.com"]);
+  assert.equal(await byHand("plain", "follow-up"), false);
 });

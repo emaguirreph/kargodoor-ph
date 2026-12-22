@@ -1,5 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import { LEAD_EMAIL_FROM, LEAD_EMAIL_REPLY_TO } from "@/lib/leads/lead-emails";
+import { LEAD_EMAIL_FROM, LEAD_EMAIL_REPLY_TO, leadMessagesSent, sendLeadMessageOnce, type LeadMessageKey, type LeadMessageSent } from "@/lib/leads/lead-emails";
 import type { SendEmail } from "./email-verification";
 import { intlPhone } from "./lead-followups";
 import { htmlFor, manila } from "./notification-buttons";
@@ -13,7 +13,7 @@ export type LeadMessage = { key: string; title: string; body: string };
 
 const EMAIL_ACTION = "email_lead";
 const MAX_MESSAGE = 5000;
-const subjects: Record<string, string> = {
+const subjects: Record<LeadMessageKey, string> = {
   initial: "Your KargoDoor PH shipping inquiry",
   "follow-up": "Following up on your shipping estimate",
   "check-in": "Still need help shipping from China?",
@@ -32,6 +32,7 @@ const CSS = `
 .lead-page .lead-quiet{background:#fff!important;color:var(--k-blue);border:1px solid #c5d3ea;box-shadow:none}
 .lead-page .lead-danger{color:#b42318}
 .lead-page .lead-wa{background:#1a7f46!important}
+.lead-page .lead-sent{display:inline-flex;align-items:center;min-height:40px;padding:7px 14px;border-radius:999px;background:var(--k-green-soft);color:#2c5a16;font-weight:700}
 .lead-top{border-top:5px solid #1356c9!important;background:#f1f6ff!important;margin-bottom:14px!important}
 .lead-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
 .lead-head h2{font-size:1.45rem!important;margin:0}
@@ -64,15 +65,15 @@ const CSS = `
 @media(max-width:520px){.lead-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.lead-facts>div:nth-child(2){order:-1}.lead-page .lead-head .actions .button{width:auto;flex:1 1 auto}.lead-page .lead-send>*{width:auto!important;font-size:.94rem!important;flex:1 1 0;min-width:0;padding-left:8px;padding-right:8px;white-space:nowrap}.lead-page .lead-send>form{padding:0}.lead-page .lead-send form button{width:100%;padding:7px 4px;font-size:.94rem}}
 `;
 
-/** When each message was last emailed to this lead from the page. */
-export async function leadMessagesEmailed(db: D1Database, leadId: string): Promise<Map<string, string>> {
+/** Which messages this lead already got by email, by hand or automatically. */
+export async function leadMessagesEmailed(db: D1Database, leadId: string): Promise<Map<string, LeadMessageSent>> {
   const rows = (await db.prepare("SELECT notes, MAX(created_at) AS at FROM activity_log WHERE entity_type='leads' AND entity_id=? AND action=? GROUP BY notes")
     .bind(leadId, EMAIL_ACTION).all<{ notes: string; at: string }>()).results;
-  return new Map(rows.map((row) => [row.notes, row.at]));
+  return new Map([...rows.map((row): [string, LeadMessageSent] => [row.notes, { at: row.at, automatic: false }]), ...await leadMessagesSent(db, leadId)]);
 }
 
 export function leadPageBody(lead: Row, o: {
-  path: string; csrf: string; canWrite: boolean; item: string; messages: LeadMessage[]; emailed: Map<string, string>;
+  path: string; csrf: string; canWrite: boolean; item: string; messages: LeadMessage[]; emailed: Map<string, LeadMessageSent>;
   automaticEmails: string[]; followups: string; manage: string; saved: boolean; justEmailed: string;
 }): string {
   const id = String(lead.id), link = `${o.path}?id=${encodeURIComponent(id)}`;
@@ -99,14 +100,14 @@ export function leadPageBody(lead: Row, o: {
   const messageBox = (message: LeadMessage, boxId: string) => {
     const whatsapp = phone
       ? `<a class="button lead-wa" data-send-link="${esc(boxId)}" href="https://wa.me/${phone}?text=${encodeURIComponent(message.body)}" target="_blank" rel="noopener">WhatsApp</a>` : "";
-    const send = email && !lead.archived_at
+    const done = o.emailed.get(message.key);
+    const send = done ? `<span class="lead-sent">✓ Emailed ${esc(manila(done.at))}</span>` : email && !lead.archived_at
       ? `<form method="post" action="${esc(o.path)}" data-send-form="${esc(boxId)}" style="margin:0">${hidden("csrf", o.csrf)}${hidden("action", "email-message")}${hidden("id", id)}${hidden("stage", message.key)}${hidden("message", message.body)}<button type="submit">Send email</button></form>` : "";
-    const missing = [!email && "email address", !phone && "Philippine mobile number"].filter(Boolean);
-    const last = o.emailed.get(message.key);
+    const missing = [!email && !done && "email address", !phone && "Philippine mobile number"].filter(Boolean);
     const hint = [
-      send && `Email goes straight to ${esc(email)}.`,
+      done ? `${done.automatic ? "The website already sent this lead an automatic email for this step" : "You already emailed this message"}, so it can't be emailed again. Copy${phone ? " and WhatsApp still work" : " still works"}.`
+        : send && `Send email goes straight to ${esc(email)}, one time only.`,
       missing.length && `This lead gave no ${missing.join(" or ")}.`,
-      last && `<strong>Emailed ${esc(manila(last))}.</strong>`,
     ].filter(Boolean).join(" ");
     return `<div class="actions lead-send">${copyButton(boxId, "Copy")}${send}${whatsapp}</div><textarea id="${esc(boxId)}" aria-label="${esc(message.title)} lead message" style="white-space:pre-wrap">${esc(message.body)}</textarea>${hint ? `<p class="muted" style="margin:8px 0 0">${hint}</p>` : ""}`;
   };
@@ -120,9 +121,9 @@ export function leadPageBody(lead: Row, o: {
 <div class="lead-cols${messages && side ? "" : " lead-single"}">${messages}${side ? `<div class="lead-side">${side}</div>` : ""}</div></div>`;
 }
 
-/** Emails one lead message, as edited on the page. Returns the message key. */
+/** Emails one lead message, as edited on the page, once per lead. Returns the message key. */
 export async function emailLeadMessage(db: D1Database, form: FormData, user: AdminUser, send: SendEmail, now = Date.now()): Promise<string> {
-  const id = String(form.get("id") ?? ""), key = String(form.get("stage") ?? "");
+  const id = String(form.get("id") ?? ""), key = String(form.get("stage") ?? "") as LeadMessageKey;
   const message = String(form.get("message") ?? "").replace(/\r\n/g, "\n").trim();
   if (!Object.hasOwn(subjects, key)) throw new AdminError("Choose a lead message to send.");
   if (!message || message.length > MAX_MESSAGE) throw new AdminError(`The message must be 1 to ${MAX_MESSAGE} characters.`);
@@ -130,10 +131,9 @@ export async function emailLeadMessage(db: D1Database, form: FormData, user: Adm
   if (!lead) throw new AdminError("Lead not found.", 404);
   const email = validEmail(lead.email);
   if (!email) throw new AdminError("This lead has no valid email address.");
-  const recent = await db.prepare("SELECT 1 FROM activity_log WHERE action=? AND entity_id=? AND notes=? AND created_at>?")
-    .bind(EMAIL_ACTION, id, key, new Date(now - 60_000).toISOString()).first();
-  if (recent) throw new AdminError("This message was emailed less than a minute ago.", 409);
-  await send({ to: email, from: LEAD_EMAIL_FROM, replyTo: LEAD_EMAIL_REPLY_TO, subject: subjects[key], text: message, html: htmlFor(message) });
+  const sent = !(await leadMessagesEmailed(db, id)).has(key) && await sendLeadMessageOnce(db, id, key, email, () =>
+    send({ to: email, from: LEAD_EMAIL_FROM, replyTo: LEAD_EMAIL_REPLY_TO, subject: subjects[key], text: message, html: htmlFor(message) }), now);
+  if (!sent) throw new AdminError("This lead already got this email. It was not sent again.", 409);
   await db.prepare("INSERT INTO activity_log (id,admin_user_id,action,entity_type,entity_id,old_value,new_value,notes,created_at) VALUES (?,?,?,'leads',?,NULL,?,?,?)")
     .bind(crypto.randomUUID(), user.id, EMAIL_ACTION, id, JSON.stringify({ email }), key, new Date(now).toISOString()).run();
   return key;
