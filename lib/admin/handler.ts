@@ -268,16 +268,29 @@ html body .shipment-money-nh .shipment-pay-box button{background:linear-gradient
 .shipment-payments-received tr{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;padding:10px 0;border-bottom:1px solid #d5e4ed}
 .shipment-payments-received td{display:contents}.shipment-payments-received td::before{content:attr(data-label);font-size:.78rem;color:#466177;align-self:center}
 .nihao-file-pick input{max-width:100%}}
-/* Two tabs: the shipment and KargoDoor money, and Ni Hao (details, file, payment). public/admin-shipment-tabs.js turns them on. */
-.shipment-tabs{display:none;gap:8px;margin:0 0 16px;padding:5px;border-radius:999px;background:#eef3fb;border:1px solid #d5e4ed}
-form.shipment-tabs-on .shipment-tabs{display:flex}
-.shipment-tabs button{flex:1;background:transparent!important;color:#154876!important;box-shadow:none!important;border-radius:999px;padding:10px 14px;font-weight:700;transform:none!important}
-.shipment-tabs button[aria-selected="true"]{background:#fff!important;box-shadow:0 4px 12px -6px rgba(0,40,120,.35)!important}
-.shipment-tabs button[data-tab="main"][aria-selected="true"]{color:#17643a!important}
-.shipment-tabs button[data-tab="nihao"][aria-selected="true"]{color:#a3261f!important}
-.shipment-tabs small{display:block;font-weight:600;font-size:.75rem;opacity:.8}
-form.shipment-tabs-on[data-tab="main"] .shipment-money-nh{display:none}
-form.shipment-tabs-on[data-tab="nihao"]>.grid>:not(.shipment-money-nh),form.shipment-tabs-on[data-tab="nihao"] .shipment-cargo-note{display:none}
+/* Cards: customer, shipment (where and when, measurements), then money in and money out side by side. */
+.shipment-card{position:relative;padding:16px 18px;border:1px solid #d5e4ed;border-radius:14px;background:#fff}
+.shipment-card>h3{margin:0 0 12px;font-size:1.1rem;color:#0753ad}
+.shipment-card-part{margin-top:16px;padding:14px 16px;border:1px solid #dfe8f3;border-radius:12px;background:#fafcff}
+.shipment-card-part>h4{margin:0 0 10px;font-size:1rem}
+.shipment-card .shipment-cargo-note{margin:0 0 12px}.shipment-card>.grid>p{margin:0}
+.shipment-customer-find>summary{position:absolute;top:16px;right:18px;cursor:pointer;list-style:none;font-weight:600;font-size:.92rem;color:#0753ad;text-decoration:underline;text-underline-offset:3px}
+.shipment-customer-find>summary::-webkit-details-marker{display:none}
+.shipment-customer-find .detached-form{display:flex;align-items:end;gap:16px;flex-wrap:wrap}
+.shipment-customer-find .detached-form label{flex:1;min-width:min(100%,220px)}
+.shipment-money-row{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
+@media(min-width:900px){.shipment-money-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+.compact-record-form .shipment-money-row .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}}
+/* Half-width column: list each received payment like on a phone instead of a cut-off table. */
+.shipment-payments-received{container-type:inline-size}
+@container(max-width:620px){.shipment-payments-received .table table{min-width:0!important}.shipment-payments-received thead{display:none}
+.shipment-payments-received tr{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;padding:10px 0;border-bottom:1px solid #d5e4ed}
+.shipment-payments-received td{display:contents}.shipment-payments-received td::before{content:attr(data-label);font-size:.78rem;color:#466177;align-self:center}}
+/* Cancel and Save shipment stay pinned at the bottom of the screen. */
+.shipment-save-bar{position:sticky;bottom:0;z-index:5;justify-content:flex-end;margin:14px -18px -18px;padding:12px 18px;background:#fff;border-top:1px solid #d5e4ed;border-radius:0 0 12px 12px}
+html:has(.shipment-save-bar){scroll-padding-bottom:90px}
+@media(max-width:760px){.shipment-save-bar{flex-wrap:nowrap;align-items:center}html body .shipment-save-bar>*{flex:1;width:auto;padding-left:12px;padding-right:12px;white-space:nowrap}}
+@media(max-width:520px){.shipment-card{padding:14px}.shipment-card-part{padding:12px}.shipment-customer-find>summary{top:14px;right:14px}.shipment-save-bar{margin:14px -14px -14px;padding:10px 14px}}
 </style>`;
 
 /** JSON with the KargoDoor charge (hand-added shipments) and Ni Hao estimate for the values on the shipment form. */
@@ -1080,7 +1093,7 @@ export async function handleAdmin(
       let fields =
         "";
       let paymentForms = "";
-      let shipmentTabs = "";
+      let customerSearchForm = "";
 
       /*
        * CUSTOMER FORM
@@ -1274,7 +1287,7 @@ export async function handleAdmin(
         const customerRows =
           result.results;
 
-        fields =
+        const customerField =
           `<label class="wide">
             Customer *
 
@@ -1315,7 +1328,7 @@ export async function handleAdmin(
         /*
          * SHIPMENT IDENTITY
          */
-        fields +=
+        let shipmentFields =
           `<p class="wide muted"><strong>Tracking Number</strong><br>${id ? esc(record.tracking_number || "Assigned automatically when you save") : "Assigned automatically when you save."}</p>` +
           select(
             "service_type",
@@ -1336,17 +1349,39 @@ export async function handleAdmin(
         /*
          * CARGO (hand-added shipments; quotation-linked ones use the quotation's)
          */
-        if (!record.source_quotation_id) fields += manualCargoFields(record);
+        if (!record.source_quotation_id) shipmentFields += manualCargoFields(record);
+
+        /*
+         * PUBLIC TRACKING REMARKS
+         */
+        const remarksField =
+          `<label class="wide">
+            Tracking remarks
+
+            <textarea
+              name="tracking_remarks"
+              maxlength="2000"
+              placeholder="Optional update visible in shipment tracking"
+            >${esc(
+              record.tracking_remarks,
+            )}</textarea>
+          </label>`;
 
         /*
          * TRACKING DATES
          */
-        // Order (two columns): CH warehouse received date | Estimated arrival,
-        // Malabon warehouse received date | Delivered date,
-        // Declared CBM | Declared weight, Verified CBM | Verified weight,
-        // Status. Air Freight: CH received | Flight date, then Estimated arrival. Courier | Waybill
-        // number come right after.
-        fields +=
+        // Order (two columns): Status, CH warehouse received date | Estimated arrival,
+        // Courier | Waybill number, Malabon warehouse received date | Delivered date,
+        // Tracking remarks. Air Freight: CH received | Flight date, then Estimated arrival.
+        const whereWhenFields =
+          select(
+            "status",
+            "Status",
+            record,
+            shipmentStatusOptions(record),
+          ).replace("<label>", '<label class="k-status-red" style="grid-column-start:1">') + hidden("estimated_arrival", record.estimated_arrival ?? "") +
+          // Sea Freight keeps the flight date hidden (Air shows it after the CH date below).
+          (record.service_type === "Air Freight" ? "" : hidden("departure_date", record.departure_date ?? "")) +
           input(
             "warehouse_received_date",
             "CH warehouse received date",
@@ -1376,6 +1411,13 @@ export async function handleAdmin(
             .replace("<label>", `<label style="grid-column-start:1" data-show-status="Malabon Warehouse|Delivered"${["Malabon Warehouse", "Delivered"].includes(String(record.status || "")) ? "" : " hidden"}>`) +
           input("delivered_date", "Delivered date", record, "date")
             .replace("<label>", `<label data-show-status="Delivered"${record.status === "Delivered" ? "" : " hidden"}>`) +
+          remarksField;
+
+        /*
+         * MEASUREMENTS
+         * Declared CBM | Declared weight, Verified CBM | Verified weight.
+         */
+        const measurementFields =
           input("package_quantity", "Quantity (boxes/pcs, for messages only)", record, "number", false)
             .replace("<label>", '<label style="grid-column-start:1">') +
           input("gross_dimensions", "Gross dimensions (e.g. 98 × 22 × 56 cm)", record, "text", false, 120) +
@@ -1410,31 +1452,7 @@ export async function handleAdmin(
             record,
             "number",
             false,
-          ) +
-          select(
-            "status",
-            "Status",
-            record,
-            shipmentStatusOptions(record),
-          ).replace("<label>", '<label class="k-status-red" style="grid-column-start:1">') + hidden("estimated_arrival", record.estimated_arrival ?? "") +
-          // Sea Freight keeps the flight date hidden (Air shows it after the CH date above).
-          (record.service_type === "Air Freight" ? "" : hidden("departure_date", record.departure_date ?? ""));
-
-        /*
-         * PUBLIC TRACKING REMARKS
-         */
-        fields +=
-          `<label class="wide">
-            Tracking remarks
-
-            <textarea
-              name="tracking_remarks"
-              maxlength="2000"
-              placeholder="Optional update visible in shipment tracking"
-            >${esc(
-              record.tracking_remarks,
-            )}</textarea>
-          </label>`;
+          );
 
         /*
          * FINANCIAL DETAILS
@@ -1518,17 +1536,104 @@ export async function handleAdmin(
           canWrite,
           uploaded: url.searchParams.get("nihao_file") === "1",
         });
-        paymentForms = customerBox.form + proofForms + deliveryBox.form + niHaoBox.form + niHaoDetailsCard.form;
-        // Opens on the Ni Hao tab right after a Ni Hao upload or payment.
-        const niHaoFirst = url.searchParams.get("nihao_file") === "1" || url.searchParams.get("nihao_paid") === "1";
-        const niHaoNote = niHaoPaid ? "Paid" : record.nihao_cost === null || record.nihao_cost === undefined || record.nihao_cost === "" ? "Cost not entered" : payable ? "Not paid yet" : "Cost entered";
-        shipmentTabs = `<div class="shipment-tabs" role="tablist" aria-label="Edit shipment sections" data-shipment-tabs data-initial="${niHaoFirst ? "nihao" : "main"}">
-          <button type="button" role="tab" data-tab="main" aria-selected="${niHaoFirst ? "false" : "true"}">Shipment &amp; KargoDoor<small>Cargo, status, customer pays us</small></button>
-          <button type="button" role="tab" data-tab="nihao" aria-selected="${niHaoFirst ? "true" : "false"}">Ni Hao<small>Details, file, payment · ${esc(niHaoNote)}</small></button>
-        </div><script src="/admin-shipment-tabs.js" defer></script>`;
+        /*
+         * CUSTOMER SEARCH
+         * Open when adding a shipment; behind "Change customer" once there is one.
+         * It is its own GET form, so it sits in the page through detachForm.
+         */
+        const customerFinder = detachForm(`<form
+            method="get"
+            action="${path}"
+            class="search"
+          >
+            ${
+              id
+                ? hidden(
+                    "id",
+                    id,
+                  ) +
+                  hidden(
+                    "edit",
+                    "1",
+                  )
+                : hidden(
+                    "new",
+                    "1",
+                  )
+            }
 
-        fields +=
-          `<div class="wide shipment-money shipment-money-kd">
+            ${
+              record.customer_id
+                ? hidden(
+                    "customer_id",
+                    record.customer_id,
+                  )
+                : url.searchParams.get(
+                      "customer_id",
+                    )
+                  ? hidden(
+                      "customer_id",
+                      url.searchParams.get(
+                        "customer_id",
+                      ),
+                    )
+                  : ""
+            }
+
+            <label>
+              Find customer by account number, name, company, mobile or email
+
+              <input
+                name="customer_search"
+                maxlength="160"
+                value="${esc(
+                  url.searchParams.get(
+                    "customer_search",
+                  ) ?? "",
+                )}"
+              >
+            </label>
+
+            <button
+              type="submit"
+            >
+              Find customer
+            </button>
+          </form>
+
+          <p class="muted">
+            Customers are shown automatically below.
+            Use search to narrow the list.
+
+            ${canWrite ? `<a
+              href="/admin/customers?new=1"
+            >
+              Add a customer
+            </a>` : ""}
+          </p>`, "customer-search-form");
+        const finderOpen = customerSearch ? " open" : "";
+        customerSearchForm = customerFinder.form;
+        paymentForms = customerBox.form + proofForms + deliveryBox.form + niHaoBox.form + niHaoDetailsCard.form;
+
+        const cargoNote = cargoInfo?.quotationId
+          ? `<p class="notice shipment-cargo-note"><strong>Cargo / Item:</strong> ${esc(cargoInfo.item) || "—"} · <strong>Category:</strong> ${esc(cargoInfo.category) || "—"}${cargoInfo.quotationId ? ` · From quotation <a href="/admin/quotations?id=${esc(cargoInfo.quotationId)}">${esc(cargoInfo.quotationNumber) || "View quotation"}</a>. To change the item or category, edit the quotation.` : ""}</p>`
+          : "";
+
+        fields =
+          `<div class="wide shipment-card" id="shipment-customer">
+            <h3>Customer</h3>
+            ${id ? `<details class="shipment-customer-find"${finderOpen}><summary>Change customer</summary>${customerFinder.inline}</details>` : `<div class="shipment-customer-find">${customerFinder.inline}</div>`}
+            <div class="grid">${customerField}</div>
+          </div>
+          <div class="wide shipment-card">
+            <h3>Shipment</h3>
+            ${cargoNote}
+            <div class="grid">${shipmentFields}</div>
+            <div class="shipment-card-part"><h4>Where and when</h4><div class="grid">${whereWhenFields}</div></div>
+            <div class="shipment-card-part"><h4>Measurements</h4><div class="grid">${measurementFields}</div></div>
+          </div>
+          <div class="wide shipment-money-row">
+          <div class="shipment-money shipment-money-kd">
             <h3><span class="shipment-money-tag">Money in</span> KargoDoor · customer pays us</h3>
             <div class="grid">` +
           shippingChargeField(grossChargeRecord(record)) +
@@ -1545,97 +1650,19 @@ export async function handleAdmin(
           // Payment status follows the invoice; it is shown here, not typed.
           hidden("payment_status", record.payment_status ?? "Unpaid") +
           `</div>${customerBox.inline}${transferFeeBox}${deliveryBox.inline}</div>
-          <div class="wide shipment-money shipment-money-nh">
+          <div class="shipment-money shipment-money-nh">
             <h3><span class="shipment-money-tag">Money out</span> Ni Hao · we pay Ni Hao</h3>
             <div class="grid">` +
           niHaoCostField(
             record,
             await shipmentNiHaoEstimate(db, String(record.id ?? ""), record),
           ) +
-          `</div>${niHaoDetailsCss}<script src="/admin-copy.js" defer></script>${niHaoDetailsCard.inline}${niHaoBox.inline}</div>`;
+          `</div>${niHaoDetailsCss}<script src="/admin-copy.js" defer></script>${niHaoDetailsCard.inline}${niHaoBox.inline}</div>
+          </div>`;
       }
 
-      /*
-       * CUSTOMER SEARCH
-       */
-      const picker =
-        entity ===
-        "shipments"
-          ? `
-            <section>
-              <form
-                method="get"
-                action="${path}"
-                class="search"
-              >
-                ${
-                  id
-                    ? hidden(
-                        "id",
-                        id,
-                      ) +
-                      hidden(
-                        "edit",
-                        "1",
-                      )
-                    : hidden(
-                        "new",
-                        "1",
-                      )
-                }
-
-                ${
-                  record.customer_id
-                    ? hidden(
-                        "customer_id",
-                        record.customer_id,
-                      )
-                    : url.searchParams.get(
-                          "customer_id",
-                        )
-                      ? hidden(
-                          "customer_id",
-                          url.searchParams.get(
-                            "customer_id",
-                          ),
-                        )
-                      : ""
-                }
-
-                <label>
-                  Find customer by account number, name, company, mobile or email
-
-                  <input
-                    name="customer_search"
-                    maxlength="160"
-                    value="${esc(
-                      url.searchParams.get(
-                        "customer_search",
-                      ) ?? "",
-                    )}"
-                  >
-                </label>
-
-                <button
-                  type="submit"
-                >
-                  Find customer
-                </button>
-              </form>
-
-              <p class="muted">
-                Customers are shown automatically below.
-                Use search to narrow the list.
-
-                ${canWrite ? `<a
-                  href="/admin/customers?new=1"
-                >
-                  Add a customer
-                </a>` : ""}
-              </p>
-            </section>
-          `
-          : "";
+      const saveButton = `<button type="submit">Save ${entity === "customers" ? "customer" : "shipment"}</button>`;
+      const cancelLink = `<a href="${path}${id ? `?id=${esc(id)}` : ""}">Cancel</a>`;
 
       return page(
         `${
@@ -1649,8 +1676,6 @@ export async function handleAdmin(
             : "shipment"
         }`,
         `
-          ${picker}
-
           <section class="compact-record-form">
             <form
               method="post"
@@ -1676,9 +1701,7 @@ export async function handleAdmin(
                   "",
               )}
 
-              ${entity === "shipments" && cargoInfo?.quotationId ? `<p class="notice shipment-cargo-note"><strong>Cargo / Item:</strong> ${esc(cargoInfo.item) || "—"} · <strong>Category:</strong> ${esc(cargoInfo.category) || "—"}${cargoInfo.quotationId ? ` · From quotation <a href="/admin/quotations?id=${esc(cargoInfo.quotationId)}">${esc(cargoInfo.quotationNumber) || "View quotation"}</a>. To change the item or category, edit the quotation.` : ""}</p>` : ""}
-
-              ${entity === "shipments" ? shipmentMoneyCss + shipmentTabs : ""}
+              ${entity === "shipments" ? shipmentMoneyCss : ""}
               <div class="grid">
                 ${fields}
               </div>
@@ -1688,32 +1711,11 @@ export async function handleAdmin(
                 values clear the saved field.${paymentForms ? " Record payment, Mark Ni Hao paid and Upload save only their own box. If you changed other fields, click Save shipment first." : ""}
               </p>
 
-              <div class="actions">
-                <button
-                  type="submit"
-                >
-                  Save ${
-                    entity ===
-                    "customers"
-                      ? "customer"
-                      : "shipment"
-                  }
-                </button>
-
-                <a
-                  href="${path}${
-                    id
-                      ? `?id=${esc(
-                          id,
-                        )}`
-                      : ""
-                  }"
-                >
-                  Cancel
-                </a>
-              </div>
+              ${entity === "shipments"
+                ? `<div class="actions shipment-save-bar">${cancelLink}${saveButton}</div>`
+                : `<div class="actions">${saveButton}${cancelLink}</div>`}
             </form>
-            ${paymentForms}
+            ${customerSearchForm}${paymentForms}
             ${entity === "shipments" ? '<script src="/admin-shipment-pricing.js" defer></script><script src="/admin-arrival-window.js" defer></script>' : ""}
           </section>
         `,
