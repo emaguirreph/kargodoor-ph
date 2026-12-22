@@ -164,28 +164,12 @@ export async function readAttention(db: D1Database) {
   };
 
   const { readSimpleSummary } = await import("./finance-summary");
+  const { readNiHaoDue } = await import("./to-do-lists");
   const { niHaoExpenseCategory } = await import("./nihao-payment");
   const { readReferralsToPay } = await import("./partner-split");
   const simple = await readSimpleSummary(db);
 
-  // Same list Money Today had: active shipments with no Ni Hao payment saved yet.
-  const { results: niHaoDue } = await db
-    .prepare(
-      `SELECT s.id, s.tracking_number, c.full_name, s.status,
-        CAST(s.nihao_cost AS TEXT) AS nihao_cost, s.nihao_cost_source
-      FROM shipments s
-      JOIN customers c ON c.id = s.customer_id
-      WHERE s.status != 'Cancelled'
-        AND s.archived_at IS NULL
-        AND NOT EXISTS (
-          SELECT 1 FROM expenses e
-          WHERE e.category = ?
-            AND e.tracking_number = s.tracking_number
-        )
-      ORDER BY s.nihao_cost IS NULL, s.nihao_cost DESC, s.created_at ASC`,
-    )
-    .bind(niHaoExpenseCategory)
-    .all<{ id: string; tracking_number: string | null; full_name: string; status: string; nihao_cost: string | null; nihao_cost_source: string | null }>();
+  const niHaoDue = await readNiHaoDue(db);
 
   const referrals = await readReferralsToPay(db);
   const { readDueFollowups } = await import("./lead-followups");
@@ -281,7 +265,6 @@ export async function dashboard(
   const niHaoTotal = niHaoDue.reduce((sum, item) => sum + BigInt(item.nihao_cost ?? "0"), BigInt(0));
   const referralTotal = referrals.reduce((sum, item) => sum + item.commission, 0);
 
-  // The Draft filter shows the whole list only when every shipment to bill already has its draft.
   const allDrafted = simple.unbilled.results.every((item) => item.draft_invoice_id);
 
   type Attention = { show: boolean; n: number; label: string; amount?: string; detail: string; href: string; warn?: boolean; rows?: string; id: string };
@@ -293,7 +276,7 @@ export async function dashboard(
       label: `Send ${plural(simple.unbilled.results.length, "shipment bill", "shipment bills")}`,
       amount: financePesos(simple.unbilledTotal),
       detail: allDrafted ? "Draft invoices ready. Check and send." : "Not sent to the customer yet.",
-      href: allDrafted ? "/admin/invoices?status=Draft" : "/admin/invoices",
+      href: "/admin/invoices#to-bill",
       rows: table(simple.unbilled.results.map((item) => row([
         shipmentLink(String(item.id), item.tracking_number ? String(item.tracking_number) : null),
         esc(item.full_name),
@@ -328,7 +311,7 @@ export async function dashboard(
       amount: financePesos(niHaoTotal),
       detail: "Then tap Mark Ni Hao paid. Add the transfer fee there too.",
       warn: true,
-      href: "/admin/shipments?nihao=Unpaid",
+      href: "/admin/finance/expenses#nihao-to-pay",
       rows: table(niHaoDue.map((item) => row([
         shipmentLink(item.id, item.tracking_number),
         esc(item.full_name),
@@ -386,6 +369,12 @@ export async function dashboard(
     "Delivered": ["done", `<path d="M21.801 10A10 10 0 1 1 17 3.335"/><path d="m9 11 3 3L22 4"/>`],
   };
 
+  const resultCard = (label: string, amount: bigint, note: string) => `<div class="money-card ${amount < BigInt(0) ? "money-out money-down" : "money-have"}">
+            <span>${label}</span>
+            <strong>${esc(financePesos(amount))}</strong>
+            <small class="muted">${note}</small>
+          </div>`;
+
   return page(
     "Dashboard",
     `
@@ -437,6 +426,7 @@ export async function dashboard(
         .money-card{border:1px solid #dbe5ec;border-top:4px solid #1356c9;border-radius:10px;padding:14px 16px;min-width:0}
         .money-card.money-have{border-top-color:#2e7d32}
         .money-card.money-out{border-top-color:#c62828}
+        html body .money-card.money-down{background:#fff5f4}html body .money-card.money-down strong{color:#b3261e}
         .money-card span{display:block;color:#3d3d3a;font-size:1rem}
         .money-card strong{display:block;color:#154876;font-size:1.5rem;line-height:1.2;margin-top:4px;overflow-wrap:anywhere}
         .dashboard-pipeline{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
@@ -506,10 +496,17 @@ export async function dashboard(
           <a class="panel-link" href="/admin/finance/ledger">Open Money →</a>
         </div>
         <div class="money-cards">
-          <div class="money-card money-have">
-            <span>Money we have now</span>
+          ${resultCard("Result so far", simple.allTimeProfit, simple.allTimeProfit < BigInt(0) ? "We are still negative, after all expenses" : "Profit after all expenses")}
+          ${resultCard("After current shipments", simple.overallProfit, "Once they are billed and paid")}
+          <div class="money-card">
+            <span>Money in the bank</span>
             <strong>${esc(financePesos(simple.cash))}</strong>
-            <small class="muted">UnionBank + GCash${simple.ownersBalance < BigInt(0) ? `. Owed to owners: ${esc(financePesos(-simple.ownersBalance))}` : ""}</small>
+            <small class="muted">UnionBank + GCash</small>
+          </div>
+          <div class="money-card${simple.ownersBalance < BigInt(0) ? " money-out" : ""}">
+            <span>${simple.ownersBalance > BigInt(0) ? "Owners' cash" : "Owed to owners"}</span>
+            <strong>${esc(financePesos(simple.ownersBalance < BigInt(0) ? -simple.ownersBalance : simple.ownersBalance))}</strong>
+            <small class="muted">${simple.ownersBalance > BigInt(0) ? "Owner money not spent yet" : "Costs Em &amp; Archie paid themselves"}</small>
           </div>
           <div class="money-card">
             <span>Coming in from customers</span>

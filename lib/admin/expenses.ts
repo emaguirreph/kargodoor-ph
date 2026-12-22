@@ -1,4 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
+import { niHaoToPay } from "./to-do-lists";
 import { z } from "zod";
 import { expenseSchema, expenseCategories, expensePaymentMethods, parseExpenseForm, type RecordData } from "./validation";
 import { AdminError, canDeleteAdmin, isRestrictedStaff, type AdminUser } from "./security";
@@ -249,7 +250,8 @@ export async function expensesPage(db: D1Database, url: URL, user: AdminUser | s
     </tbody></table></div>
     <style>.expense-list .exp-tight,.expense-list .exp-num{white-space:nowrap;overflow-wrap:normal;word-break:normal}.expense-list .exp-num{text-align:right;font-variant-numeric:tabular-nums}.expense-list .exp-wide{min-width:200px}.expense-list .exp-split{display:block;font-size:1rem}.expense-list th,.expense-list td{overflow-wrap:break-word;word-break:normal;vertical-align:top}.expense-list tr.exp-row{cursor:pointer}.expense-list tr.exp-row:hover td{background:#f1f7ff}</style><script src="/admin-row-link.js" defer></script>` : "<p>No expenses found.</p>";
   const notice = url.searchParams.get("deleted") === "1" ? "Expense deleted." : url.searchParams.get("updated") === "1" ? "Expense updated." : url.searchParams.get("saved") === "1" ? "Expense saved. To add its proof of payment, click Edit." : url.searchParams.get("proof") === "1" ? "Proof of payment uploaded." : "";
-  return page("Expenses", `${compactListCss}<div class="compact-list">${notice ? `<p class="notice" role="status">${notice}</p>` : ""}
+  const toPay = staff || [...url.searchParams.keys()].some((key) => !["saved", "updated", "deleted", "proof"].includes(key)) ? "" : await niHaoToPay(db, canWrite);
+  return page("Expenses", `${compactListCss}<div class="compact-list">${notice ? `<p class="notice" role="status">${notice}</p>` : ""}${toPay}
     <section><form method="get" action="${path}" class="search">
       ${input("q", "Search", filters)}${input("from", "From Date", filters, "date")}${input("to", "To Date", filters, "date")}
       ${checkFilter("category", "Category", expenseCategories, categoryPicks)}

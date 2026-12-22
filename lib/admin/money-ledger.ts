@@ -263,8 +263,9 @@ export async function moneyLedgerPage(db: D1Database, url: URL, userName: string
   const saved = url.searchParams.get("saved");
   const notice = saved === "moved" ? '<p class="notice" role="status">Transfer saved. The balances below are updated.</p>'
     : saved === "money-in" ? '<p class="notice" role="status">Money in saved. The balances below are updated.</p>' : "";
-  // Balances first, then what to record, then the list (Em, 2026-12-22).
-  const top = `${notice}${balancesSection(rows, openingDate)}${canWrite ? `<div class="actions ledger-do"><a class="button" href="/admin/finance/cash?new=1">+ Add money in</a><a class="button" href="/admin/finance/expenses?new=1">+ Add expense</a></div>${moveMoneySection({ path, csrf })}` : ""}`;
+  // Are we earning, the balances, then what to record, then the list (Em, 2026-12-22).
+  const { readSimpleSummary, resultSection } = await import("./finance-summary");
+  const top = `${notice}${resultSection(await readSimpleSummary(db))}${balancesSection(rows, openingDate)}${canWrite ? `<div class="actions ledger-do"><a class="button" href="/admin/finance/cash?new=1">+ Add money in</a><a class="button" href="/admin/finance/expenses?new=1">+ Add expense</a></div>${moveMoneySection({ path, csrf })}` : ""}`;
   const style = `<style>
       .ledger-h{margin:22px 0 10px}.ledger-do{margin:0 0 14px}
       .ledger-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:14px 18px}
@@ -364,19 +365,21 @@ export function walletBalances(rows: LedgerRow[]) {
 /** UnionBank, GCash, the two together, and what KargoDoor owes the owners. */
 export function balancesSection(rows: LedgerRow[], openingDate: string) {
   const { byWallet, untagged } = walletBalances(rows);
+  const bank = byWallet["kd-unionbank"] + byWallet["kd-gcash"];
   const untaggedTotal = untagged.reduce((sum, row) => sum + (row.direction === "in" ? row.amount : -row.amount), 0);
   const card = (label: string, amount: number, note: string, link: string) => `<a class="card wallet-card" href="${esc(link)}"><span class="k-pill">${esc(label)}</span><strong>${esc(pesos(amount))}</strong><small class="muted">${esc(note)}</small></a>`;
   const since = openingDate ? `Since ${openingDate}` : "";
   return `<section id="finance-accounts"><h2>Money we have now</h2>
     <div class="wallet-cards">
-      ${card("UnionBank + GCash", byWallet["kd-unionbank"] + byWallet["kd-gcash"], "Money KargoDoor has now", path)}
+      ${card("UnionBank + GCash", bank, "Money KargoDoor has now", path)}
       ${card("UnionBank", byWallet["kd-unionbank"], since, `${path}?account=kd-unionbank`)}
       ${card("GCash", byWallet["kd-gcash"], since, `${path}?account=kd-gcash`)}
       ${byWallet.cash > 0 ? card("Owners' cash", byWallet.cash, "Owner money not spent yet", `${path}?account=cash`)
         : card("Owed to owners", -byWallet.cash, "Costs Em & Archie paid themselves", `${path}?account=cash`)}
     </div>
     ${untagged.length ? `<p class="notice wallet-warn" role="status"><strong>${untagged.length} record${untagged.length === 1 ? "" : "s"} need${untagged.length === 1 ? "s" : ""} an account</strong> (${esc(pesos(untaggedTotal))} is not in any balance above). Open each one and choose UnionBank, GCash or Cash. <a href="${path}?account=untagged">See them</a></p>` : ""}
+    ${bank + byWallet.cash < 0 && byWallet.cash < 0 ? `<p class="wallet-short"><strong>If KargoDoor paid the owners back today, it would be short by ${esc(pesos(-(bank + byWallet.cash)))}.</strong></p>` : ""}
     <p class="muted">Compare UnionBank and GCash with your apps. If one doesn't match, something wasn't recorded.</p>
-    <style>.wallet-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}.wallet-card{display:block;text-decoration:none;color:inherit}.wallet-card strong{display:block;font-size:1.5rem;margin:6px 0 2px}.wallet-warn{background:#fff8e6!important;border-color:#f3d38a!important;color:#6b4a00!important}</style>
+    <style>.wallet-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}.wallet-card{display:block;text-decoration:none;color:inherit}.wallet-card strong{display:block;font-size:1.5rem;margin:6px 0 2px}.wallet-short{color:#b3261e;margin:14px 0 0}.wallet-warn{background:#fff8e6!important;border-color:#f3d38a!important;color:#6b4a00!important}</style>
   </section>`;
 }

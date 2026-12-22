@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { shipmentsToBill } from "./to-do-lists";
 import { allPicked, checkFilter, checkFilterAssets, filteredMarker, inClause, pickMany, pickSort, sortSelect, type SortOption } from "./list-sort";
 import { pendingProofsPanel } from "./booking-proofs-panel";
 import { philippineToday } from "./finance-dates";
@@ -2133,9 +2134,11 @@ export async function list(
     : "<p>No matching invoices.</p>";
 
   const proofsPanel = await pendingProofsPanel(db);
+  // Only on the plain list, so a search or filter shows its results first.
+  const toBill = url.search ? "" : await shipmentsToBill(db, canMutateAdmin(user));
   return page(
     "Invoices & Payments",
-    `${compactListCss}<div class="compact-list">${proofsPanel}
+    `${compactListCss}<div class="compact-list">${proofsPanel}${toBill}
       <section>
         <form
           method="get"

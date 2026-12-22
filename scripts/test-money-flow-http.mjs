@@ -139,7 +139,7 @@ try {
   let html = await (await get("/admin/finance/cash?new=1")).text();
   let response = await post("/admin/finance/cash", { csrf: token(html), entry_type: "Opening Cash Balance", entry_date: "2026-11-01", bank_account: "kd-unionbank", amount: "25000", reference_number: "", notes: "Starting cash" });
   assert.equal(response.status, 303, await response.text());
-  html = await (await get("/admin/finance/reports")).text();
+  html = await (await get("/admin/finance/ledger")).text();
   assert.equal(money(html, "Money we have now"), "₱25,000.00");
   step("Opening cash ₱25,000 shows as Money we have now");
 
@@ -155,11 +155,14 @@ try {
   assert.equal(response.status, 303, await response.text());
   const sid = new URL(response.headers.get("location"), origin).searchParams.get("id");
   const tracking = sqlRows(`SELECT tracking_number FROM shipments WHERE id='${sid}'`)[0].tracking_number;
-  html = await (await get("/admin/finance/reports")).text();
+  html = await (await get("/admin/finance/ledger")).text();
   assert.equal(money(html, "Money coming in"), "₱3,420.00");
   let drafts = sqlRows(`SELECT id, status, total FROM invoices WHERE shipment_id='${sid}'`);
   assert.deepEqual(drafts.map((d) => [d.status, d.total]), [["Draft", 342000]], "Draft invoice made automatically");
   step(`Shipment ${tracking} saved at Malabon Warehouse; Draft invoice ₱3,420 made automatically; ₱3,420 under Money coming in`);
+
+  html = await (await get("/admin/invoices")).text();
+  assert.ok(html.includes("Shipments to Bill") && html.includes("Issue invoice"), "the Draft waits on Invoices & Payments");
 
   // 3. Ni Hao SOA arrives: enter the actual cost ₱2,805.
   html = await (await get(`/admin/shipments?id=${sid}&edit=1`)).text();
@@ -171,9 +174,9 @@ try {
   assert.deepEqual(row, { nihao_cost: 280500, nihao_cost_source: "actual", shipping_charge: 342000 });
   assert.equal(sqlRows(`SELECT payment_status FROM shipments WHERE id='${sid}'`)[0].payment_status, "Unpaid", "typing Paid on the shipment form is ignored");
   assert.equal(sqlRows(`SELECT COUNT(*) AS n FROM invoices WHERE shipment_id='${sid}'`)[0].n, 1, "saving again does not make a second invoice");
-  html = await (await get("/admin/finance/reports")).text();
+  html = await (await get("/admin/finance/ledger")).text();
   assert.equal(money(html, "Money going out"), "₱2,805.00");
-  assert.equal(money(html, "Expected profit once billed"), "₱615.00");
+  assert.equal(money(html, "After current shipments"), "₱615.00");
   step("Ni Hao SOA ₱2,805 saved as Ni Hao actual; Going out ₱2,805; expected profit ₱615");
 
   // 4. The shipment page's invoice link opens the automatic Draft.
@@ -190,7 +193,7 @@ try {
   assert.equal(response.status, 303, await response.text());
   row = sqlRows(`SELECT i.status, i.issued_at, s.payment_status FROM invoices i JOIN shipments s ON s.id=i.shipment_id WHERE i.id='${iid}'`)[0];
   assert.deepEqual(row, { status: "Paid", issued_at: "2026-11-02", payment_status: "Paid" });
-  html = await (await get("/admin/finance/reports")).text();
+  html = await (await get("/admin/finance/ledger")).text();
   assert.equal(money(html, "Money we have now"), "₱28,420.00");
   assert.equal(money(html, "Money coming in"), "₱0.00");
   assert.equal(money(html, "Money going out"), "₱2,805.00");
@@ -234,10 +237,10 @@ try {
   step("Mark Ni Hao paid from UnionBank with ₱10 fee: ₱2,805 Ni Hao expense + ₱10 Bank / Payment Fees expense; double payment refused");
 
   // 7. Final balance.
-  html = await (await get("/admin/finance/reports")).text();
+  html = await (await get("/admin/finance/ledger")).text();
   assert.equal(money(html, "Money we have now"), "₱25,605.00");
   assert.equal(money(html, "Money going out"), "₱0.00");
-  assert.equal(money(html, "Overall profit after expenses"), "₱605.00");
+  assert.equal(money(html, "After current shipments"), "₱605.00");
   step("Balance: cash ₱25,605 (25,000 + 3,420 − 2,805 − 10 fee), going out ₱0, overall profit ₱605");
 
   // 8. Statement PDF and ledger CSV.
@@ -259,7 +262,7 @@ try {
   assert.equal(response.status, 303, "the old Money Today address opens Money");
   assert.ok(response.headers.get("location").includes("/admin/finance/ledger"));
   html = await (await get("/admin/finance/ledger")).text();
-  for (const t of ["Money we have now", "Owed to owners", "Move money between accounts", "Invoices &amp; Payments", "Reports &amp; BIR", "Account numbers"]) assert.ok(html.includes(t), t);
+  for (const t of ["Result so far", "Money we have now", "Owed to owners", "Move money between accounts", "Invoices &amp; Payments", "Reports &amp; BIR", "Account numbers"]) assert.ok(html.includes(t), t);
   html = await (await get("/admin/finance/reports?preset=month")).text();
   for (const t of ["Downloads for your CPA", "Finance Overview", "Shipping Performance", "Monthly Summary"]) assert.ok(html.includes(t), t);
   html = await (await get("/admin/invoices")).text();
@@ -282,9 +285,17 @@ try {
   assert.deepEqual(row, { status: "Paid", issued_at: "2026-11-02", payment_status: "Paid" });
   html = await (await get(response.headers.get("location"))).text();
   assert.ok(html.includes("<strong>Paid</strong> · ₱600.00"));
-  html = await (await get("/admin/finance/reports")).text();
+  html = await (await get("/admin/finance/ledger")).text();
   assert.equal(money(html, "Money we have now"), "₱25,605.00");
   step("Record payment on the shipment page (no invoice yet): invoice made, issued and Paid, shipment Paid, UnionBank + GCash still ₱25,605 (cash goes to the owners)");
+
+  // 8c2. That shipment's Ni Hao cost is still to pay: listed on Expenses and in the Dashboard's Today box.
+  html = await (await get("/admin/finance/expenses")).text();
+  assert.ok(html.includes("Ni Hao to Pay") && html.includes(`id=${sid2}&amp;edit=1#nihao-payment`));
+  assert.ok(!(await (await get("/admin/finance/expenses?q=x")).text()).includes("Ni Hao to Pay"), "a search shows its results first");
+  html = await (await get("/admin/dashboard")).text();
+  assert.ok(html.includes("Result so far") && html.includes('href="/admin/finance/expenses#nihao-to-pay"'));
+  step("Ni Hao to Pay is on Expenses and the Dashboard shows the result so far");
 
   // 8d. Paying the rider, then every page agrees: Expenses (one row per shipment), Money and Reports.
   html = await (await get(`/admin/shipments?id=${sid}&edit=1`)).text();
@@ -301,7 +312,7 @@ try {
   html = await (await get("/admin/finance/ledger")).text();
   assert.ok(html.includes("<th>Date</th><th>Category</th>") && html.includes("Delivery for "), "Money lists the delivery");
   assert.ok(html.includes("Money out</span><strong>₱3,015.00"), "Money counts the same ₱3,015 out");
-  html = await (await get("/admin/finance/reports")).text();
+  html = await (await get("/admin/finance/ledger")).text();
   assert.equal(money(html, "Money we have now"), "₱25,405.00");
   html = await (await get("/admin/finance/ledger")).text();
   const wallet = (label) => Number(new RegExp(`<span class="k-pill">${label.replace(/[()+]/g, "\\$&")}</span><strong>(-?)₱([\\d,.]+)`).exec(html)?.slice(1).join("").replace(/,/g, ""));
