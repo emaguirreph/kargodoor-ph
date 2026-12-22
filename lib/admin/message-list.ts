@@ -13,6 +13,8 @@ export function messageList(options: {
   /** Marker shown on that row; empty string hides it. */
   openLabel?: string;
   ariaLabelSuffix?: string;
+  /** Extra HTML under a message box, such as its send buttons. */
+  footer?: (key: string, boxId: string, body: string) => string;
 }): string {
   const { messages, openLabel = "current", ariaLabelSuffix = "message" } = options;
   const group = options.groupId.replace(/[^A-Za-z0-9_-]/g, "-");
@@ -23,7 +25,7 @@ export function messageList(options: {
       const marker = isOpen && openLabel ? ` <span class="k-pill" data-k="green">${esc(openLabel)}</span>` : "";
       return `<details class="customer-notification"${isOpen ? " open" : ""}>
         <summary>${esc(title)}${marker}</summary>
-        <textarea id="${esc(id)}" aria-label="${esc(title)} ${esc(ariaLabelSuffix)}" style="min-height:260px;white-space:pre-wrap">${esc(body)}</textarea>
+        <textarea id="${esc(id)}" aria-label="${esc(title)} ${esc(ariaLabelSuffix)}" style="min-height:260px;white-space:pre-wrap">${esc(body)}</textarea>${options.footer?.(key, id, body) ?? ""}
       </details>`;
     })
     .join("");
