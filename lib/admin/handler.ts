@@ -67,7 +67,7 @@ import { readShipmentBilling, readShipmentPayments, recordShipmentPayment, shipm
 import { readTransferFeesPaid, recordGcashTransfer, splitFreightCharge, transferFeeSection, transferFeesPaidSummary } from "./transfer-fees";
 import { proofCell, proofCss, readProofs } from "./payment-proof";
 import { detachForm } from "./detached-form";
-import { niHaoDetailsBox, niHaoDetailsCss, readNiHaoDetails, saveNiHaoDetails, takeNiHaoDetails } from "./nihao-details";
+import { niHaoDetailsBox, niHaoDetailsCss, niHaoTrackingField, readNiHaoDetails, saveNiHaoDetails, takeNiHaoDetails } from "./nihao-details";
 import { clientSourceFields, clientSourceSection, readCustomerSource, recordReferralPayment, shipmentSourceLines } from "./partner-split";
 
 /** Ni Hao cost input with the system estimate shown under it. Clearing the box saves the estimate. */
@@ -285,9 +285,11 @@ html body .admin-content section.compact-record-form select{appearance:none;-web
 /* Compact: short fields share a row, small gaps, small help text. */
 .compact-record-form .shipment-card .grid,.compact-record-form .shipment-money .grid{gap:8px 12px}
 .compact-record-form>form>.grid,.shipment-money-row{gap:10px}
-@media(min-width:761px){.shipment-card .grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:761px){.shipment-card .grid{grid-template-columns:repeat(3,minmax(0,1fr))}.shipment-card .shipment-identity{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:1100px){.shipment-card .shipment-identity{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.shipment-identity+.grid{margin-top:8px}
 @container(min-width:640px){.compact-record-form .shipment-money .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
-.compact-record-form .shipment-money :is(#customer-payment,#nihao-details) .grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.compact-record-form .shipment-money #customer-payment .grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .shipment-card{padding:12px 14px}.shipment-card>h3{margin-bottom:8px;font-size:1.06rem}
 .shipment-card-part{margin-top:10px;padding:10px 12px}.shipment-card-part>h4{margin-bottom:6px;font-size:1rem}
 .shipment-customer-line>h3,.shipment-customer-line>.shipment-customer-name{display:inline-block;margin:0 12px 0 0;font-size:1.06rem}
@@ -1373,14 +1375,16 @@ export async function handleAdmin(
         /*
          * SHIPMENT IDENTITY
          */
-        // Three columns: Tracking number | Service type | Origin warehouse,
-        // Customer cargo description | Item | Category. Quotation-linked shipments use the quotation's cargo.
+        // First row: Tracking number | Ni Hao tracking no. | Service type | Origin warehouse.
+        // Then three columns: Customer cargo description | Item | Category. Quotation-linked shipments use the quotation's cargo.
         const warehouseField = select("china_warehouse", "Origin warehouse", record, warehouses);
-        const shipmentFields =
+        const niHaoDetails = await readNiHaoDetails(db, String(id ?? ""));
+        const identityFields =
           `<div class="shipment-box-field"><span>Tracking Number</span><output>${id ? esc(record.tracking_number || "Assigned automatically when you save") : "Assigned automatically when you save."}</output></div>` +
+          niHaoTrackingField(niHaoDetails, canWrite) +
           select("service_type", "Service type", record, ["Sea Freight", "Air Freight"]) +
-          warehouseField +
-          (record.source_quotation_id ? "" : manualCargoFields(record));
+          warehouseField;
+        const cargoFields = record.source_quotation_id ? "" : manualCargoFields(record);
 
         /*
          * PUBLIC TRACKING REMARKS
@@ -1560,7 +1564,7 @@ export async function handleAdmin(
         const niHaoDetailsCard = niHaoDetailsBox({
           shipmentId: String(id ?? ""),
           record,
-          details: await readNiHaoDetails(db, String(id ?? "")),
+          details: niHaoDetails,
           customerName: niHaoCustomer?.full_name ?? "",
           csrf: csrfToken(env, user.id, path),
           canWrite,
@@ -1661,7 +1665,8 @@ export async function handleAdmin(
           <div class="wide shipment-card">
             <h3>2. Shipment</h3>
             ${cargoNote}
-            <div class="grid">${shipmentFields}</div>
+            <div class="grid shipment-identity">${identityFields}</div>
+            ${cargoFields ? `<div class="grid">${cargoFields}</div>` : ""}
             <div class="shipment-card-part"><h4>Where and when</h4><div class="grid">${whereWhenFields}</div></div>
             <div class="shipment-card-part"><h4>Measurements</h4><div class="grid">${measurementFields}</div></div>
           </div>
