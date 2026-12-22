@@ -353,8 +353,11 @@ const shipmentCells = (shipment: LinkShipment) =>
    <td data-label="Our status">${esc(shipment.status)}</td>`;
 const linkValue = (shipment: LinkShipment, row: NiHaoRow) => esc(`${shipment.id}|${row.tracking}|${shipment.saved}`);
 /** Ignore hides the row for this preview only and leaves it out of the save. Nothing about it is stored. */
-const ignoreCell = (row: NiHaoRow) =>
-  `<td><button type="button" class="secondary nu-ignore" data-nihao-ignore aria-label="Ignore ${esc(row.tracking || `row ${row.line}`)}">Ignore</button></td>`;
+const ignoreButton = (name: string) =>
+  `<td><button type="button" class="secondary nu-ignore" data-nihao-ignore aria-label="Ignore ${esc(name)}">Ignore</button></td>`;
+const ignoreCell = (row: NiHaoRow) => ignoreButton(row.tracking || `row ${row.line}`);
+const ignoredList = (text: string) => `<section id="nu-ignored" data-nihao-ignored hidden><h2>Ignored (<span data-nihao-count>0</span>)</h2>
+    <p class="muted">${text}</p><ul></ul></section>`;
 const heading = (label: string, n: number) => `<h2>${label} (<span data-nihao-count>${n}</span>)</h2>`;
 const table = (heads: string[], body: string) =>
   `<div class="nu-table"><table><thead><tr>${heads.map((head) => `<th>${esc(head)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`;
@@ -396,12 +399,12 @@ export function niHaoPreview(plan: NiHaoPlan, csrf: string) {
   const statusPlan = planStatusChanges(plan.linked);
   const says = (orders: OrderStatus[]) => orders.map((order) => `${esc(statusLabel(order.status))}<small>${esc(order.tracking)}</small>`).join("");
   const statuses = statusPlan.changes.length ? `<section id="nu-status" data-nihao-group>${heading("Status changes", statusPlan.changes.length)}
-    <p class="muted">Ni Hao is further along than our admin on these shipments. Untick any you do not want to update.</p>
-    ${table(["Update", "KargoDoor shipment", "Status now", "New status", "Ni Hao says"], statusPlan.changes.map(({ shipment, from, to, orders, missing }) =>
+    <p class="muted">Ni Hao is further along than our admin on these shipments. Untick or ignore any you do not want to update.</p>
+    ${table(["Update", "KargoDoor shipment", "Status now", "New status", "Ni Hao says", ""], statusPlan.changes.map(({ shipment, from, to, orders, missing }) =>
       `<tr><td><input type="checkbox" name="status" value="${esc(shipment.id)}"${missing.length ? "" : " checked"} aria-label="Update the status of ${esc(shipment.tracking_number ?? "shipment")}"></td>
         <td data-label="KargoDoor shipment">${shipmentLink(shipment)}<small>${esc([shipment.customer_code, shipment.item].filter(Boolean).join(" · "))}</small></td>
         <td data-label="Status now">${esc(from)}</td><td data-label="New status"><strong>${esc(to)}</strong>${missing.length ? `<small>Not ticked: ${esc(missing.join(", "))} is on this shipment but not in the file.</small>` : ""}</td>
-        <td data-label="Ni Hao says">${says(orders)}</td></tr>`).join(""))}</section>` : "";
+        <td data-label="Ni Hao says">${says(orders)}</td>${ignoreButton(shipment.tracking_number ?? "shipment")}</tr>`).join(""))}</section>` : "";
   const held = statusPlan.held.length ? `<details class="admin-collapsible" id="nu-held"><summary>Different status, not changed (${statusPlan.held.length})</summary><section>
     ${table(["KargoDoor shipment", "Status now", "Ni Hao says", "Why"], statusPlan.held.map(({ shipment, orders, reason }) =>
       `<tr><td data-label="KargoDoor shipment">${shipmentLink(shipment)}<small>${esc([shipment.customer_code, shipment.item].filter(Boolean).join(" · "))}</small></td>
@@ -431,8 +434,7 @@ export function niHaoPreview(plan: NiHaoPlan, csrf: string) {
   const linked = plan.linked.length ? `<details class="admin-collapsible" id="nu-linked"><summary>Already linked (${plan.linked.length})</summary><section>
     ${table(["Ni Hao order", "Ni Hao size", "Ni Hao says", "KargoDoor shipment", "Our size", "Our status"], plan.linked.map(({ row, shipment }) =>
       `<tr>${rowCells(row)}${shipmentCells(shipment)}</tr>`).join(""))}</section></details>` : "";
-  const ignored = `<section id="nu-ignored" data-nihao-ignored hidden><h2>Ignored (<span data-nihao-count>0</span>)</h2>
-    <p class="muted">Left out of this upload. Nothing changes on the shipment, including its status. The next upload checks these orders again.</p><ul></ul></section>`;
+  const ignored = ignoredList("Left out of this upload. Nothing changes on the shipment, including its status. The next upload checks these orders again.");
   const canSave = statusPlan.changes.length > 0 || plan.save.length > 0 || plan.needs.some((item) => item.options.length);
   const box = (id: string, n: number, label: string) => `<a href="#${id}"><b>${n}</b>${label}</a>`;
   return `${css}<p class="notice"><strong>Preview only. Nothing is saved yet.</strong> ${canSave ? "Next you will see a list of every change to confirm." : plan.linked.length ? "There is nothing to update from this file." : ""} Sizes, dates and prices are never changed here.</p>
@@ -469,15 +471,15 @@ export function niHaoReview(shipments: LinkShipment[], links: string[], ticked: 
     return `<tr><td><input type="checkbox" name="apply" value="${esc(JSON.stringify(apply))}" checked aria-label="Save the changes to ${esc(shipment.tracking_number ?? "shipment")}"></td>
       <td data-label="KargoDoor shipment">${shipmentLink(shipment)}<small>${esc([shipment.customer_code, shipment.item].filter(Boolean).join(" · "))}</small></td>
       <td data-label="Status now">${esc(shipment.status)}</td><td data-label="New status">${change ? esc(change.to) : "—"}</td>
-      <td data-label="Ni Hao number">${added.length ? `Add ${esc(added.join(", "))}` : "No change"}</td></tr>`;
+      <td data-label="Ni Hao number">${added.length ? `Add ${esc(added.join(", "))}` : "No change"}</td>${ignoreButton(shipment.tracking_number ?? "shipment")}</tr>`;
   }).join("");
   const billing = [...changes.values()].some(({ to }) => ["Gatepass", "Malabon Warehouse", "Delivered"].includes(to));
-  return `${css}<p class="notice"><strong>Please confirm. Nothing is saved yet.</strong> These are all the changes that will be made. Untick a shipment to leave it as it is.</p>
+  return `${css}<p class="notice"><strong>Please confirm. Nothing is saved yet.</strong> These are all the changes that will be made. Press Ignore to leave a shipment as it is.</p>
     <form method="post" action="${niHaoUploadPath}" data-nihao-apply>${hidden("csrf", csrf)}${hidden("action", "confirm")}
-      <section><h2>Changes to save (${ids.length})</h2>
-      ${table(["Save", "KargoDoor shipment", "Status now", "New status", "Ni Hao number"], rows)}
+      <section id="nu-changes" data-nihao-group>${heading("Changes to save", ids.length)}
+      ${table(["Save", "KargoDoor shipment", "Status now", "New status", "Ni Hao number", ""], rows)}
       ${billing ? `<p class="muted">A shipment that reaches Gatepass, Malabon Warehouse or Delivered also gets a Draft invoice if it has a shipping fee and no invoice yet, the same as when you edit it by hand. Malabon and Delivered dates are not filled in.</p>` : ""}</section>
-      <div class="actions nu-save"><button type="submit">Yes, save these changes</button><a href="${niHaoUploadPath}">Cancel</a></div></form>${skipped}`;
+      <div class="actions nu-save"><button type="submit">Yes, save these changes</button><a href="${niHaoUploadPath}">Cancel</a></div></form>${ignoredList("These shipments stay as they are. The next upload checks them again.")}${skipped}`;
 }
 
 function readApply(values: string[]): Apply[] {

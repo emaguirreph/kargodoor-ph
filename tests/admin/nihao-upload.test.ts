@@ -211,6 +211,8 @@ test("upload, review and confirm: statuses are saved only after the last step", 
   assert.match(review, moves("China Warehouse", "Malabon Warehouse"));
   assert.match(review, moves("China Warehouse", "China Port"), "the newly linked shipment follows Ni Hao too");
   assert.match(review, /Add 9000000002/);
+  assert.match(preview, /data-nihao-ignore aria-label="Ignore KDSEA-000001"/);
+  assert.equal(review.match(/data-nihao-ignore /g)?.length, 2, "every change can be ignored on the confirm page");
   assert.deepEqual(statuses(), ["China Warehouse", "China Warehouse"]);
 
   const apply = values(review, "apply");

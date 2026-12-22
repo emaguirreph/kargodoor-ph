@@ -27,7 +27,7 @@
     let update = () => {};
     if (form && button) {
       update = () => {
-        const n = new FormData(form).getAll("link").filter(Boolean).length + form.querySelectorAll('[name="status"]:checked').length;
+        const n = new FormData(form).getAll("link").filter(Boolean).length + form.querySelectorAll('[name="status"]:checked:not(:disabled)').length;
         button.textContent = n ? `Review ${n} change${n === 1 ? "" : "s"}` : "Nothing to change yet";
         button.disabled = !n;
       };
@@ -35,12 +35,13 @@
       window.addEventListener("pageshow", update);
       update();
     }
+    let tally = () => {};
     const apply = document.querySelector("[data-nihao-apply]");
     const yes = apply?.querySelector('button[type="submit"]');
     if (apply && yes) {
-      const tally = () => {
-        const n = apply.querySelectorAll('[name="apply"]:checked').length;
-        yes.textContent = n ? `Yes, update ${n} shipment${n === 1 ? "" : "s"}` : "Nothing is ticked";
+      tally = () => {
+        const n = apply.querySelectorAll('[name="apply"]:checked:not(:disabled)').length;
+        yes.textContent = n ? `Yes, update ${n} shipment${n === 1 ? "" : "s"}` : "Nothing to save";
         yes.disabled = !n;
       };
       apply.addEventListener("change", tally);
@@ -59,11 +60,12 @@
         ignored.querySelector("[data-nihao-count]").textContent = list.children.length;
         ignored.hidden = !list.children.length;
         update();
+        tally();
       };
       const setIgnored = (row, on) => {
         row.hidden = on;
         // A disabled tick or dropdown is not sent with the form.
-        row.querySelectorAll('[name="link"]').forEach((field) => { field.disabled = on; });
+        row.querySelectorAll('[name="link"], [name="status"], [name="apply"]').forEach((field) => { field.disabled = on; });
       };
       document.addEventListener("click", (event) => {
         const ignore = event.target.closest?.("[data-nihao-ignore]");
@@ -72,13 +74,13 @@
         const group = row.closest("[data-nihao-group]");
         const item = document.createElement("li");
         const name = document.createElement("span");
-        const cell = row.querySelector('[data-label="Ni Hao order"]');
-        name.textContent = [cell.querySelector("strong"), cell.querySelector("small")].map((part) => part?.textContent).filter(Boolean).join(" · ");
+        const cell = row.querySelector("td[data-label]");
+        name.textContent = [cell.querySelector("strong, a"), cell.querySelector("small")].map((part) => part?.textContent).filter(Boolean).join(" · ");
         const undo = document.createElement("button");
         undo.type = "button";
         undo.className = "secondary";
         undo.textContent = "Undo";
-        undo.setAttribute("aria-label", `Undo ignore for ${cell.querySelector("strong").textContent}`);
+        undo.setAttribute("aria-label", `Undo ignore for ${cell.querySelector("strong, a").textContent}`);
         undo.addEventListener("click", () => {
           setIgnored(row, false);
           item.remove();
