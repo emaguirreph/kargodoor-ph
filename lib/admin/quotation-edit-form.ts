@@ -37,7 +37,7 @@ const css = `${shipmentMoneyCss}<style>
 .quotation-edit [data-air-pricing-layout]{grid-template-columns:auto minmax(0,1fr)}
 .quotation-edit .shipment-pay-box .notice{margin:8px 0 0;font-size:1rem}
 .quotation-edit .qe-price .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-.quotation-edit .qe-profit{display:block;margin:0}.qe-profit div{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #f6d5d2}.qe-profit div:last-child{border:0}
+.quotation-edit .qe-profit{display:block;margin:0}.qe-profit div{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #f6d5d2}.qe-profit div:last-child{border:0}.qe-profit [hidden]{display:none}
 .quotation-edit [data-profit-slot]>.grid{grid-template-columns:minmax(0,1fr)}.quotation-edit [data-profit-slot] small{display:block}.quotation-edit [data-profit-slot] h4 small{display:inline}
 .qe-profit dt{font-weight:500}.qe-profit dd{margin:0;font-weight:700}
 .qe-fold>summary{cursor:pointer;font-weight:700;color:#0753ad}.qe-fold[open]>summary{margin-bottom:8px}
