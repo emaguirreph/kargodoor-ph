@@ -444,12 +444,12 @@ export default function RatesCalculatorPage() {
                 <input id="lead-name" required value={lead.fullName} onChange={(e) => setLead({ ...lead, fullName: e.target.value })} />
               </div>
               <div className="field">
-                <label htmlFor="lead-phone">MOBILE / VIBER / WHATSAPP*</label>
-                <input id="lead-phone" required type="tel" value={lead.phone} onChange={(e) => setLead({ ...lead, phone: e.target.value })} />
+                <label htmlFor="lead-phone">MOBILE / VIBER / WHATSAPP <span className="opt">(optional)</span></label>
+                <input id="lead-phone" type="tel" value={lead.phone} onChange={(e) => setLead({ ...lead, phone: e.target.value })} />
               </div>
               <div className="field">
-                <label htmlFor="lead-email">EMAIL <span className="opt">(optional)</span></label>
-                <input id="lead-email" type="email" value={lead.email} onChange={(e) => setLead({ ...lead, email: e.target.value })} />
+                <label htmlFor="lead-email">EMAIL* <span className="opt">(we send your estimate here)</span></label>
+                <input id="lead-email" required type="email" value={lead.email} onChange={(e) => setLead({ ...lead, email: e.target.value })} />
               </div>
               <label className="consent">
                 <input required type="checkbox" checked={lead.consent} onChange={(e) => setLead({ ...lead, consent: e.target.checked })} /> I agree to be contacted by KargoDoor PH regarding my shipping inquiry.

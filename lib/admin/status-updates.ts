@@ -2,7 +2,7 @@ import type { D1Database } from "@cloudflare/workers-types";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { statusEmail, statusSms, statusStages, stageLabels, smsStages, isStatusStage, type StatusNoticeInput, type StatusStage } from "../notices/status-messages";
 import {
-  missingNoticeTable, noticeSettings, semaphoreSender, setNoticeSetting, shipmentNotices, smsNumber, MAX_STATUS_EMAILS_PER_DAY,
+  missingNoticeTable, noticeSettings, setNoticeSetting, shipmentNotices, smsNumber, smsProvider, smsSender, MAX_STATUS_EMAILS_PER_DAY,
   STATUS_EMAIL_FROM, STATUS_EMAIL_REPLY_TO, WAIT_MINUTES, type NoticeRow, type SendSms, type SmsEnv,
 } from "../notices/status-notices";
 import { resendSender, type SendEmail } from "./email-verification";
@@ -60,10 +60,10 @@ async function view(env: Env, csrf: string, notice: string) {
     <p>When you change a shipment's status, the customer gets an update after about ${WAIT_MINUTES} minutes. Change it back within that time and nothing is sent.</p>
     <p class="muted">Customers with an open shipment: ${contacts?.n ?? 0}. Without an email saved: ${contacts?.no_email ?? 0}.</p>
     ${toggle("email", "Emails", `All statuses except Cancelled. Up to ${MAX_STATUS_EMAILS_PER_DAY} a day.${env.RESEND_API_KEY ? "" : " Needs the RESEND_API_KEY secret first."}`, Boolean(env.RESEND_API_KEY))}
-    ${toggle("sms", "Texts", `${smsStages.map((stage) => stageLabels[stage]).join(" and ")} only, through Semaphore.${env.SEMAPHORE_API_KEY ? "" : " Needs the SEMAPHORE_API_KEY secret first."}`, Boolean(env.SEMAPHORE_API_KEY))}
+    ${toggle("sms", "Texts", `${smsStages.map((stage) => stageLabels[stage]).join(" and ")} only.${smsProvider(env) ? ` Sent through ${smsProvider(env)}.` : " Needs the TEXTBEE_API_KEY or SEMAPHORE_API_KEY secret first."}`, Boolean(smsProvider(env)))}
     <section><h2>Test it on yourself</h2><p class="muted">Samples use a made-up customer, Maria Santos.</p>
       <form method="post" action="${statusUpdatesPath}">${hidden("csrf", csrf)}${hidden("action", "test_email")}<button type="submit"${env.RESEND_API_KEY ? "" : " disabled"}>Email me all the samples</button></form>
-      <form method="post" action="${statusUpdatesPath}" style="margin-top:12px">${hidden("csrf", csrf)}${hidden("action", "test_sms")}<label>My mobile number<input name="mobile" inputmode="tel" maxlength="20" placeholder="09XX XXX XXXX" required></label><button type="submit" style="margin-top:12px"${env.SEMAPHORE_API_KEY ? "" : " disabled"}>Text me the ${smsStages.length} samples</button></form></section>
+      <form method="post" action="${statusUpdatesPath}" style="margin-top:12px">${hidden("csrf", csrf)}${hidden("action", "test_sms")}<label>My mobile number<input name="mobile" inputmode="tel" maxlength="20" placeholder="09XX XXX XXXX" required></label><button type="submit" style="margin-top:12px"${smsProvider(env) ? "" : " disabled"}>Text me the ${smsStages.length} samples</button></form></section>
     <section><h2>Latest updates</h2>${recent.length
       ? `<div style="overflow-x:auto"><table><thead><tr><th>Shipment</th><th>Status</th><th>Email</th><th>Text</th><th>Note</th></tr></thead><tbody>${recent.map((row) => `<tr><td><a href="/admin/shipments?id=${esc(encodeURIComponent(row.shipment_id))}">${esc(row.tracking_number)}</a><br>${esc(row.full_name)}</td>${noticeCells(row)}</tr>`).join("")}</tbody></table></div>`
       : '<p class="muted">Nothing sent yet.</p>'}</section>
@@ -88,7 +88,7 @@ export async function statusUpdatesRequest(request: Request, override?: { env: E
       const change = /^(email|sms)_(on|off)$/.exec(action);
       if (change) {
         const key = change[1] as "email" | "sms", on = change[2] === "on";
-        if (on && !(key === "email" ? env.RESEND_API_KEY : env.SEMAPHORE_API_KEY)) throw new AdminError("The key for this is not set up in Cloudflare yet.");
+        if (on && !(key === "email" ? env.RESEND_API_KEY : smsProvider(env))) throw new AdminError("The key for this is not set up in Cloudflare yet.");
         await setNoticeSetting(env.ADMIN_DB, key, on);
         await env.ADMIN_DB.prepare("INSERT INTO activity_log (id,admin_user_id,action,entity_type,entity_id,old_value,new_value,notes,created_at) VALUES (?,?,?,?,?,NULL,?,?,?)")
           .bind(crypto.randomUUID(), user.id, "status_updates", "settings", key, JSON.stringify({ sending: on ? "on" : "off" }), "Automatic status updates", new Date().toISOString()).run();
@@ -104,7 +104,7 @@ export async function statusUpdatesRequest(request: Request, override?: { env: E
       } else if (action === "test_sms") {
         const number = smsNumber(form.get("mobile"));
         if (!number) throw new AdminError("Type a Philippine mobile number, like 0917 123 4567.");
-        const send = override?.sendSms ?? semaphoreSender(env);
+        const send = override?.sendSms ?? smsSender(env);
         for (const stage of smsStages) await send(number, statusSms(stage, sampleFor(stage), true)!);
         message = `${smsStages.length} sample texts sent to ${number}.`;
       } else throw new AdminError("Unknown action.");

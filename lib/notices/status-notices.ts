@@ -23,7 +23,7 @@ export const STATUS_EMAIL_FROM = "KargoDoor PH <hello@kargodoorph.com>";
 export const STATUS_EMAIL_REPLY_TO = "kargodoorph@gmail.com";
 
 export type SendSms = (number: string, message: string) => Promise<void>;
-export type SmsEnv = { SEMAPHORE_API_KEY?: string; SEMAPHORE_SENDER?: string };
+export type SmsEnv = { TEXTBEE_API_KEY?: string; TEXTBEE_DEVICE_ID?: string; SEMAPHORE_API_KEY?: string; SEMAPHORE_SENDER?: string };
 export type NoticeSettings = { email: boolean; sms: boolean };
 export type NoticeRow = {
   shipment_id: string; stage: string; state: string; noticed_at: string;
@@ -61,6 +61,27 @@ export function semaphoreSender(env: SmsEnv, fetcher: typeof fetch = fetch): Sen
     if (!accepted) throw new Error(`The text could not be sent (${response.status}). ${reply.slice(0, 200)}`.trim());
   };
 }
+
+/** textbee sends through Em's own Android phone and SIM. Accepted means queued on the phone, not delivered. */
+export function textbeeSender(env: SmsEnv, fetcher: typeof fetch = fetch): SendSms {
+  return async (number, message) => {
+    if (!env.TEXTBEE_API_KEY) throw new Error("Texts are not set up yet. Add the TEXTBEE_API_KEY secret in Cloudflare first.");
+    const response = await fetcher("https://api.textbee.dev/api/v1/gateway/send-sms", {
+      method: "POST",
+      headers: { "x-api-key": env.TEXTBEE_API_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ recipients: [`+${number}`], message, ...(env.TEXTBEE_DEVICE_ID ? { deviceId: env.TEXTBEE_DEVICE_ID } : {}) }),
+    });
+    const reply = await response.text().catch(() => "");
+    let accepted = false;
+    try { accepted = response.ok && Boolean(JSON.parse(reply)?.data?.smsBatchId); } catch { /* not JSON */ }
+    if (!accepted) throw new Error(`The text could not be sent (${response.status}). ${reply.slice(0, 200)}`.trim());
+  };
+}
+
+/** Semaphore when its key is set, otherwise textbee; so moving to Semaphore later is one new secret. */
+export const smsProvider = (env: SmsEnv) => env.SEMAPHORE_API_KEY ? "Semaphore" : env.TEXTBEE_API_KEY ? "textbee" : null;
+export const smsSender = (env: SmsEnv, fetcher: typeof fetch = fetch): SendSms =>
+  smsProvider(env) === "Semaphore" ? semaphoreSender(env, fetcher) : textbeeSender(env, fetcher);
 
 export async function noticeSettings(db: D1Database): Promise<NoticeSettings> {
   const rows = (await db.prepare("SELECT key,value FROM status_notice_settings").all<{ key: string; value: string }>()).results;

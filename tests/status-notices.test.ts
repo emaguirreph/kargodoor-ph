@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { D1Database } from "@cloudflare/workers-types";
-import { runStatusNotices, semaphoreSender, setNoticeSetting, smsNumber } from "../lib/notices/status-notices";
+import { runStatusNotices, semaphoreSender, setNoticeSetting, smsNumber, smsProvider, smsSender } from "../lib/notices/status-notices";
 import { statusEmail, statusSms, statusStages, type StatusNoticeInput } from "../lib/notices/status-messages";
 import { shipmentNoticesCard, statusUpdatesRequest } from "../lib/admin/status-updates";
 import type { AdminEnv } from "../lib/admin/security";
@@ -190,4 +190,15 @@ test("admin page: switches need their key, samples go only to the signed-in admi
   await t.run(Date.now()); await t.run(Date.now() + 60 * MIN);
   assert.equal(t.emails.length, 0, "turning on does not message current shipments");
   assert.equal(t.sql.prepare("SELECT COUNT(*) AS n FROM activity_log WHERE action='status_updates'").get()!.n, 1);
+});
+
+test("textbee is used until a Semaphore key is added", async () => {
+  const calls: [string, RequestInit][] = [];
+  const reply = (body: string, status = 200) => (async (url: string, init: RequestInit) => { calls.push([url, init]); return new Response(body, { status }); }) as unknown as typeof fetch;
+  await smsSender({ TEXTBEE_API_KEY: "k" }, reply('{"data":{"success":true,"smsBatchId":"b1"}}'))("639171234567", "hi");
+  assert.equal(calls[0][0], "https://api.textbee.dev/api/v1/gateway/send-sms");
+  assert.deepEqual(JSON.parse(String(calls[0][1].body)), { recipients: ["+639171234567"], message: "hi" });
+  await assert.rejects(smsSender({ TEXTBEE_API_KEY: "k" }, reply('{"message":"no enabled device"}', 400))("639171234567", "hi"), /no enabled device/);
+  assert.equal(smsProvider({ TEXTBEE_API_KEY: "k", SEMAPHORE_API_KEY: "s" }), "Semaphore");
+  assert.equal(smsProvider({}), null);
 });
