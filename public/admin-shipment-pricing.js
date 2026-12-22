@@ -100,6 +100,13 @@
     });
   }
 
+  // The customer name shown above "Change customer" follows the dropdown.
+  const customer = form.querySelector('select[name="customer_id"]');
+  const customerName = form.querySelector("[data-customer-name]");
+  customer?.addEventListener("change", () => {
+    if (customerName && customer.value) customerName.textContent = customer.selectedOptions[0].textContent;
+  });
+
   syncCategory();
   update();
 })();
