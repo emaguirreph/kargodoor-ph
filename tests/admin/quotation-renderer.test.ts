@@ -628,3 +628,11 @@ test("live profit counts the special discount and the additional fee", () => {
   assert.match(js, /const gross = customerPays - supplierCost;/);
   assert.match(js, /\(gross \/ customerPays\)/);
 });
+
+test("the FCL Quotation tab finds the freight type after it moved out of the cargo section", () => {
+  const js = readFileSync("public/admin-quotation-cargo.js", "utf8");
+  const fcl = js.slice(js.lastIndexOf("(() => {", js.indexOf("const fclMode")), js.indexOf("const validPositive"));
+  assert.match(fcl, /const freight = form\?\.querySelector\('select\[name="freight_type"\]'\)/);
+  assert.match(fcl, /freight\.value = "Full Container";\s+freight\.dispatchEvent\(new Event\("change"/);
+  assert.match(fcl, /Number\(converter\?\.dataset\.containerQuantity\) >= 1/, "A saved 0 must not block saving a container quotation");
+});
