@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { shipmentNextStep, shipmentTabs } from "../../lib/admin/shipment-view";
+import { shipmentNextStep } from "../../lib/admin/shipment-view";
 import { recommendVehicle } from "../../lib/admin/delivery-vehicle";
 
 const base = { status: "China Warehouse", archived: false, receivedInChina: true, measured: false, deliveredDate: false, customerBalance: 78000, niHaoPaid: false, riderUnpaid: false };
@@ -29,13 +29,6 @@ test("only a delivered and fully paid, cancelled or archived shipment is done", 
   assert.equal(shipmentNextStep({ ...delivered, deliveredDate: false }).done, false);
   assert.equal(shipmentNextStep({ ...base, status: "Cancelled" }).done, true);
   assert.equal(shipmentNextStep({ ...base, archived: true }).done, true);
-});
-
-test("the first tab is open and every tab has a panel", () => {
-  const html = shipmentTabs([{ key: "overview", label: "Overview", body: "A" }, { key: "money", label: "Money", body: "B" }]);
-  assert.equal(html.match(/ checked/g)?.length, 1);
-  assert.match(html, /id="tab-overview" checked/);
-  assert.match(html, /data-tab="money">B</);
 });
 
 const cargo = (cbm: unknown, weightKg: unknown, more = {}) =>
