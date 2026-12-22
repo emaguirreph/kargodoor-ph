@@ -385,14 +385,9 @@ export async function readFinanceSummary(
 
 type SimpleSummary = Awaited<ReturnType<typeof readSimpleSummary>>;
 
-/**
- * "Where the business stands today", whatever date range a page shows:
- * cash now, money still coming in and going out, and profit to date plus
- * the profit still to come from shipments not yet billed.
- */
-export async function readSimpleSummary(db: D1Database, now = new Date()) {
-  const allTime = await readFinanceSummary(db, { from: "", to: "" }, now);
-  const unbilled = await db
+/** Active shipments without an issued invoice, biggest first. */
+export function readUnbilledShipments(db: D1Database) {
+  return db
     .prepare(
       `SELECT
         s.id,
@@ -421,6 +416,16 @@ export async function readSimpleSummary(db: D1Database, now = new Date()) {
       ORDER BY s.shipping_charge + s.delivery_charge + s.additional_fee DESC, s.created_at ASC`,
     )
     .all<UnbilledShipment>();
+}
+
+/**
+ * "Where the business stands today", whatever date range a page shows:
+ * cash now, money still coming in and going out, and profit to date plus
+ * the profit still to come from shipments not yet billed.
+ */
+export async function readSimpleSummary(db: D1Database, now = new Date()) {
+  const allTime = await readFinanceSummary(db, { from: "", to: "" }, now);
+  const unbilled = await readUnbilledShipments(db);
 
   const unbilledTotal = unbilled.results.reduce(
     (sum, row) => sum + BigInt(row.amount),
@@ -494,118 +499,36 @@ export async function readSimpleSummary(db: D1Database, now = new Date()) {
   };
 }
 
-const simpleSummaryCss = `<style>
-        .finance-simple-cards {
-          grid-template-columns: repeat(5, minmax(0, 1fr));
-        }
+const signed = (amount: bigint) => `<strong class="${amount < zero ? "result-down" : "result-up"}">${esc(financePesos(amount))}</strong>`;
 
-        @media (max-width: 1300px) {
-          .finance-simple-cards {
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-          }
-        }
-
-        .finance-simple-cards .card strong.finance-negative {
-          color: #9a5b00;
-        }
-
-        .finance-simple-cards .card strong {
-          display: block;
-          font-size: 1.8rem;
-          white-space: nowrap;
-        }
-
-        .finance-simple-cards small {
-          display: block;
-          margin-top: .4rem;
-          line-height: 1.45;
-        }
-
-        .finance-simple-cards small strong.finance-warn {
-          display: inline;
-          font-size: inherit;
-          white-space: normal;
-          color: #9a5b00;
-        }
-        @media(max-width:760px) {
-          .finance-simple-cards {
-            grid-template-columns: 1fr;
-          }
-        }
-      </style>`;
-
-export function simpleSummarySection(
-  simple: SimpleSummary,
-  heading = "Simple Summary",
-  subtitle = "Where the business stands today. The detailed numbers are below.",
-) {
+/** Top of the Money page: is KargoDoor earning or losing, and what is still to come (Em, 2026-12-22). */
+export function resultSection(simple: SimpleSummary) {
   const {
-    cash, ownersBalance, allTimeProfit, allTimeExpenses, unbilledTotal, toCollect, comingIn,
+    allTimeProfit, allTimeExpenses, unbilledTotal, toCollect, comingIn,
     goingOut, goingOutEstimated, goingOutUnknown, expectedCharges, expectedCosts,
     expectedProfit, uncostedCount, uncostedCharges, overallProfit,
   } = simple;
-  return `
-    <section class="finance-simple">
-      <h2>${esc(heading)}</h2>
-      <p class="muted">${esc(subtitle)}</p>
-
-      <div class="cards finance-simple-cards">
-        <div class="card">
-          <span class="muted">Money we have now</span>
-          <strong>${esc(financePesos(cash))}</strong>
-          <small>UnionBank + GCash.${ownersBalance < zero ? ` KargoDoor also owes the owners ${esc(financePesos(-ownersBalance))}, not taken out here.` : ""}</small>
-        </div>
-
-        <div class="card">
-          <span class="muted">Money coming in</span>
-          <strong>${esc(financePesos(comingIn))}</strong>
-          <small>${esc(financePesos(unbilledTotal))} still to bill + ${esc(financePesos(toCollect))} billed but not yet paid by customers.</small>
-        </div>
-
-        <div class="card">
-          <span class="muted">Money going out</span>
-          <strong>${esc(financePesos(goingOut))}</strong>
-          <small>Ni Hao costs still to pay on active shipments.${
-            goingOutEstimated > zero
-              ? ` ${esc(financePesos(goingOut - goingOutEstimated))} is Ni Hao's actual quote and ${esc(financePesos(goingOutEstimated))} is estimated from the Ni Hao rates.`
-              : ""
-          }${
-            goingOutUnknown
-              ? ` <strong class="finance-warn">${esc(`${goingOutUnknown} shipment${goingOutUnknown === 1 ? " has" : "s have"} no Ni Hao cost yet, so the real amount is higher.`)}</strong>`
-              : ""
-          }</small>
-        </div>
-
-        <div class="card">
-          <span class="muted">Expected profit once billed</span>
-          <strong>${esc(financePesos(expectedProfit))}</strong>
-          <small>${esc(
-            `${financePesos(expectedCharges)} charges − ${financePesos(expectedCosts)} Ni Hao cost on shipments not yet billed.`,
-          )}${
-            uncostedCount
-              ? ` <strong class="finance-warn">${esc(`${uncostedCount} shipment${uncostedCount === 1 ? "" : "s"} (${financePesos(uncostedCharges)}) ${uncostedCount === 1 ? "has" : "have"} no Ni Hao cost yet, so ${uncostedCount === 1 ? "its" : "their"} profit is not included.`)}</strong>`
-              : ""
-          }</small>
-        </div>
-
-        <div class="card">
-          <span class="muted">Overall profit after expenses</span>
-          <strong class="${overallProfit < zero ? "finance-negative" : ""}">${esc(financePesos(overallProfit))}</strong>
-          <small>${esc(
-            `${financePesos(allTimeProfit)} profit so far (after ${financePesos(allTimeExpenses)} expenses) + ${financePesos(expectedProfit)} expected.`,
-          )} ${overallProfit < zero ? "Below zero: not yet earned back what we have spent, including startup costs." : "Above zero: everything we have spent is earned back."}</small>
-        </div>
-      </div>
-
-      <p class="muted">
-        After everything is collected and Ni Hao is paid:
-        ${esc(financePesos(cash))} + ${esc(financePesos(comingIn))} − ${esc(financePesos(goingOut))} =
-        <strong>${esc(financePesos(cash + comingIn - goingOut))}</strong>${goingOutUnknown ? ", less the Ni Hao costs not entered yet" : ""}.
-        When you pay Ni Hao, use Mark Ni Hao paid in Edit shipment › Ni Hao tab, so it leaves Money going out and comes off Money we have now.
-      </p>
-
-    </section>
-  ${simpleSummaryCss}`;
+  const card = (label: string, amount: string, note: string) => `<div class="card"><span class="muted">${esc(label)}</span>${amount}<small>${note}</small></div>`;
+  const plain = (amount: bigint) => `<strong>${esc(financePesos(amount))}</strong>`;
+  const uncosted = uncostedCount
+    ? ` <b class="result-warn">${esc(`${uncostedCount} shipment${uncostedCount === 1 ? "" : "s"} (${financePesos(uncostedCharges)}) ${uncostedCount === 1 ? "has" : "have"} no Ni Hao cost yet, so ${uncostedCount === 1 ? "its" : "their"} profit is not included.`)}</b>`
+    : "";
+  const unknown = goingOutUnknown
+    ? ` <b class="result-warn">${esc(`${goingOutUnknown} shipment${goingOutUnknown === 1 ? " has" : "s have"} no Ni Hao cost yet, so the real amount is higher.`)}</b>`
+    : "";
+  const estimate = goingOutEstimated > zero
+    ? ` ${esc(financePesos(goingOut - goingOutEstimated))} is Ni Hao's actual quote and ${esc(financePesos(goingOutEstimated))} is estimated from the Ni Hao rates.`
+    : "";
+  return `<section id="result"><h2>${allTimeProfit < zero ? "We are still negative" : "We are earning"}</h2>
+    <div class="result-cards">
+      ${card("Result so far", signed(allTimeProfit), `${esc(financePesos(allTimeProfit + allTimeExpenses))} earned on billed shipments − ${esc(financePesos(allTimeExpenses))} expenses, including startup costs.`)}
+      ${card("After current shipments", signed(overallProfit), `Adds ${esc(financePesos(expectedProfit))} expected: ${esc(financePesos(expectedCharges))} charges − ${esc(financePesos(expectedCosts))} Ni Hao cost on shipments not yet billed.${uncosted}`)}
+      ${card("Money coming in", plain(comingIn), `<a href="/admin/invoices#to-bill">${esc(financePesos(unbilledTotal))} still to bill</a> + ${esc(financePesos(toCollect))} billed but not yet paid.`)}
+      ${card("Money going out", plain(goingOut), `<a href="/admin/finance/expenses#nihao-to-pay">Ni Hao still to pay</a> on active shipments.${estimate}${unknown}`)}
+    </div>
+    <p class="muted">Always as of now, all dates.</p>
+    <style>.result-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.result-cards strong{display:block;font-size:1.6rem;margin:4px 0;white-space:nowrap}.result-cards small{display:block;line-height:1.45}.result-cards .result-down{color:#b3261e}.result-cards .result-up{color:#1d6b3a}.result-warn{color:#8a5000}</style>
+  </section>`;
 }
 
 export async function financeDashboard(
@@ -665,7 +588,6 @@ export async function financeDashboard(
   const totalExpenses =
     summary.costOfSales + summary.operating;
 
-  const simpleSummary = simpleSummarySection(simple, "Where the business stands today", "Always as of now. The dates above only change the reports below.");
 
   const summaryCards = `
     <section>
@@ -1062,7 +984,6 @@ export async function financeDashboard(
 
       ${downloads}
 
-      ${simpleSummary}
 
       ${summaryCards}
 

@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { D1Database } from "@cloudflare/workers-types";
-import { financeDashboard, readFinanceSummary, financePesos } from "../../lib/admin/finance-summary";
+import { financeDashboard, readSimpleSummary, resultSection, readFinanceSummary, financePesos } from "../../lib/admin/finance-summary";
 import { financeRange, philippineToday } from "../../lib/admin/finance-dates";
 import { finance, marginSummarySql } from "../../lib/admin/reports";
 
@@ -365,18 +365,18 @@ test("simple summary answers cash now, money coming in and expected profit witho
   f.shipment(BigInt(342000), BigInt(280500));
   f.shipment(BigInt(2840500), null);
   f.invoice(BigInt(50000), "2026-09-08", "Unpaid");
-  const html = await (await financeDashboard(f.db, new URL("https://test/admin/finance/reports?preset=last-month"), "Admin", now)).text();
-  assert.match(html, /<h2>Where the business stands today<\/h2>/);
-  assert.match(html, /href="\/admin\/finance\/ledger"[^>]*>Money<\/a>/);
-  assert.doesNotMatch(html, /Money Today|Money In &amp; Out|>Bank Accounts</, "the Finance menu is Money, Invoices & Payments, Expenses (Em, 2026-12-22)");
-  const simple = html.slice(html.indexOf("<h2>Where the business stands today</h2>"), html.indexOf("<h2>Finance Overview</h2>"));
+  const html = resultSection(await readSimpleSummary(f.db, now));
+  const reports = await (await financeDashboard(f.db, new URL("https://test/admin/finance/reports"), "Admin", now)).text();
+  assert.match(reports, /href="\/admin\/finance\/ledger"[^>]*>Money<\/a>/);
+  assert.doesNotMatch(reports, /Money Today|Money In &amp; Out|>Bank Accounts</, "the Finance menu is Money, Invoices & Payments, Expenses (Em, 2026-12-22)");
+  const simple = html;
   assert.ok(simple.includes(financePesos(BigInt(342000 + 2840500 + 50000))), "coming in = unbilled + receivable as of today");
   assert.ok(simple.includes(financePesos(BigInt(342000 - 280500))), "expected profit uses known costs only");
   assert.ok(simple.includes("1 shipment (₱28,405.00) has no Ni Hao cost yet"));
   assert.ok(simple.includes("Money going out") && simple.includes(financePesos(BigInt(280500))));
   f.expense(BigInt(280500), "Freight / Ni Hao Cost", "2026-09-08", String(f.sql.prepare("SELECT tracking_number FROM shipments WHERE nihao_cost = 280500").get()!.tracking_number));
-  const paid = await (await financeDashboard(f.db, new URL("https://test/admin/finance/reports"), "Admin", now)).text();
-  const after = paid.slice(paid.indexOf("<h2>Where the business stands today</h2>"), paid.indexOf("<h2>Finance Overview</h2>"));
+  const paid = resultSection(await readSimpleSummary(f.db, now));
+  const after = paid;
   assert.match(after, /Money going out<\/span>\s*<strong>₱0\.00<\/strong>/, "a recorded Ni Hao expense is no longer owed");
 });
 
@@ -384,13 +384,13 @@ test("overall profit after expenses adds expected profit to profit so far, after
   const f = fixture();
   f.shipment(BigInt(3522500), BigInt(3022000));
   f.expense(BigInt(973000), "Marketing / Advertising", "2026-09-15");
-  const html = await (await financeDashboard(f.db, new URL("https://test/admin/finance/reports?preset=last-month"), "Admin", now)).text();
-  const simple = html.slice(html.indexOf("<h2>Where the business stands today</h2>"), html.indexOf("<h2>Finance Overview</h2>"));
-  assert.match(simple, /Overall profit after expenses/);
-  assert.ok(simple.includes(`${financePesos(BigInt(-973000))} profit so far (after ${financePesos(BigInt(973000))} expenses)`), "all expenses count, whatever range is picked");
+  const html = resultSection(await readSimpleSummary(f.db, now));
+  const simple = html;
+  assert.match(simple, /We are still negative/);
+  assert.match(simple, /Result so far<\/span><strong class="result-down">-₱9,730\.00</);
+  assert.ok(simple.includes(`${financePesos(BigInt(973000))} expenses`), "all expenses count");
   assert.ok(simple.includes(financePesos(BigInt(500500 - 973000))));
-  assert.match(simple, /not yet earned back what we have spent/);
-  assert.match(simple, /class="finance-negative">-₱4,725\.00</, "its own card, in the warning color");
+  assert.match(simple, /After current shipments<\/span><strong class="result-down">-₱4,725\.00</, "its own card, in red");
 });
 
 test("money going out shows how much of the Ni Hao cost is an estimate", async () => {
@@ -398,8 +398,8 @@ test("money going out shows how much of the Ni Hao cost is an estimate", async (
   f.shipment(BigInt(342000), BigInt(280500));
   f.shipment(BigInt(2840500), BigInt(2000000));
   f.sql.exec("UPDATE shipments SET nihao_cost_source = CASE WHEN nihao_cost = 2000000 THEN 'estimate' ELSE 'actual' END");
-  const html = await (await financeDashboard(f.db, new URL("https://test/admin/finance/reports"), "Admin", now)).text();
-  const simple = html.slice(html.indexOf("<h2>Where the business stands today</h2>"), html.indexOf("<h2>Finance Overview</h2>"));
+  const html = resultSection(await readSimpleSummary(f.db, now));
+  const simple = html;
   assert.ok(simple.includes(financePesos(BigInt(2280500))), "estimates count toward money going out");
   assert.ok(simple.includes(`${financePesos(BigInt(280500))} is Ni Hao's actual quote and ${financePesos(BigInt(2000000))} is estimated from the Ni Hao rates.`));
 });

@@ -771,7 +771,8 @@ test("dashboard attention and shared follow-up note preserve role boundaries", a
   html = await (await dashboard(db, admin, "csrf", true)).text();
   assert.doesNotMatch(html, /New Leads|<span>Customers<\/span>/);
   assert.match(html, /<h2>Money<\/h2>/);
-  assert.match(html, /Money we have now/);
+  assert.match(html, /Result so far<\/span>/);
+  assert.match(html, /Money in the bank/);
   assert.match(html, /Going out to Ni Hao/);
   assert.match(html, /Open Money/);
   assert.doesNotMatch(html, /Overall profit after expenses/);
