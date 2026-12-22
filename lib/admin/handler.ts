@@ -67,7 +67,7 @@ import { arrivalWindow, arrivalWindowDone, formatArrivalWindow, shortArrivalWind
 import { readShipmentStatement, shipmentStatementPdf, shipmentsLedgerCsv, statementFilename } from "./shipment-statement";
 import { autoDraftInvoice } from "./billing";
 import { readShipmentBilling, readShipmentPayments, recordShipmentPayment, shipmentPaymentSection, shipmentPaymentsList } from "./shipment-payment";
-import { readTransferFeesPaid, recordGcashTransfer, splitFreightCharge, transferFeeSection } from "./transfer-fees";
+import { readTransferFeesPaid, recordMoneyMove, splitFreightCharge, transferFeeSection } from "./transfer-fees";
 import { proofCell, proofCss, readProofs } from "./payment-proof";
 import { detachForm } from "./detached-form";
 import { niHaoDetailsBox, niHaoDetailsCss, niHaoTrackingField, readNiHaoDetails, saveNiHaoDetails, takeNiHaoDetails } from "./nihao-details";
@@ -493,7 +493,7 @@ export async function handleAdmin(
      */
     if (request.method === "POST") {
       requireAdminMutation(user);
-      if (!entity && view !== "finance/expenses" && view !== "finance/cash" && view !== undefined) {
+      if (!entity && view !== "finance/expenses" && view !== "finance/cash" && view !== "finance/ledger" && view !== undefined) {
         throw new AdminError(
           "Use the customer or shipment form.",
           405,
@@ -636,10 +636,10 @@ export async function handleAdmin(
         return page("Saved", "", user.name, 303, { Location: "/admin/dashboard?saved=1" });
       }
 
-      if (view === "finance/expenses" && form.get("action") === "gcash_to_unionbank") {
-        if (staff) throw new AdminError("Only the owner can record bank transfers.", 403);
-        await recordGcashTransfer(db, form, user);
-        return page("Saved", "", user.name, 303, { Location: `${path}?transfer=1#gcash-transfer` });
+      if (view === "finance/ledger") {
+        if (form.get("action") !== "move_money") throw new AdminError("Use the Move money form.", 405);
+        await recordMoneyMove(db, form, user);
+        return page("Saved", "", user.name, 303, { Location: `${path}?saved=moved` });
       }
       if (view === "finance/expenses") {
         const outcome = await mutateExpense(db, form, user);
@@ -647,7 +647,7 @@ export async function handleAdmin(
       }
       if (view === "finance/cash") {
         const outcome = await mutateFinanceCash(db, form);
-        return page("Saved", "", user.name, 303, { Location: `${path}?${outcome}=1` });
+        return page("Saved", "", user.name, 303, { Location: `/admin/finance/ledger?${outcome}=money-in` });
       }
 
       const action = form.get("action") ?? "";
@@ -911,10 +911,10 @@ export async function handleAdmin(
       return await financeCashPage(db, url, user.name, csrfToken(env, user.id, path), canWrite);
     }
     if (view === "finance/ledger") {
-      return await moneyLedgerPage(db, url, user.name, canWrite);
+      return await moneyLedgerPage(db, url, user.name, canWrite, csrfToken(env, user.id, path));
     }
     if (view === "finance/accounts") {
-      return await financeAccountsPage(db, url, user.name, canWrite);
+      return await financeAccountsPage(user.name, canWrite);
     }
 
     if (view === "finance/export") {
@@ -922,7 +922,7 @@ export async function handleAdmin(
       return await financeCsv(db, url);
     }
     if (view === "finance/reports") {
-      return await financeDashboard(db, url, user.name, undefined, canWrite, "reports");
+      return await financeDashboard(db, url, user.name, undefined, canWrite);
     }
     /*
      * REPORT PAGES
@@ -934,7 +934,8 @@ export async function handleAdmin(
       if (url.searchParams.get("report") === "freight" || ["q", "missing", "page"].some((key) => url.searchParams.has(key))) {
         return await finance(db, url, user.name, canWrite);
       }
-      return await financeDashboard(db, url, user.name, undefined, canWrite);
+      // Money Today's to-do lists are on the Dashboard and its balances on Money (Em, 2026-12-22).
+      return page("Money", "", user.name, 303, { Location: "/admin/finance/ledger" });
     }
 
     if (

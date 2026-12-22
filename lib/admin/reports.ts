@@ -503,12 +503,13 @@ export async function dashboard(
       <section class="dashboard-panel dashboard-money">
         <div class="dashboard-panel-header">
           <h2>Money</h2>
-          <a class="panel-link" href="/admin/finance/ledger">Open Money In &amp; Out →</a>
+          <a class="panel-link" href="/admin/finance/ledger">Open Money →</a>
         </div>
         <div class="money-cards">
           <div class="money-card money-have">
             <span>Money we have now</span>
             <strong>${esc(financePesos(simple.cash))}</strong>
+            <small class="muted">UnionBank + GCash${simple.ownersBalance < BigInt(0) ? `. Owed to owners: ${esc(financePesos(-simple.ownersBalance))}` : ""}</small>
           </div>
           <div class="money-card">
             <span>Coming in from customers</span>
@@ -644,7 +645,7 @@ export async function finance(
     `
       <p>
         <a href="/admin/finance/ledger">
-          Money In &amp; Out
+          Money
         </a>
         ·
         <a href="/admin/finance/expenses">

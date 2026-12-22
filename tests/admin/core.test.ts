@@ -773,7 +773,7 @@ test("dashboard attention and shared follow-up note preserve role boundaries", a
   assert.match(html, /<h2>Money<\/h2>/);
   assert.match(html, /Money we have now/);
   assert.match(html, /Going out to Ni Hao/);
-  assert.match(html, /Open Money In &amp; Out/);
+  assert.match(html, /Open Money/);
   assert.doesNotMatch(html, /Overall profit after expenses/);
   assert.match(html, /Shipments · 1 active/);
   assert.match(html, /<th>Customer paid<\/th>/);
@@ -1406,6 +1406,48 @@ test("invoice snapshots connected records and supports partial and multiple paym
   assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM activity_log WHERE entity_type IN ('invoices','payments')").get()!.n, 5);
 });
 
+test("a recorded payment can be corrected or removed; invoice and shipment status follow and the old values stay in the log", async () => {
+  const { changePayment } = await import("../../lib/admin/billing");
+  const { sql, db, user } = database();
+  const customerId = await saveRecord(db, "customers", customer, user, "", "");
+  const shipmentId = await saveRecord(db, "shipments", { ...shipment(customerId), shipping_charge: 100000 }, user, "", "");
+  const invoiceId = await createInvoice(db, { shipment_id: shipmentId, delivery_charge: "0", other_charge: "0", status: "Unpaid", issued_at: "2026-11-01", due_at: "" }, user);
+  await recordPayment(db, { invoice_id: invoiceId, amount: "1000", payment_method: "GCash", reference_number: "R1", payment_date: "2026-11-02", notes: "" }, user);
+  const id = String(sql.prepare("SELECT id FROM payments").get()!.id);
+  const revision = () => String(sql.prepare("SELECT updated_at FROM invoices WHERE id=?").get(invoiceId)!.updated_at);
+  const statuses = () => ({ ...sql.prepare("SELECT i.status AS invoice, s.payment_status AS shipment FROM invoices i JOIN shipments s ON s.id=i.shipment_id WHERE i.id=?").get(invoiceId)! });
+  const form = (values: Record<string, string> = {}) => new URLSearchParams({ csrf: "t", action: "edit_payment", payment_id: id, revision: revision(),
+    amount: "1000", payment_method: "Bank Transfer", payment_date: "2026-11-03", reference_number: "R1", notes: "", ...values });
+
+  const opened = revision();
+  assert.equal(await changePayment(db, form(), user), invoiceId);
+  assert.deepEqual({ ...sql.prepare("SELECT amount, payment_method, payment_date FROM payments").get()! }, { amount: 100000, payment_method: "Bank Transfer", payment_date: "2026-11-03" });
+  assert.deepEqual(statuses(), { invoice: "Paid", shipment: "Paid" });
+  const log = sql.prepare("SELECT old_value, new_value FROM activity_log WHERE action='edit_payment'").get()!;
+  assert.equal(JSON.parse(String(log.old_value)).payment_method, "GCash");
+  assert.equal(JSON.parse(String(log.new_value)).payment_method, "Bank Transfer");
+
+  await assert.rejects(changePayment(db, form({ revision: opened }), user), /changed since/);
+  await assert.rejects(changePayment(db, form({ amount: "1000.01" }), user), /more than the invoice total/);
+  await assert.rejects(changePayment(db, form({ payment_method: "Crypto" }), user));
+  await assert.rejects(changePayment(db, form({ invoice_id: invoiceId }), user), /Unexpected/);
+
+  await changePayment(db, form({ amount: "400" }), user);
+  assert.deepEqual(statuses(), { invoice: "Partial", shipment: "Partial" });
+
+  const remove = (values: Record<string, string> = {}) => new URLSearchParams({ csrf: "t", action: "remove_payment", payment_id: id, revision: revision(), ...values });
+  await assert.rejects(changePayment(db, remove(), user), /Tick the box/);
+  await changePayment(db, remove({ confirm: "yes" }), user);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM payments").get()!.n, 0);
+  assert.deepEqual(statuses(), { invoice: "Unpaid", shipment: "Unpaid" });
+  assert.equal(JSON.parse(String(sql.prepare("SELECT old_value FROM activity_log WHERE action='remove_payment'").get()!.old_value)).amount, 40000);
+
+  await recordPayment(db, { invoice_id: invoiceId, amount: "500", payment_method: "GCash", reference_number: "", payment_date: "2026-11-04", notes: "" }, user);
+  const second = String(sql.prepare("SELECT id FROM payments").get()!.id);
+  sql.prepare("UPDATE invoices SET status='Void' WHERE id=?").run(invoiceId);
+  await assert.rejects(changePayment(db, form({ payment_id: second, amount: "500" }), user), /voided or archived/);
+});
+
 test("recording a payment on a Draft invoice issues it and marks it paid", async () => {
   const { sql, db, user } = database();
   const customerId = await saveRecord(db, "customers", customer, user, "", "");
@@ -1775,7 +1817,7 @@ test("quotation shipments recalculate the KargoDoor charge from the verified siz
   assert.deepEqual(resolveQuotationShipmentCharge(950000, { shipping_charge: 950000, shipping_charge_source: "rate" }, 990000), { cost: 990000, source: "rate" });
 });
 
-test("bank accounts: Ni Hao and KargoDoor tabs, account tags on expenses and cash records", async () => {
+test("bank accounts: Ni Hao and KargoDoor numbers on one page, account tags on expenses and cash records", async () => {
   const { db, sql } = database();
   // Exact Ni Hao 2026 account numbers and the KargoDoor accounts customers pay into.
   assert.deepEqual(nihaoBankAccounts.map((a) => [a.bank, a.accountName, a.accountNumber]), [
@@ -1803,28 +1845,14 @@ test("bank accounts: Ni Hao and KargoDoor tabs, account tags on expenses and cas
   await assert.rejects(mutateFinanceCash(db, new URLSearchParams({ csrf, entry_date: "2026-09-08", entry_type: "Owner Contribution", customer_id: "",
     related_entry_id: "", amount: "5000", reference_number: "", notes: "Wrong", bank_account: "nihao-bdo" })));
 
-  const nihao = await (await financeAccountsPage(db, new URL("https://admin.test/admin/finance/accounts"), "Admin")).text();
-  assert.match(nihao, /aria-current="page">Ni Hao Bank Accounts/);
-  for (const number of ["532600010047", "279-7-27901627-7", "0128 8800 1087"]) assert.match(nihao, new RegExp(number));
-  assert.match(nihao, /KDSEA000005 freight/);
-  assert.match(nihao, /₱25,415\.00/);
-  assert.match(nihao, /paid_to_account=nihao-bdo/);
-  assert.doesNotMatch(nihao, /Tape/);
-
-  const kd = await (await financeAccountsPage(db, new URL("https://admin.test/admin/finance/accounts?tab=kargodoor"), "Admin")).text();
-  assert.match(kd, /aria-current="page">KargoDoor Bank Accounts/);
-  assert.match(kd, /002170017106/);
-  assert.match(kd, /0919 932 3077/);
-  assert.match(kd, /Top up/);
-  assert.match(kd, /Tape/);
-  assert.match(kd, /₱4,900\.00/); // GCash net: 5,000 in − 100 out
+  const accounts = await (await financeAccountsPage("Admin")).text();
+  for (const number of ["532600010047", "279-7-27901627-7", "0128 8800 1087", "002170017106", "0919 932 3077"]) assert.match(accounts, new RegExp(number));
+  assert.doesNotMatch(accounts, /KDSEA000005 freight|Top up|Tape/, "numbers only; the records are on the Money page");
 
   const form = await (await expensesPage(db, new URL("https://admin.test/admin/finance/expenses?new=1&paid_to_account=nihao-sterling&category=Freight%20%2F%20Ni%20Hao%20Cost"), "Admin", "token")).text();
   assert.match(form, /<option value="nihao-sterling" selected>/);
   assert.match(form, /<option value="Freight \/ Ni Hao Cost" selected>/);
   assert.match(form, /value="NIHAO EXPRESS LOGISTICS CORPORATION"/);
-  const viewer = await (await financeAccountsPage(db, new URL("https://admin.test/admin/finance/accounts"), "Viewer", false)).text();
-  assert.doesNotMatch(viewer, /Record payment to Ni Hao/);
 });
 
 test("Malabon message: Lalamove pickup under 2 CBM, delivery offer from 2 CBM, no blank detail lines", () => {
@@ -2087,7 +2115,7 @@ test("₱30 transfer fee is inside every new admin shipping fee (not the website
     .run(randomUUID(), "INV-FEE-1", customerId, shipmentId, 28000, 0, 28000, "Unpaid", "2026-11-02", "2026-11-02", "2026-11-02");
   sql.prepare("INSERT INTO expenses (id, expense_date, category, payee, description, amount, payment_method, tracking_number, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)")
     .run(randomUUID(), "2026-11-02", "Bank / Payment Fees", "GCash", "Transfer fee", 1000, "GCash", "KDSEA900004", "2026-11-02", "2026-11-02");
-  const reports = await (await financeDashboard(db, new URL("https://admin.local/admin/finance/reports?preset=all"), user, new Date("2026-11-02T08:00:00Z"), true, "reports")).text();
+  const reports = await (await financeDashboard(db, new URL("https://admin.local/admin/finance/reports?preset=all"), user, new Date("2026-11-02T08:00:00Z"), true)).text();
   const section = reports.slice(reports.indexOf("<h2>Transfer fees</h2>"));
   assert.match(section, /Collected[^<]*<\/span><strong>₱30\.00/);
   assert.match(section, /Paid[^<]*<\/span><strong>₱10\.00/);
@@ -2241,9 +2269,9 @@ test("proof of payment: upload and replace on a customer payment and an expense,
   assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM payment_proofs WHERE entity_type = 'expense'").get()!.n, 0);
 });
 
-test("Transfer fee: ₱30 split on the shipment, Ni Hao fee merged into its Expenses row, GCash to UnionBank saved once per transfer", async () => {
+test("Transfer fee: ₱30 split on the shipment, Ni Hao fee merged into its Expenses row, money moved saved once per transfer", async () => {
   const { db, sql, user } = database();
-  const { recordGcashTransfer, readTransferFeesPaid, splitFreightCharge, transferFeeSection, transferFeesPaidSummary, lastGcashTransferFee, gcashTransferSection } = await import("../../lib/admin/transfer-fees");
+  const { recordMoneyMove, readTransferFeesPaid, splitFreightCharge, transferFeeSection, transferFeesPaidSummary, moveMoneySection } = await import("../../lib/admin/transfer-fees");
   const { recordNiHaoPayment } = await import("../../lib/admin/nihao-payment");
   const { readShipmentStatement } = await import("../../lib/admin/shipment-statement");
   const { expensesPage } = await import("../../lib/admin/expenses");
@@ -2269,21 +2297,21 @@ test("Transfer fee: ₱30 split on the shipment, Ni Hao fee merged into its Expe
   assert.equal((await readShipmentStatement(db, shipmentId)).profitAfterFees, 17000);
 
   // GCash to UnionBank: one expense per transfer, no tracking number.
-  assert.equal(await lastGcashTransferFee(db), null);
-  const move = new URLSearchParams({ csrf: "t", action: "gcash_to_unionbank", expense_date: "2026-11-03", moved_amount: "2500", amount: "15.00", reference_number: "GC-1", notes: "" });
-  await recordGcashTransfer(db, move, actor);
+  const move = new URLSearchParams({ csrf: "t", action: "move_money", from_account: "kd-gcash", to_account: "kd-unionbank", expense_date: "2026-11-03", moved_amount: "2500", amount: "15.00", reference_number: "GC-1", notes: "" });
+  await recordMoneyMove(db, move, actor);
   const expense = sql.prepare("SELECT * FROM expenses WHERE description LIKE 'Transfer fee: GCash to UnionBank%'").get()!;
   assert.equal(expense.description, "Transfer fee: GCash to UnionBank (moved ₱2,500.00)");
   assert.equal(expense.category, "Bank / Payment Fees");
   assert.equal(expense.amount, 1500);
   assert.equal(expense.paid_from_account, "kd-gcash");
   assert.equal(expense.tracking_number, null);
-  assert.equal(await lastGcashTransferFee(db), 1500);
-  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM activity_log WHERE action = 'gcash_to_unionbank'").get()!.n, 1);
-  assert.match(gcashTransferSection({ path: "/x", csrf: "t", suggestedFee: 1500 }), /value="15\.00"/);
-  await assert.rejects(recordGcashTransfer(db, new URLSearchParams({ ...Object.fromEntries(move), id: "x" }), actor), /Unexpected/);
-  await assert.rejects(recordGcashTransfer(db, new URLSearchParams({ ...Object.fromEntries(move), moved_amount: "-5" }), actor), /amount moved/);
-  await assert.rejects(recordGcashTransfer(db, new URLSearchParams({ ...Object.fromEntries(move), moved_amount: "" }), actor), /amount moved/);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM activity_log WHERE action = 'money_moved'").get()!.n, 1);
+  assert.match(moveMoneySection({ path: "/x", csrf: "t" }), /name="from_account"[\s\S]*name="to_account"/);
+  await assert.rejects(recordMoneyMove(db, new URLSearchParams({ ...Object.fromEntries(move), to_account: "kd-gcash" }), actor), /must be different/);
+  await assert.rejects(recordMoneyMove(db, new URLSearchParams({ ...Object.fromEntries(move), from_account: "nihao-bdo" }), actor), /Choose where/);
+  await assert.rejects(recordMoneyMove(db, new URLSearchParams({ ...Object.fromEntries(move), id: "x" }), actor), /Unexpected/);
+  await assert.rejects(recordMoneyMove(db, new URLSearchParams({ ...Object.fromEntries(move), moved_amount: "-5" }), actor), /amount moved/);
+  await assert.rejects(recordMoneyMove(db, new URLSearchParams({ ...Object.fromEntries(move), moved_amount: "" }), actor), /amount moved/);
 
   // Expenses list: Ni Hao ₱350, its ₱10 fee and the GCash transfer fee are separate rows, counted apart.
   const all = sql.prepare("SELECT * FROM expenses ORDER BY expense_date DESC, created_at DESC").all() as Record<string, unknown>[];
@@ -2305,10 +2333,9 @@ test("Transfer fee: ₱30 split on the shipment, Ni Hao fee merged into its Expe
   assert.match(html, /Transfer fees<\/span><strong>₱25\.00/);
   assert.match(html, /Delivery fees<\/span><strong>₱0\.00/);
   assert.match(html, /Total expenses<\/span><strong>₱375\.00/);
-  assert.match(html, /Moved GCash to UnionBank/);
 });
 
-test("Money In & Out lists every payment, money-in entry and expense with a running balance that ends at Cash on Hand", async () => {
+test("Money page lists every payment, money-in entry and expense with a running balance that ends at Cash on Hand", async () => {
   const { db, sql, user } = database();
   const { readLedger, filterLedger, moneyLedgerPage } = await import("../../lib/admin/money-ledger");
   const { readCashOnHand } = await import("../../lib/admin/finance-cash");
@@ -2323,6 +2350,7 @@ test("Money In & Out lists every payment, money-in entry and expense with a runn
   const cash = sql.prepare("INSERT INTO finance_cash_entries (id, entry_date, entry_type, amount, notes, created_at, updated_at) VALUES (?,?,?,?,?,?,?)");
   cash.run(randomUUID(), "2026-10-16", "Opening Cash Balance", 2500000, "Opening", "2026-10-16", "2026-10-16");
   cash.run(randomUUID(), "2026-10-20", "Customer Reimbursement Due", 10000, "Owed, not cash", "2026-10-20", "2026-10-20");
+  sql.exec("UPDATE finance_cash_entries SET bank_account = 'kd-unionbank'");
   const expense = sql.prepare("INSERT INTO expenses (id, expense_date, category, payee, description, amount, payment_method, tracking_number, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)");
   expense.run(randomUUID(), "2026-09-01", "Marketing", "Printer", "Tarp (paid personally, before opening cash)", 50000, "Cash", null, "2026-09-01", "2026-09-01");
   expense.run(randomUUID(), "2026-11-03", "Freight / Ni Hao Cost", "Ni Hao", "Ni Hao freight cost for KDAIR-900010", 35000, "Bank Transfer", "KDAIR-900010", "2026-11-03T01", "2026-11-03T01");
@@ -2344,7 +2372,7 @@ test("Money In & Out lists every payment, money-in entry and expense with a runn
   assert.equal(filterLedger(rows, { from: "2026-11-01", to: "", show: "", q: "kdair-900010" }).length, 2);
 
   const html = await (await moneyLedgerPage(db, new URL("http://x/admin/finance/ledger"), "Admin", true)).text();
-  assert.match(html, /Money In &amp; Out/);
+  assert.match(html, /<title>Money/);
   assert.match(html, /₱25,411\.00/);
   const csv = await (await moneyLedgerPage(db, new URL("http://x/admin/finance/ledger?show=in&download=csv"), "Admin", true)).text();
   assert.match(csv, /2026-11-03,In,Customer payment,Ledger Tester,Invoice INV-[^,]+,KDAIR-900010,GCash,GCash,GC-7,761\.00,,25761\.00/);
@@ -2359,8 +2387,8 @@ test("admin pages allow same-origin fetch so the Leads count in the menu can loa
 
 test("Account balances: UnionBank, GCash and Cash each keep their own running balance; transfers move money between them", async () => {
   const { db, sql, user } = database();
-  const { readLedger, walletBalances, walletBalancesSection, moneyLedgerPage, walletOf } = await import("../../lib/admin/money-ledger");
-  const { recordGcashTransfer } = await import("../../lib/admin/transfer-fees");
+  const { readLedger, walletBalances, balancesSection, moneyLedgerPage, walletOf } = await import("../../lib/admin/money-ledger");
+  const { recordMoneyMove } = await import("../../lib/admin/transfer-fees");
   const { readCashOnHand } = await import("../../lib/admin/finance-cash");
   const { shipmentPaymentSection } = await import("../../lib/admin/shipment-payment");
   const actor = { id: user, name: "Admin", email: "admin@example.test", role: "admin" as const };
@@ -2391,8 +2419,8 @@ test("Account balances: UnionBank, GCash and Cash each keep their own running ba
   expense.run(randomUUID(), "2026-11-02", "Freight / Ni Hao Cost", "Ni Hao", "KDAIR-362870", 70000, "GCash", null, "2026-11-02", "2026-11-02");
   expense.run(randomUUID(), "2026-11-02", "Freight / Ni Hao Cost", "Ni Hao", "KDSEA000006", 60000, "Other", null, "2026-11-02", "2026-11-02");
 
-  await recordGcashTransfer(db, new URLSearchParams({ csrf: "t", action: "gcash_to_unionbank", expense_date: "2026-11-03", moved_amount: "200.00", amount: "15.00", reference_number: "", notes: "" }), actor);
-  await recordGcashTransfer(db, new URLSearchParams({ csrf: "t", action: "gcash_to_unionbank", expense_date: "2026-11-03", moved_amount: "10.00", amount: "", reference_number: "", notes: "" }), actor);
+  await recordMoneyMove(db, new URLSearchParams({ csrf: "t", action: "move_money", from_account: "kd-gcash", to_account: "kd-unionbank", expense_date: "2026-11-03", moved_amount: "200.00", amount: "15.00", reference_number: "", notes: "" }), actor);
+  await recordMoneyMove(db, new URLSearchParams({ csrf: "t", action: "move_money", from_account: "kd-gcash", to_account: "kd-unionbank", expense_date: "2026-11-03", moved_amount: "10.00", amount: "", reference_number: "", notes: "" }), actor);
   assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM account_transfers").get()!.n, 2);
   assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM expenses WHERE category = 'Bank / Payment Fees'").get()!.n, 1, "no fee, no expense");
 
@@ -2406,7 +2434,7 @@ test("Account balances: UnionBank, GCash and Cash each keep their own running ba
   assert.equal(total, 2820000 + 7500 + 60000 - 60000);
   assert.equal(BigInt(total), (await readCashOnHand(db, "2026-11-30")).total, "transfers don't change Cash on Hand");
 
-  const section = await walletBalancesSection(db);
+  const section = balancesSection(rows, "2026-10-16");
   assert.match(section, /1 record needs an account/);
   assert.match(section, /href="\/admin\/finance\/ledger\?account=untagged"/);
   const gcash = await (await moneyLedgerPage(db, new URL("http://x/admin/finance/ledger?account=kd-gcash"), "Admin", true)).text();
@@ -2418,6 +2446,13 @@ test("Account balances: UnionBank, GCash and Cash each keep their own running ba
   assert.match(csv, /2026-11-03,In,Transfer,,Moved from GCash,,,UnionBank,,10\.00,,28200\.00/);
   const all = await (await moneyLedgerPage(db, new URL("http://x/admin/finance/ledger"), "Admin", true)).text();
   assert.match(all, /Not tagged \(1\)/);
+
+  // Paying the owners back moves money from UnionBank to Owners; it is not an expense.
+  await recordMoneyMove(db, new URLSearchParams({ csrf: "t", action: "move_money", from_account: "kd-unionbank", to_account: "cash", expense_date: "2026-11-04", moved_amount: "500", amount: "", reference_number: "", notes: "" }), actor);
+  const after = walletBalances((await readLedger(db, "2026-11-30")).rows);
+  assert.equal(after.byWallet["kd-unionbank"], 2820000 - 50000);
+  assert.equal(after.byWallet.cash, 60000 + 50000);
+  assert.equal(after.total, total);
 
   const box = shipmentPaymentSection({ path: "/admin/shipments", csrf: "t", shipmentId: randomUUID(), canWrite: true, billing: { invoiceId: null, invoiceNumber: null, status: null, total: 1000, paid: 0, lastPaymentDate: null } });
   assert.match(box, /Bank Transfer \(UnionBank\)/);
@@ -2495,7 +2530,7 @@ test("Invoices list: KargoDoor charge, ₱30 transfer fee and delivery fee in th
 
 test("Costs paid before the opening cash count under Cash (owners), which goes negative; columns Date, Category, Customer / Payee, Description, Account", async () => {
   const { db, sql } = database();
-  const { readLedger, walletBalances, walletBalancesSection, moneyLedgerPage } = await import("../../lib/admin/money-ledger");
+  const { readLedger, walletBalances, balancesSection, moneyLedgerPage } = await import("../../lib/admin/money-ledger");
   sql.prepare("INSERT INTO finance_cash_entries (id, entry_date, entry_type, amount, notes, bank_account, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)")
     .run(randomUUID(), "2026-10-16", "Opening Cash Balance", 2500000, "Opening", "kd-unionbank", "2026-10-16", "2026-10-16");
   const expense = sql.prepare("INSERT INTO expenses (id, expense_date, category, payee, description, amount, payment_method, paid_from_account, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)");
@@ -2507,9 +2542,9 @@ test("Costs paid before the opening cash count under Cash (owners), which goes n
   assert.equal(byWallet.cash, -293000, "owners paid ₱2,930 before opening: KargoDoor owes them");
   assert.equal(byWallet["kd-gcash"], -70000, "only the KargoDoor GCash payment after opening");
   assert.equal(byWallet["kd-unionbank"], 2500000);
-  const cards = await walletBalancesSection(db);
-  assert.match(cards, /-₱2,930\.00|₱-2,930\.00|\(₱2,930\.00\)|−₱2,930\.00/);
-  assert.match(cards, /Pay it back from UnionBank/);
+  const cards = balancesSection(rows, "2026-10-16");
+  assert.match(cards, /Owed to owners<\/span><strong>₱2,930\.00/);
+  assert.match(cards, /UnionBank \+ GCash<\/span><strong>₱24,300\.00/, "owner costs are not taken out of the money we have");
   const gcashTab = await (await moneyLedgerPage(db, new URL("http://x/admin/finance/ledger?account=kd-gcash"), "Admin", true)).text();
   assert.doesNotMatch(gcashTab, /DTI Registration|Tarpaulin/);
   const cashTab = await (await moneyLedgerPage(db, new URL("http://x/admin/finance/ledger?account=cash"), "Admin", true)).text();
