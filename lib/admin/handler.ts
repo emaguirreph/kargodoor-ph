@@ -38,13 +38,14 @@ import { financeDashboard } from "./finance-summary";
 import { financeCsv } from "./finance-report";
 import { expensesPage, mutateExpense } from "./expenses";
 import { moneyLedgerPage } from "./money-ledger";
+import { recommendVehicle } from "./delivery-vehicle";
 import { deliveryPaymentSection, readDeliveryPayment, recordDeliveryPayment } from "./delivery-payment";
 import { financeCashPage, mutateFinanceCash } from "./finance-cash";
 import { financeAccountsPage } from "./finance-accounts";
 import { saveRecord, archiveOrCancelRecord } from "./data";
 import { page, esc, pesos, input, select, hidden, niHaoSourceTag } from "./ui";
 import { dashboard, finance, activity, recordActivity, saveStaffFollowUp } from "./reports";
-import { moneyRow, shipmentNextStep, shipmentTabs, shipmentViewCss } from "./shipment-view";
+import { moneyRow, shipmentNextStep, shipmentViewCss } from "./shipment-view";
 import { isMeetingAction, mutateMeeting } from "./meetings";
 import { createPortal, disablePortal, portalFor, portalStatus, resetPortal } from "./customer-portal";
 import { checkEmailCode, emailVerificationSection, readEmailVerification, resendSender, sendEmailCode } from "./email-verification";
@@ -64,10 +65,11 @@ import { arrivalWindow, arrivalWindowDone, formatArrivalWindow, shortArrivalWind
 import { readShipmentStatement, shipmentStatementPdf, shipmentsLedgerCsv, statementFilename } from "./shipment-statement";
 import { autoDraftInvoice } from "./billing";
 import { readShipmentBilling, readShipmentPayments, recordShipmentPayment, shipmentPaymentSection, shipmentPaymentsList } from "./shipment-payment";
-import { readTransferFeesPaid, recordGcashTransfer, splitFreightCharge, transferFeeSection, transferFeesPaidSummary } from "./transfer-fees";
+import { readTransferFeesPaid, recordGcashTransfer, splitFreightCharge, transferFeeSection } from "./transfer-fees";
 import { proofCell, proofCss, readProofs } from "./payment-proof";
 import { detachForm } from "./detached-form";
-import { niHaoDetailsBox, niHaoDetailsCss, readNiHaoDetails, saveNiHaoDetails, takeNiHaoDetails } from "./nihao-details";
+import { niHaoDetailsBox, niHaoDetailsCss, niHaoTrackingField, readNiHaoDetails, saveNiHaoDetails, takeNiHaoDetails } from "./nihao-details";
+import { savedNumbers } from "./nihao-upload";
 import { clientSourceFields, clientSourceSection, readCustomerSource, recordReferralPayment, shipmentSourceLines } from "./partner-split";
 
 /** Ni Hao cost input with the system estimate shown under it. Clearing the box saves the estimate. */
@@ -285,9 +287,11 @@ html body .admin-content section.compact-record-form select{appearance:none;-web
 /* Compact: short fields share a row, small gaps, small help text. */
 .compact-record-form .shipment-card .grid,.compact-record-form .shipment-money .grid{gap:8px 12px}
 .compact-record-form>form>.grid,.shipment-money-row{gap:10px}
-@media(min-width:761px){.shipment-card .grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:761px){.shipment-card .grid{grid-template-columns:repeat(3,minmax(0,1fr))}.shipment-card .shipment-identity{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:1100px){.shipment-card .shipment-identity{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.shipment-identity+.grid{margin-top:8px}
 @container(min-width:640px){.compact-record-form .shipment-money .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
-.compact-record-form .shipment-money :is(#customer-payment,#nihao-details) .grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.compact-record-form .shipment-money #customer-payment .grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .shipment-card{padding:12px 14px}.shipment-card>h3{margin-bottom:8px;font-size:1.06rem}
 .shipment-card-part{margin-top:10px;padding:10px 12px}.shipment-card-part>h4{margin-bottom:6px;font-size:1rem}
 .shipment-customer-line>h3,.shipment-customer-line>.shipment-customer-name{display:inline-block;margin:0 12px 0 0;font-size:1.06rem}
@@ -424,6 +428,7 @@ const labels: Record<string, string> = {
   cargo_quantity: "Units",
   payment_status: "Payment status",
   nihao_payment: "Ni Hao payment",
+  nihao_tracking: "Ni Hao tracking",
   cbm: "Declared CBM",
   weight_kg: "Declared weight (kg)",
   supplier_waybill_number: "Supplier waybill number",
@@ -1373,14 +1378,16 @@ export async function handleAdmin(
         /*
          * SHIPMENT IDENTITY
          */
-        // Three columns: Tracking number | Service type | Origin warehouse,
-        // Customer cargo description | Item | Category. Quotation-linked shipments use the quotation's cargo.
+        // First row: Tracking number | Ni Hao tracking no. | Service type | Origin warehouse.
+        // Then three columns: Customer cargo description | Item | Category. Quotation-linked shipments use the quotation's cargo.
         const warehouseField = select("china_warehouse", "Origin warehouse", record, warehouses);
-        const shipmentFields =
+        const niHaoDetails = await readNiHaoDetails(db, String(id ?? ""));
+        const identityFields =
           `<div class="shipment-box-field"><span>Tracking Number</span><output>${id ? esc(record.tracking_number || "Assigned automatically when you save") : "Assigned automatically when you save."}</output></div>` +
+          niHaoTrackingField(niHaoDetails, canWrite) +
           select("service_type", "Service type", record, ["Sea Freight", "Air Freight"]) +
-          warehouseField +
-          (record.source_quotation_id ? "" : manualCargoFields(record));
+          warehouseField;
+        const cargoFields = record.source_quotation_id ? "" : manualCargoFields(record);
 
         /*
          * PUBLIC TRACKING REMARKS
@@ -1560,7 +1567,7 @@ export async function handleAdmin(
         const niHaoDetailsCard = niHaoDetailsBox({
           shipmentId: String(id ?? ""),
           record,
-          details: await readNiHaoDetails(db, String(id ?? "")),
+          details: niHaoDetails,
           customerName: niHaoCustomer?.full_name ?? "",
           csrf: csrfToken(env, user.id, path),
           canWrite,
@@ -1661,7 +1668,8 @@ export async function handleAdmin(
           <div class="wide shipment-card">
             <h3>2. Shipment</h3>
             ${cargoNote}
-            <div class="grid">${shipmentFields}</div>
+            <div class="grid shipment-identity">${identityFields}</div>
+            ${cargoFields ? `<div class="grid">${cargoFields}</div>` : ""}
             <div class="shipment-card-part"><h4>Where and when</h4><div class="grid">${whereWhenFields}</div></div>
             <div class="shipment-card-part"><h4>Measurements</h4><div class="grid">${measurementFields}</div></div>
           </div>
@@ -1985,7 +1993,6 @@ export async function handleAdmin(
         return { billing, niHaoPaid: Boolean(niHao), customer: customer + (customerPaid ? "" : editLink), nihao: nihao + (niHao ? "" : editLink.replace("#customer-payment", "#nihao-payment")) };
       })() : null;
 
-      const transferFeesPaid = entity === "shipments" ? await readTransferFeesPaid(db, record.tracking_number) : [];
       const deliveryPaid = entity === "shipments" ? await readDeliveryPayment(db, record.tracking_number) : null;
 
       const shipmentDetails = entity === "shipments" ? (() => {
@@ -1999,6 +2006,16 @@ export async function handleAdmin(
 
         const size = (cbm: unknown, kg: unknown) =>
           [cbm ? `${esc(cbm)} CBM` : "", kg ? `${esc(kg)} kg` : ""].filter(Boolean).join(" · ");
+        const recommended = recommendVehicle({
+          cbm: record.cbm,
+          weightKg: record.weight_kg,
+          verifiedCbm: record.verified_cbm,
+          verifiedWeightKg: record.verified_weight_kg,
+          grossDimensions: record.gross_dimensions,
+        });
+        const vehicle = recommended
+          ? `<strong>${esc(recommended.vehicle)}</strong><small class="muted" style="display:block">${esc(recommended.reason)}</small>`
+          : '<span class="muted">Shows once the CBM or weight is entered</span>';
         const shipment = [
           shipmentDetail("Status", `<span class="status-pill">${esc(status) || "—"}</span>`),
           shipmentDetail("Service type", esc(record.service_type) || "—"),
@@ -2025,57 +2042,22 @@ export async function handleAdmin(
             : []),
           shipmentDetail("Declared CBM / weight", size(record.cbm, record.weight_kg) || "—"),
           shipmentDetail("Verified CBM / weight", size(record.verified_cbm, record.verified_weight_kg) || '<span class="muted">Waiting for Malabon measurement</span>'),
+          shipmentDetail("Recommended vehicle", vehicle),
         ].join("");
 
         const split = splitFreightCharge(record.shipping_charge, record.transfer_fee_collected);
-        const discounted = Number(record.discount_amount ?? 0) > 0;
         const niHaoCost = `${money("nihao_cost")} ${record.nihao_cost === null ? "" : niHaoSourceTag(record.nihao_cost_source)}`;
         const hasDelivery = Number(record.delivery_charge || 0) > 0 || Boolean(deliveryPaid);
         const customerTotal = paymentSummary && (paymentSummary.billing.invoiceId || record.shipping_charge !== null)
           ? pesos(paymentSummary.billing.total)
           : "Not entered";
-        const moneyIn = [
-          ...(discounted && record.shipping_charge !== null
-            ? [
-                moneyRow("KargoDoor fee before discount", pesos(Number(record.shipping_charge) + Number(record.discount_amount))),
-                moneyRow(discountLabel(record.discount_percent), `<span style="color:#1d6b3a">− ${esc(pesos(record.discount_amount))}</span>`),
-              ]
-            : []),
-          ...(Number(record.additional_fee ?? 0) > 0
-            ? [moneyRow(String(record.additional_fee_label || "Additional fee"), `${esc(pesos(record.additional_fee))} <small class="muted">customer pays, on the invoice</small>`)]
-            : []),
-          ...(split.fee > 0 && record.shipping_charge !== null
-            ? [
-                moneyRow("KargoDoor base fee", pesos(split.base)),
-                moneyRow("Transfer fee", `${pesos(split.fee)} <small class="muted">covers bank fees</small>`),
-              ]
-            : []),
-          moneyRow(split.fee > 0 ? "KargoDoor shipping fee (customer sees)" : "KargoDoor freight charge", `${money("shipping_charge")} ${chargeSourceTag(record.shipping_charge_source)}`),
-          ...(hasDelivery ? [moneyRow("Delivery charge", money("delivery_charge"))] : []),
-          moneyRow("Customer pays us", customerTotal, true),
-          moneyRow("Customer payment", paymentSummary?.customer ?? (esc(record.payment_status) || "—")),
-        ].join("");
-        const moneyOut = [
-          moneyRow("Ni Hao freight cost", niHaoCost),
-          moneyRow("Ni Hao payment", paymentSummary?.nihao ?? "—"),
-          ...(split.fee > 0 || transferFeesPaid.length
-            ? [moneyRow("Transfer fees paid", transferFeesPaid.length
-                ? `${esc(transferFeesPaidSummary(transferFeesPaid))} <small class="muted">in Expenses</small>`
-                : '<span class="muted">None saved yet</span>')]
-            : []),
-          ...(hasDelivery
-            ? [
-                moneyRow("Delivery paid to rider", deliveryPaid
-                  ? `${pesos(deliveryPaid.amount)} <small class="muted">${esc(deliveryPaid.payee || "rider")} · ${esc(deliveryPaid.date)} · in Expenses</small>`
-                  : `<span class="muted">Not saved yet</span>${canWrite && !record.archived_at ? ` <a href="${path}?id=${esc(id)}&edit=1#delivery-payment" title="Record in Edit shipment">Record</a>` : ""}`),
-              ]
-            : []),
-        ].join("");
-
-        // The short version on Overview; every line of it is broken down on the Money tab.
+        // The short version only (Em, 2026-12-22); the full numbers are in Edit shipment, the invoice and Finance.
         const moneyShort = [
           moneyRow("Customer pays us", customerTotal, true),
-          ...(hasDelivery ? [moneyRow("Delivery charge", `${money("delivery_charge")} <small class="muted">for the rider</small>`)] : []),
+          ...(hasDelivery ? [moneyRow("Delivery charge", `${money("delivery_charge")} <small class="muted">for the rider</small>`),
+            moneyRow("Delivery paid to rider", deliveryPaid
+              ? `${pesos(deliveryPaid.amount)} <small class="muted">${esc(deliveryPaid.payee || "rider")} · ${esc(deliveryPaid.date)}</small>`
+              : `<span class="muted">Not saved yet</span>${canWrite && !record.archived_at ? ` <a href="${path}?id=${esc(id)}&edit=1#delivery-payment" title="Record in Edit shipment">Record</a>` : ""}`)] : []),
           moneyRow("Customer payment", paymentSummary?.customer ?? "—"),
           moneyRow("We pay Ni Hao", niHaoCost),
           moneyRow("Ni Hao payment", paymentSummary?.nihao ?? "—"),
@@ -2085,31 +2067,17 @@ export async function handleAdmin(
           moneyRow("Our margin", marginValue, record.nihao_cost !== null),
           shipmentSourceLines(customerSource, moneyRow),
         ].join("");
-        const profit = [
-          moneyRow("Freight margin", marginValue, record.nihao_cost !== null),
-          shipmentSourceLines(customerSource, moneyRow),
-        ].join("");
         const invoiceButtons = canWrite ? `
           <div class="sv-buttons">
             <a class="sv-btn" href="/admin/invoices?new=1&shipment_id=${esc(id)}">Create or view invoice</a>
             <a class="sv-btn" href="/admin/shipments?id=${esc(id)}&amp;statement=pdf">Download statement (PDF)</a>
           </div>` : "";
 
-        return {
-          overview: `
-            <div class="sv-grid">
-              <section><h2>Shipment and cargo</h2><dl class="sv-list">${shipment}</dl></section>
-              <section><h2>Money</h2>${moneyShort}${invoiceButtons}</section>
-            </div>`,
-          money: `
-            <div class="sv-grid sv-grid-even">
-              <section><h2>Money in: customer pays us</h2>${moneyIn}</section>
-              <div class="sv-stack">
-                <section><h2>Money out: what we pay</h2>${moneyOut}</section>
-                <section><h2>Our profit</h2>${profit}${invoiceButtons}</section>
-              </div>
-            </div>`,
-        };
+        return `
+          <div class="sv-grid">
+            <section><h2>Shipment and cargo</h2><dl class="sv-list">${shipment}</dl></section>
+            <section><h2>Money</h2>${moneyShort}${invoiceButtons}</section>
+          </div>`;
       })() : null;
 
       const customerDetails = entity === "customers" ? (() => {
@@ -2296,8 +2264,8 @@ export async function handleAdmin(
           ["supplier-instructions", "Supplier Instructions", instructionMessage],
           ["once-shipped", "Once Shipped: Send Us the Courier Details", onceShippedMessage()],
         ];
-        const category = (heading: string, note: string, list: string) =>
-          `<details class="sv-messages"><summary>${esc(heading)}</summary><div><p class="muted">${esc(note)}</p>${list}</div></details>`;
+        const category = (heading: string, note: string, list: string, open = false) =>
+          `<details class="sv-messages"${open ? " open" : ""}><summary>${esc(heading)}</summary><div><p class="muted">${esc(note)}</p>${list}</div></details>`;
 
         return `<section>
           <h2>Customer messages</h2>
@@ -2312,7 +2280,7 @@ export async function handleAdmin(
             messages,
             openKey: notificationKeyFor(record.status, record.service_type),
             ariaLabelSuffix: "status notification",
-          }))}
+          }), true)}
           ${category("3. Ni Hao warehouse addresses", "Warehouse addresses, ready to copy. This shipment's warehouse is open.", messageList({
             groupId: `nihao-addresses-${id}`,
             messages: nihaoAddressBook().map(([warehouse, address]) => [warehouse.replace(/\W+/g, "-").toLowerCase(), warehouse, address]),
@@ -2360,18 +2328,9 @@ export async function handleAdmin(
                 <p><b>Next step:</b> ${esc(next.text)}</p>
                 ${canWrite ? `<a class="sv-btn sv-btn-main" href="${path}?id=${esc(id)}&edit=1">Edit shipment</a>` : ""}
               </div>
-              ${shipmentTabs([
-                { key: "overview", label: "Overview", body: shipmentDetails.overview },
-                { key: "money", label: "Money", body: shipmentDetails.money },
-                ...(canWrite ? [
-                  { key: "notifications", label: "Notifications", body: customerNotifications },
-                  {
-                    key: "activity",
-                    label: "Activity",
-                    body: `<section><h2>Latest changes</h2>${await recordActivity(db, id)}<div class="sv-buttons">${activityLink("See the full activity log")}</div></section>`,
-                  },
-                ] : []),
-              ])}
+              ${shipmentDetails}
+              ${customerNotifications}
+              ${canWrite ? `<section><details class="sv-messages"><summary>Latest changes</summary><div>${await recordActivity(db, id)}</div></details></section>` : ""}
               <div class="sv-foot">
                 ${canWrite ? `<a class="sv-btn" href="/admin/shipments?id=${esc(id)}&amp;statement=pdf">Download PDF</a>${activityLink("View activity")}` : ""}
                 ${canDeleteAdmin(user) ? `<a class="sv-archive" href="${path}?id=${esc(id)}&archive=1">Archive shipment</a>` : ""}
@@ -2573,6 +2532,7 @@ export async function handleAdmin(
                 s.tracking_number,
                 c.customer_code,
                 c.full_name,
+                (SELECT n.nihao_tracking FROM shipment_nihao_details n WHERE n.shipment_id = s.id) AS nihao_tracking,
                 ${cargoItemSql} AS cargo_item,
                 ${cargoCategorySql.item} AS cargo_category_item,
                 ${cargoCategorySql.group} AS cargo_category_group,
@@ -2617,6 +2577,7 @@ export async function handleAdmin(
         : [
             "customer_code",
             "full_name",
+            "nihao_tracking",
             "cargo_item",
             "cargo_category",
             "list_weight",
@@ -2631,6 +2592,8 @@ export async function handleAdmin(
         row.cargo_category = cargoCategory(row.cargo_category_item, row.cargo_category_group);
         const window = arrivalWindowDone(row.status) ? null : arrivalWindow(row.service_type, row.warehouse_received_date);
         row.arrival_window = window ? shortArrivalWindow(window) : null;
+        // Several Ni Hao packages on one shipment: one number per line.
+        row.nihao_tracking = savedNumbers(row.nihao_tracking as string | null).join("\n");
         row.list_weight = listNumber(row.list_weight_kg, " kg");
         row.list_cbm_text = listNumber(row.list_cbm, "");
       }
@@ -2640,7 +2603,7 @@ export async function handleAdmin(
       rows.length
         ? `
           ${entity === "customers" && rows.length > 10 ? `<input id="customer-list-expand" class="customer-list-expand" type="checkbox"><style>.customer-list-expand{position:absolute;inline-size:1px;block-size:1px;opacity:0}.customer-list-expand:not(:checked)~.table tr.customer-list-extra{display:none}.customer-list-expand:checked~.customer-list-show-more .more{display:none}.customer-list-expand:not(:checked)~.customer-list-show-more .less{display:none}</style>` : ""}
-          ${entity === "shipments" ? `<style>.shipment-list td:nth-child(1),.shipment-list td:nth-child(7),.shipment-list td:nth-child(8){white-space:nowrap}.shipment-list tr.shipment-row{cursor:pointer}.shipment-list tr.shipment-row:hover td{background:#f1f7ff}.shipment-list tr.shipment-row:focus-visible{outline:3px solid #0099cf;outline-offset:-3px}</style><script src="/admin-row-link.js" defer></script>` : ""}
+          ${entity === "shipments" ? `<style>.shipment-list td:nth-child(1),.shipment-list td:nth-child(8),.shipment-list td:nth-child(9){white-space:nowrap}.shipment-list td:nth-child(3){white-space:pre}.shipment-list tr.shipment-row{cursor:pointer}.shipment-list tr.shipment-row:hover td{background:#f1f7ff}.shipment-list tr.shipment-row:focus-visible{outline:3px solid #0099cf;outline-offset:-3px}</style><script src="/admin-row-link.js" defer></script>` : ""}
           <div class="table${entity === "shipments" ? " shipment-list" : ""}">
             <table>
               <thead>

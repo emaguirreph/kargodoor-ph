@@ -86,8 +86,17 @@ export function niHaoCopyText(details: Partial<NiHaoDetails> | null, record: Rec
 const kb = (size: number | null) => (size ? `${Math.max(1, Math.round(size / 1024)).toLocaleString("en-US")} KB` : "");
 
 /**
+ * Ni Hao's tracking number, shown beside the KargoDoor tracking number in the
+ * Shipment part of the form. It is the only input with this name and saves
+ * with the other Ni Hao details (see takeNiHaoDetails).
+ */
+export function niHaoTrackingField(details: NiHaoDetails | null, canWrite: boolean) {
+  return `<label>Ni Hao tracking no.<input name="nihao_tracking" type="text" value="${esc(details?.nihao_tracking ?? "")}" maxlength="80" placeholder="2610040014-1"${canWrite ? "" : " readonly"}><small class="muted" style="display:block">From Ni Hao's paper. Used to match Ni Hao's export.</small></label>`;
+}
+
+/**
  * The Ni Hao details card for the Edit shipment form. `inline` goes inside the
- * form (its four fields save with Save shipment); `form` is the separate
+ * form (its three fields save with Save shipment; the tracking number is niHaoTrackingField); `form` is the separate
  * upload form, placed after the main form (see detachForm).
  */
 export function niHaoDetailsBox(options: { shipmentId: string; record: RecordData; details: NiHaoDetails | null; customerName: string; csrf: string; canWrite: boolean; uploaded?: boolean; supplierFields?: string }) {
@@ -109,7 +118,7 @@ export function niHaoDetailsBox(options: { shipmentId: string; record: RecordDat
     ${options.uploaded ? `<p class="notice" role="status">Ni Hao file uploaded.</p>` : ""}
     <p class="muted">From Ni Hao's paper. Amount = Ni Hao freight cost above. CBM and weight = Verified CBM and weight. Saved with <strong>Save shipment</strong>.</p>
     <div class="grid">${field("nihao_no", "Ni Hao No.", 'maxlength="40" placeholder="9945"')}${field("nihao_doc_no", "Ni Hao Doc No. (optional)", 'maxlength="40" placeholder="0040385"')}
-    ${field("nihao_date", "Ni Hao date", 'type="date"')}${field("nihao_tracking", "Ni Hao Tracking No.", 'maxlength="80" placeholder="2610040014-1"')}</div>
+    ${field("nihao_date", "Ni Hao date", 'type="date"')}</div>
     ${options.supplierFields ? `<details class="nihao-supplier-more"${record.supplier_waybill_number || record.supplier_courier ? " open" : ""}><summary>Supplier waybill &amp; courier (optional)</summary><div class="grid">${options.supplierFields}</div></details>` : ""}
     ${shipmentId ? `<div class="nihao-file-row">${fileLine}${upload.inline}</div>` : `<p class="muted">Save the shipment first, then upload Ni Hao's file.</p>`}
     ${shipmentId ? `<pre hidden id="${copyId}">${esc(niHaoCopyText(details, record, options.customerName))}</pre>
