@@ -1,6 +1,6 @@
 import { paymentInstructions } from "../../lib/admin/customer-messages";
 import { financeAccountsPage } from "../../lib/admin/finance-accounts";
-import { niHaoCopyText, niHaoDetailsBox, niHaoFileResponse, readNiHaoDetails, readNiHaoFile, saveNiHaoDetails, saveNiHaoFile, takeNiHaoDetails } from "../../lib/admin/nihao-details";
+import { niHaoCopyText, niHaoDetailsBox, niHaoFileResponse, niHaoTrackingField, readNiHaoDetails, readNiHaoFile, saveNiHaoDetails, saveNiHaoFile, takeNiHaoDetails } from "../../lib/admin/nihao-details";
 import { kargodoorBankAccounts, nihaoBankAccounts } from "../../lib/admin/bank-accounts";
 import { mutateFinanceCash } from "../../lib/admin/finance-cash";
 import type { D1Database } from "@cloudflare/workers-types";
@@ -2135,6 +2135,12 @@ test("Ni Hao details on Edit shipment: No. 9945 for KDSEA000006, copy text uses 
   const box = niHaoDetailsBox({ shipmentId, record: record as never, details: await readNiHaoDetails(db, shipmentId), customerName: "Archie Aguirre", csrf: "token", canWrite: true });
   assert.match(box.inline, /<h4>Ni Hao details<\/h4>/);
   assert.match(box.inline, /name="nihao_no" value="9945"/);
+  // The tracking number sits beside the KargoDoor number instead, so the form carries it exactly once.
+  assert.doesNotMatch(box.inline, /name="nihao_tracking"/);
+  const trackingField = niHaoTrackingField(await readNiHaoDetails(db, shipmentId), true);
+  assert.match(trackingField, /name="nihao_tracking" type="text" value="2610040014-1"/);
+  assert.doesNotMatch(trackingField, /readonly/);
+  assert.match(niHaoTrackingField(null, false), /name="nihao_tracking" type="text" value="" [^>]*readonly/);
   assert.match(box.inline, /photo\.jpg/);
   assert.match(box.inline, /href="\/admin\/shipments\/nihao-file\?id=/);
   assert.match(box.inline, /<input form="nihao-file-form" type="file" name="file"/);
