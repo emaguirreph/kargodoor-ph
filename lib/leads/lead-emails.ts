@@ -294,6 +294,17 @@ export async function sendLeadMessageOnce(db: D1Database, leadId: string, key: L
   return true;
 }
 
+/** Date of the last automatic email each lead got ("Dec 22"), for the Leads list. */
+export async function automaticEmailsSent(db: D1Database, since: string): Promise<Map<string, string>> {
+  try {
+    const rows = (await db.prepare("SELECT lead_id, MAX(created_at) AS at FROM lead_emails WHERE status='sent' AND error IS NULL AND created_at>=? GROUP BY lead_id").bind(since).all<{ lead_id: string; at: string }>()).results;
+    return new Map(rows.map((row) => [row.lead_id, new Date(row.at).toLocaleDateString("en-US", { timeZone: "Asia/Manila", month: "short", day: "numeric" })]));
+  } catch (error) {
+    if (missingTable(error)) return new Map();
+    throw error;
+  }
+}
+
 /** One line per automatic email, for the lead's admin page. */
 export async function leadEmailStatus(db: D1Database, leadId: string): Promise<string[]> {
   try {
