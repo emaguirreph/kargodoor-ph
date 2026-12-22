@@ -79,8 +79,9 @@ export function shipmentWhere(filters: ShipmentFilters) {
     parts.push(`(instr(lower(s.tracking_number), lower(?)) > 0
       OR instr(lower(COALESCE(s.cargo_code, '')), lower(?)) > 0
       OR instr(lower(c.full_name), lower(?)) > 0
-      OR instr(lower(c.customer_code), lower(?)) > 0)`);
-    bindings.push(filters.q, filters.q, filters.q, filters.q);
+      OR instr(lower(c.customer_code), lower(?)) > 0
+      OR EXISTS (SELECT 1 FROM shipment_nihao_details n WHERE n.shipment_id = s.id AND instr(lower(n.nihao_tracking), lower(?)) > 0))`);
+    bindings.push(filters.q, filters.q, filters.q, filters.q, filters.q);
   }
   if (filters.customer) { parts.push("s.customer_id = ?"); bindings.push(filters.customer); }
   for (const clause of [

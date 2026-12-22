@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import type { D1Database } from "@cloudflare/workers-types";
 import type { AdminEnv } from "../../lib/admin/security";
+import { readShipmentFilters, shipmentWhere } from "../../lib/admin/shipment-list";
 import { kdoorCode, niHaoUploadRequest, parseCsv, planNiHaoUpload, readNiHaoExport, type LinkShipment } from "../../lib/admin/nihao-upload";
 
 const head = '"Customer","Tracking Number","Container Code","China Received Date","PH Warehouse Received Date","Box Label","Courier Number","Weight (kg)","CBM","Description","Package","Client Remarks","Length","Width","Height","Packages in Warehouse","Status"';
@@ -136,6 +137,17 @@ test("preview saves nothing; confirm saves only the Ni Hao number and logs it", 
   // A second package is added after the first; the other Ni Hao details stay.
   await confirm(`${id(1)}|9000000004|9000000001`, `${id(1)}|9000000005|9000000001`);
   assert.deepEqual(details()[0], { shipment_id: id(1), nihao_no: "77", nihao_tracking: "9000000001, 9000000004, 9000000005" });
+});
+
+test("Shipments search finds a Ni Hao tracking number", () => {
+  const { sql, id } = setup();
+  const find = (q: string) => {
+    const where = shipmentWhere(readShipmentFilters(new URLSearchParams({ q })));
+    return sql.prepare(`SELECT s.id FROM shipments s JOIN customers c ON c.id = s.customer_id WHERE s.archived_at IS NULL ${where.sql} ORDER BY s.id`).all(...(where.bindings as never[])).map((row) => row.id);
+  };
+  assert.deepEqual(find("9000000001"), [id(1)]);
+  assert.deepEqual(find("9999"), []);
+  assert.deepEqual(find("KDSEA-000002"), [id(2)]);
 });
 
 test("viewers, old forms and wrong files are refused", async () => {

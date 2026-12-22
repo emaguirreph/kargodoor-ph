@@ -69,6 +69,7 @@ import { readTransferFeesPaid, recordGcashTransfer, splitFreightCharge, transfer
 import { proofCell, proofCss, readProofs } from "./payment-proof";
 import { detachForm } from "./detached-form";
 import { niHaoDetailsBox, niHaoDetailsCss, niHaoTrackingField, readNiHaoDetails, saveNiHaoDetails, takeNiHaoDetails } from "./nihao-details";
+import { savedNumbers } from "./nihao-upload";
 import { clientSourceFields, clientSourceSection, readCustomerSource, recordReferralPayment, shipmentSourceLines } from "./partner-split";
 
 /** Ni Hao cost input with the system estimate shown under it. Clearing the box saves the estimate. */
@@ -427,6 +428,7 @@ const labels: Record<string, string> = {
   cargo_quantity: "Units",
   payment_status: "Payment status",
   nihao_payment: "Ni Hao payment",
+  nihao_tracking: "Ni Hao tracking",
   cbm: "Declared CBM",
   weight_kg: "Declared weight (kg)",
   supplier_waybill_number: "Supplier waybill number",
@@ -2530,6 +2532,7 @@ export async function handleAdmin(
                 s.tracking_number,
                 c.customer_code,
                 c.full_name,
+                (SELECT n.nihao_tracking FROM shipment_nihao_details n WHERE n.shipment_id = s.id) AS nihao_tracking,
                 ${cargoItemSql} AS cargo_item,
                 ${cargoCategorySql.item} AS cargo_category_item,
                 ${cargoCategorySql.group} AS cargo_category_group,
@@ -2574,6 +2577,7 @@ export async function handleAdmin(
         : [
             "customer_code",
             "full_name",
+            "nihao_tracking",
             "cargo_item",
             "cargo_category",
             "list_weight",
@@ -2588,6 +2592,8 @@ export async function handleAdmin(
         row.cargo_category = cargoCategory(row.cargo_category_item, row.cargo_category_group);
         const window = arrivalWindowDone(row.status) ? null : arrivalWindow(row.service_type, row.warehouse_received_date);
         row.arrival_window = window ? shortArrivalWindow(window) : null;
+        // Several Ni Hao packages on one shipment: one number per line.
+        row.nihao_tracking = savedNumbers(row.nihao_tracking as string | null).join("\n");
         row.list_weight = listNumber(row.list_weight_kg, " kg");
         row.list_cbm_text = listNumber(row.list_cbm, "");
       }
@@ -2597,7 +2603,7 @@ export async function handleAdmin(
       rows.length
         ? `
           ${entity === "customers" && rows.length > 10 ? `<input id="customer-list-expand" class="customer-list-expand" type="checkbox"><style>.customer-list-expand{position:absolute;inline-size:1px;block-size:1px;opacity:0}.customer-list-expand:not(:checked)~.table tr.customer-list-extra{display:none}.customer-list-expand:checked~.customer-list-show-more .more{display:none}.customer-list-expand:not(:checked)~.customer-list-show-more .less{display:none}</style>` : ""}
-          ${entity === "shipments" ? `<style>.shipment-list td:nth-child(1),.shipment-list td:nth-child(7),.shipment-list td:nth-child(8){white-space:nowrap}.shipment-list tr.shipment-row{cursor:pointer}.shipment-list tr.shipment-row:hover td{background:#f1f7ff}.shipment-list tr.shipment-row:focus-visible{outline:3px solid #0099cf;outline-offset:-3px}</style><script src="/admin-row-link.js" defer></script>` : ""}
+          ${entity === "shipments" ? `<style>.shipment-list td:nth-child(1),.shipment-list td:nth-child(8),.shipment-list td:nth-child(9){white-space:nowrap}.shipment-list td:nth-child(3){white-space:pre}.shipment-list tr.shipment-row{cursor:pointer}.shipment-list tr.shipment-row:hover td{background:#f1f7ff}.shipment-list tr.shipment-row:focus-visible{outline:3px solid #0099cf;outline-offset:-3px}</style><script src="/admin-row-link.js" defer></script>` : ""}
           <div class="table${entity === "shipments" ? " shipment-list" : ""}">
             <table>
               <thead>
