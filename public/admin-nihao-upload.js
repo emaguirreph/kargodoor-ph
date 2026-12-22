@@ -1,6 +1,7 @@
 (() => {
   // Ni Hao export upload: drop the CSV on the box to open the preview, and keep
-  // the Confirm button's count in step with the ticks and dropdowns.
+  // the Confirm button's count in step with the ticks and dropdowns. Ignore hides a
+  // row in this preview and leaves it out of the save; Undo brings it back.
   const setup = () => {
     const zone = document.querySelector("[data-nihao-upload]");
     const input = zone?.querySelector('input[type="file"]');
@@ -23,8 +24,9 @@
     }
     const form = document.querySelector("[data-nihao-confirm]");
     const button = form?.querySelector('button[type="submit"]');
+    let update = () => {};
     if (form && button) {
-      const update = () => {
+      update = () => {
         const n = new FormData(form).getAll("link").filter(Boolean).length;
         button.textContent = n ? `Confirm and save ${n} link${n === 1 ? "" : "s"}` : "Nothing to save yet";
         button.disabled = !n;
@@ -32,6 +34,51 @@
       form.addEventListener("change", update);
       window.addEventListener("pageshow", update);
       update();
+    }
+    const ignored = document.querySelector("[data-nihao-ignored]");
+    if (ignored) {
+      const list = ignored.querySelector("ul");
+      const refresh = (group) => {
+        const n = group.querySelectorAll("tbody tr:not([hidden])").length;
+        group.querySelector("[data-nihao-count]").textContent = n;
+        const tile = document.querySelector(`.nu-sum a[href="#${group.id}"] b`);
+        if (tile) tile.textContent = n;
+        group.hidden = !n;
+        ignored.querySelector("[data-nihao-count]").textContent = list.children.length;
+        ignored.hidden = !list.children.length;
+        update();
+      };
+      const setIgnored = (row, on) => {
+        row.hidden = on;
+        // A disabled tick or dropdown is not sent with the form.
+        row.querySelectorAll('[name="link"]').forEach((field) => { field.disabled = on; });
+      };
+      document.addEventListener("click", (event) => {
+        const ignore = event.target.closest?.("[data-nihao-ignore]");
+        if (!ignore) return;
+        const row = ignore.closest("tr");
+        const group = row.closest("[data-nihao-group]");
+        const item = document.createElement("li");
+        const name = document.createElement("span");
+        const cell = row.querySelector('[data-label="Ni Hao order"]');
+        name.textContent = [cell.querySelector("strong"), cell.querySelector("small")].map((part) => part?.textContent).filter(Boolean).join(" · ");
+        const undo = document.createElement("button");
+        undo.type = "button";
+        undo.className = "secondary";
+        undo.textContent = "Undo";
+        undo.setAttribute("aria-label", `Undo ignore for ${cell.querySelector("strong").textContent}`);
+        undo.addEventListener("click", () => {
+          setIgnored(row, false);
+          item.remove();
+          refresh(group);
+          ignore.focus();
+        });
+        item.append(name, undo);
+        list.append(item);
+        setIgnored(row, true);
+        refresh(group);
+        undo.focus({ preventScroll: true });
+      });
     }
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", setup);

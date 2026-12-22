@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { D1Database } from "@cloudflare/workers-types";
 import type { AdminEnv } from "../../lib/admin/security";
 import { readShipmentFilters, shipmentWhere } from "../../lib/admin/shipment-list";
-import { kdoorCode, niHaoUploadRequest, parseCsv, planNiHaoUpload, readNiHaoExport, type LinkShipment } from "../../lib/admin/nihao-upload";
+import { kdoorCode, niHaoPreview, niHaoUploadRequest, parseCsv, planNiHaoUpload, readNiHaoExport, type LinkShipment } from "../../lib/admin/nihao-upload";
 
 const head = '"Customer","Tracking Number","Container Code","China Received Date","PH Warehouse Received Date","Box Label","Courier Number","Weight (kg)","CBM","Description","Package","Client Remarks","Length","Width","Height","Packages in Warehouse","Status"';
 const line = (tracking: string, label: string, courier = "", customer = "KDOOR") =>
@@ -108,6 +108,14 @@ const post = (values: [string, string | File][]) => {
   for (const [name, value] of values) body.append(name, value as string);
   return new Request(url, { method: "POST", body });
 };
+
+test("every row that is not linked yet has an Ignore button; linked rows do not", () => {
+  const result = plan([ship("1", "KDOOR-1001", "9000000001"), ship("2", "KDOOR-1002"), ship("3", "KDOOR-1003", "9000000003")],
+    line("9000000001", "KDOOR-1009"), line("9000000002", "KDOOR-1002"), line("9000000003", "KDOOR-1003"), line("9000000004", ""));
+  assert.deepEqual([result.conflicts, result.save, result.linked, result.needs].map((list) => list.length), [1, 1, 1, 1]);
+  const html = niHaoPreview(result, "1.x");
+  assert.deepEqual([...html.matchAll(/data-nihao-ignore aria-label="Ignore (\d+)"/g)].map((match) => match[1]).sort(), ["9000000001", "9000000002", "9000000004"]);
+});
 
 test("preview saves nothing; confirm saves only the Ni Hao number and logs it", async () => {
   const { sql, env, id } = setup();
