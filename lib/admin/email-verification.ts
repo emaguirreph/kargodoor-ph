@@ -17,7 +17,7 @@ const DEFAULT_FROM = "KargoDoorPH <verify@kargodoorph.com>";
 const DEFAULT_ORIGIN = "https://kargodoorph.com";
 
 export type EmailEnv = { RESEND_API_KEY?: string; EMAIL_FROM?: string; ADMIN_ORIGIN?: string };
-export type SendEmail = (message: { to: string; subject: string; text: string; html: string }) => Promise<void>;
+export type SendEmail = (message: { to: string; subject: string; text: string; html: string; from?: string; replyTo?: string }) => Promise<void>;
 
 export type EmailVerification = {
   email: string;
@@ -39,13 +39,13 @@ export const confirmLink = (origin: string | undefined, customerId: string, toke
   `${(origin || DEFAULT_ORIGIN).replace(/\/$/, "")}/verify-email?c=${encodeURIComponent(customerId)}&t=${encodeURIComponent(token)}`;
 
 export function resendSender(env: EmailEnv, fetcher: typeof fetch = fetch): SendEmail {
-  return async ({ to, subject, text, html }) => {
+  return async ({ to, subject, text, html, from, replyTo }) => {
     if (!env.RESEND_API_KEY)
       throw new AdminError("Email sending is not set up yet. Add the RESEND_API_KEY secret in Cloudflare first.", 503);
     const response = await fetcher("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: env.EMAIL_FROM || DEFAULT_FROM, to: [to], subject, text, html }),
+      body: JSON.stringify({ from: from || env.EMAIL_FROM || DEFAULT_FROM, to: [to], subject, text, html, ...(replyTo ? { reply_to: replyTo } : {}) }),
     });
     if (!response.ok) {
       const detail = (await response.text().catch(() => "")).slice(0, 200);

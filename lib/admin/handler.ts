@@ -70,6 +70,7 @@ import { proofCell, proofCss, readProofs } from "./payment-proof";
 import { detachForm } from "./detached-form";
 import { niHaoDetailsBox, niHaoDetailsCss, niHaoTrackingField, readNiHaoDetails, saveNiHaoDetails, takeNiHaoDetails } from "./nihao-details";
 import { savedNumbers } from "./nihao-upload";
+import { shipmentNoticesCard } from "./status-updates";
 import { clientSourceFields, clientSourceSection, readCustomerSource, recordReferralPayment, shipmentSourceLines } from "./partner-split";
 
 /** Ni Hao cost input with the system estimate shown under it. Clearing the box saves the estimate. */
@@ -2330,6 +2331,7 @@ export async function handleAdmin(
               </div>
               ${shipmentDetails}
               ${customerNotifications}
+              ${canWrite ? await shipmentNoticesCard(db, id) : ""}
               ${canWrite ? `<section><details class="sv-messages"><summary>Latest changes</summary><div>${await recordActivity(db, id)}</div></details></section>` : ""}
               <div class="sv-foot">
                 ${canWrite ? `<a class="sv-btn" href="/admin/shipments?id=${esc(id)}&amp;statement=pdf">Download PDF</a>${activityLink("View activity")}` : ""}
