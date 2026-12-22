@@ -3,14 +3,18 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import {
   AdminError, adminOriginAllowed, authenticate, canMutateAdmin, checkCsrf, csrfToken, isRestrictedStaff, type AdminEnv,
 } from "./security";
+import { stageRank } from "../notices/status-messages";
+import { autoDraftInvoice } from "./billing";
+import { notificationKeyFor } from "./customer-messages";
 import { cargoItemSql } from "./shipment-cargo";
 import { esc, hidden, page } from "./ui";
 
 /**
  * Upload Ni Hao's "All Orders" export (Em, 2026-12-22): links each Ni Hao
- * tracking number to a KargoDoor shipment. It only fills
- * shipment_nihao_details.nihao_tracking. Shipment statuses, sizes and money are
- * never changed here; Ni Hao's status is shown for reference only.
+ * tracking number to a KargoDoor shipment and moves the shipment to Ni Hao's
+ * status. Three steps: preview, a list of every change to confirm, then the
+ * list of what was saved. A status only moves forward. Sizes, dates and prices
+ * are never changed here.
  *
  * Matching order: the Ni Hao tracking number already saved on a shipment, then
  * the KDOOR code in the Box Label. The customer name is never used.
@@ -27,7 +31,7 @@ export type NiHaoRow = {
   description: string; received: string; status: string;
 };
 export type LinkShipment = {
-  id: string; tracking_number: string | null; customer_code: string; item: string | null; status: string;
+  id: string; tracking_number: string | null; customer_code: string; item: string | null; service_type: string; status: string;
   cbm: number | null; weight: number | null; courier: string | null; archived: boolean; saved: string;
 };
 type Linked = { row: NiHaoRow; shipment: LinkShipment };
@@ -186,8 +190,59 @@ export function planNiHaoUpload(rows: NiHaoRow[], shipments: LinkShipment[]): Ni
   return plan;
 }
 
+const niHaoStages: [string, string][] = [
+  ["china_warehouse", "China Warehouse"], ["china_port", "China Port"], ["china_custom", "China Port"], ["sea_transit", "Sea Transit"],
+  ["manila_port", "Manila Port"], ["gatepass", "Gatepass"], ["malabon_warehouse", "Malabon Warehouse"],
+];
+
+/**
+ * Ni Hao's status in our words, read the way Ni Hao's own portal reads it: an order can carry
+ * several ("received,malabon_warehouse") and the furthest one counts. China Custom comes after
+ * China Port and we have no such status, so it stays China Port. Null when there is no match.
+ */
+export function niHaoStatus(status: string, service: string): string | null {
+  const parts = status.split(",").map((part) => part.trim().toLowerCase().replace(/[\s-]+/g, "_")).filter(Boolean);
+  if (parts.includes("cancelled")) return null;
+  if (parts.includes("received") || parts.includes("delivered")) return "Delivered";
+  const furthest = Math.max(...parts.map((part) => niHaoStages.findIndex(([name]) => name === part)), -1);
+  const ours = furthest >= 0 ? niHaoStages[furthest][1]
+    : parts.includes("ready_for_delivery") || parts.includes("in_transit") ? "Malabon Warehouse" : null;
+  return ours === "Sea Transit" && service === "Air Freight" ? "Air Transit" : ours;
+}
+const rankOf = (status: string, service: string) => stageRank(notificationKeyFor(status, service) ?? "");
+
+export type OrderStatus = { tracking: string; status: string };
+export type StatusChange = { shipment: LinkShipment; from: string; to: string; orders: OrderStatus[]; missing: string[] };
+export type StatusPlan = { changes: StatusChange[]; held: { shipment: LinkShipment; orders: OrderStatus[]; reason: string }[] };
+
+/** Compares Ni Hao's status with ours. A shipment with several packages follows the one furthest behind. */
+export function planStatusChanges(pairs: { row: OrderStatus; shipment: LinkShipment }[]): StatusPlan {
+  const plan: StatusPlan = { changes: [], held: [] };
+  const groups = new Map<string, { shipment: LinkShipment; orders: OrderStatus[] }>();
+  for (const { row, shipment } of pairs) {
+    const group = groups.get(shipment.id) ?? { shipment, orders: [] };
+    group.orders.push({ tracking: row.tracking, status: row.status });
+    groups.set(shipment.id, group);
+  }
+  for (const { shipment, orders } of groups.values()) {
+    if (shipment.archived || shipment.status === "Cancelled") continue;
+    const hold = (reason: string) => plan.held.push({ shipment, orders, reason });
+    const theirs = orders.map((order) => niHaoStatus(order.status, shipment.service_type));
+    if (theirs.some((status) => !status)) { hold("Ni Hao's status has no match in our statuses."); continue; }
+    const rank = (status: string) => rankOf(status, shipment.service_type);
+    const to = (theirs as string[]).reduce((a, b) => (rank(b) < rank(a) ? b : a));
+    if (rank(to) === rank(shipment.status)) continue;
+    if (rank(to) < rank(shipment.status)) { hold(`Ours is already further along (${shipment.status}).`); continue; }
+    if (!shipment.tracking_number) { hold("The shipment has no KargoDoor tracking number yet. Open it and save it once."); continue; }
+    const missing = savedNumbers(shipment.saved).filter((number) => !orders.some(({ tracking }) => key(tracking) === key(number)
+      || (orderNumber(tracking) === orderNumber(number) && [tracking, number].some((value) => key(value) === orderNumber(value)))));
+    plan.changes.push({ shipment, from: shipment.status, to, orders, missing });
+  }
+  return plan;
+}
+
 export async function readLinkShipments(db: D1Database): Promise<LinkShipment[]> {
-  const rows = (await db.prepare(`SELECT s.id, s.tracking_number, c.customer_code, ${cargoItemSql} AS item, s.status,
+  const rows = (await db.prepare(`SELECT s.id, s.tracking_number, c.customer_code, ${cargoItemSql} AS item, s.service_type, s.status,
       COALESCE(s.verified_cbm, s.cbm) AS cbm, COALESCE(s.verified_weight_kg, s.weight_kg) AS weight,
       s.supplier_waybill_number AS courier, s.archived_at, n.nihao_tracking AS saved
     FROM shipments s JOIN customers c ON c.id = s.customer_id
@@ -200,12 +255,12 @@ export async function readLinkShipments(db: D1Database): Promise<LinkShipment[]>
 export type SaveResult = { saved: { tracking: string; shipment: LinkShipment }[]; skipped: { tracking: string; reason: string }[] };
 
 /**
- * Saves the confirmed links. Each one is "shipmentId|Ni Hao number|what the shipment had at preview".
- * A shipment that already has a number keeps it and gets the new one added after a comma.
+ * Checks the chosen links against the shipments as they are now. Each one is
+ * "shipmentId|Ni Hao number|what the shipment had at preview". A shipment that already
+ * has a number keeps it and gets the new one added after a comma.
  */
-export async function saveNiHaoLinks(db: D1Database, links: string[], userId: string): Promise<SaveResult> {
+function checkLinks(shipments: LinkShipment[], links: string[]) {
   const result: SaveResult = { saved: [], skipped: [] };
-  const shipments = await readLinkShipments(db);
   const byId = new Map(shipments.map((shipment) => [shipment.id, shipment]));
   const owner = new Map<string, LinkShipment>();
   for (const shipment of shipments) for (const number of savedNumbers(shipment.saved)) owner.set(key(number), shipment);
@@ -227,6 +282,12 @@ export async function saveNiHaoLinks(db: D1Database, links: string[], userId: st
       result.saved.push({ tracking, shipment });
     }
   }
+  return { result, next, byId };
+}
+
+/** Saves the confirmed links. */
+export async function saveNiHaoLinks(db: D1Database, links: string[], userId: string): Promise<SaveResult> {
+  const { result, next, byId } = checkLinks(await readLinkShipments(db), links);
   if (!next.size) return result;
   const now = new Date().toISOString();
   await db.batch([...next].flatMap(([id, numbers]) => {
@@ -239,6 +300,37 @@ export async function saveNiHaoLinks(db: D1Database, links: string[], userId: st
         .bind(crypto.randomUUID(), userId, "nihao_details", "shipments", id, JSON.stringify({ nihao_tracking: before }), JSON.stringify({ nihao_tracking: value }), "Ni Hao CSV upload", now),
     ];
   }));
+  return result;
+}
+
+export type StatusResult = { saved: { shipment: LinkShipment; from: string; to: string; invoice: "made" | "failed" | null }[]; skipped: { name: string; reason: string }[] };
+
+/** Saves the confirmed statuses, only where the shipment still has the status that was shown. Same follow-up as Edit shipment: a Draft invoice once it can be billed. */
+export async function saveStatusChanges(db: D1Database, changes: { id: string; from: string; to: string }[], userId: string): Promise<StatusResult> {
+  const result: StatusResult = { saved: [], skipped: [] };
+  if (!changes.length) return result;
+  const byId = new Map((await readLinkShipments(db)).map((shipment) => [shipment.id, shipment]));
+  for (const { id, from, to } of changes) {
+    const shipment = byId.get(id);
+    const name = shipment?.tracking_number ?? "A shipment";
+    if (!shipment || shipment.archived || !shipment.tracking_number) { result.skipped.push({ name, reason: "The shipment is no longer open." }); continue; }
+    const allowed = to === "Delivered" || niHaoStages.some(([stage]) => niHaoStatus(stage, shipment.service_type) === to);
+    if (!allowed || rankOf(to, shipment.service_type) <= rankOf(from, shipment.service_type))
+      throw new AdminError("A status in this form is not valid. Upload the file again.");
+    const now = new Date().toISOString();
+    const same = "id = ? AND status = ? AND archived_at IS NULL";
+    const written = shipment.status !== from ? null : await db.batch([
+      db.prepare(`INSERT INTO activity_log (id,admin_user_id,action,entity_type,entity_id,old_value,new_value,notes,created_at)
+        SELECT ?,?,'change_status','shipments',?,?,?,'Ni Hao CSV upload',? WHERE EXISTS (SELECT 1 FROM shipments WHERE ${same})`)
+        .bind(crypto.randomUUID(), userId, id, JSON.stringify({ status: from }), JSON.stringify({ status: to }), now, id, from),
+      db.prepare(`UPDATE shipments SET status = ?, updated_at = ? WHERE ${same}`).bind(to, now, id, from),
+    ]);
+    if (!written?.at(-1)?.meta.changes) { result.skipped.push({ name, reason: "Its status was changed after the preview. Upload the file again." }); continue; }
+    let invoice: "made" | "failed" | null = null;
+    try { if (await autoDraftInvoice(db, id, userId)) invoice = "made"; }
+    catch (error) { invoice = "failed"; console.error("Draft invoice after Ni Hao upload failed", error instanceof Error ? error.message : "Unknown error"); }
+    result.saved.push({ shipment, from, to, invoice });
+  }
   return result;
 }
 
@@ -261,8 +353,11 @@ const shipmentCells = (shipment: LinkShipment) =>
    <td data-label="Our status">${esc(shipment.status)}</td>`;
 const linkValue = (shipment: LinkShipment, row: NiHaoRow) => esc(`${shipment.id}|${row.tracking}|${shipment.saved}`);
 /** Ignore hides the row for this preview only and leaves it out of the save. Nothing about it is stored. */
-const ignoreCell = (row: NiHaoRow) =>
-  `<td><button type="button" class="secondary nu-ignore" data-nihao-ignore aria-label="Ignore ${esc(row.tracking || `row ${row.line}`)}">Ignore</button></td>`;
+const ignoreButton = (name: string) =>
+  `<td><button type="button" class="secondary nu-ignore" data-nihao-ignore aria-label="Ignore ${esc(name)}">Ignore</button></td>`;
+const ignoreCell = (row: NiHaoRow) => ignoreButton(row.tracking || `row ${row.line}`);
+const ignoredList = (text: string) => `<section id="nu-ignored" data-nihao-ignored hidden><h2>Ignored (<span data-nihao-count>0</span>)</h2>
+    <p class="muted">${text}</p><ul></ul></section>`;
 const heading = (label: string, n: number) => `<h2>${label} (<span data-nihao-count>${n}</span>)</h2>`;
 const table = (heads: string[], body: string) =>
   `<div class="nu-table"><table><thead><tr>${heads.map((head) => `<th>${esc(head)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`;
@@ -272,7 +367,7 @@ const css = `<style>
 .nu-drop.is-dragover{border-style:solid;border-color:#0753ad;background:#e7f0ff}
 .nu-drop input{display:block;max-width:360px;margin:10px auto;background:#fff}
 .nu-drop button{margin-top:6px}
-.nu-sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:20px}
+.nu-sum{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:20px}
 .nu-sum a{display:block;padding:14px 16px;border:1px solid #d5e4ed;border-radius:12px;background:#fff;color:#3d3d3a;text-decoration:none;font-weight:600}
 .nu-sum b{display:block;font-size:1.7rem;line-height:1.2;color:#141413}
 .nu-table td small{display:block;color:#3d3d3a;font-size:1rem}
@@ -301,6 +396,22 @@ function uploadForm(csrf: string, again = false) {
 }
 
 export function niHaoPreview(plan: NiHaoPlan, csrf: string) {
+  const statusPlan = planStatusChanges(plan.linked);
+  const says = (orders: OrderStatus[]) => orders.map((order) => `${esc(statusLabel(order.status))}<small>${esc(order.tracking)}</small>`).join("");
+  const statuses = statusPlan.changes.length ? `<section id="nu-status" data-nihao-group>${heading("Status changes", statusPlan.changes.length)}
+    <p class="muted">Ni Hao is further along than our admin on these shipments. Untick or ignore any you do not want to update.</p>
+    ${table(["Update", "KargoDoor shipment", "Status now", "New status", "Ni Hao says", ""], statusPlan.changes.map(({ shipment, from, to, orders, missing }) =>
+      `<tr><td><input type="checkbox" name="status" value="${esc(shipment.id)}"${missing.length ? "" : " checked"} aria-label="Update the status of ${esc(shipment.tracking_number ?? "shipment")}"></td>
+        <td data-label="KargoDoor shipment">${shipmentLink(shipment)}<small>${esc([shipment.customer_code, shipment.item].filter(Boolean).join(" · "))}</small></td>
+        <td data-label="Status now">${esc(from)}</td><td data-label="New status"><strong>${esc(to)}</strong>${missing.length ? `<small>Not ticked: ${esc(missing.join(", "))} is on this shipment but not in the file.</small>` : ""}</td>
+        <td data-label="Ni Hao says">${says(orders)}</td>${ignoreButton(shipment.tracking_number ?? "shipment")}</tr>`).join(""))}</section>` : "";
+  const held = statusPlan.held.length ? `<details class="admin-collapsible" id="nu-held"><summary>Different status, not changed (${statusPlan.held.length})</summary><section>
+    ${table(["KargoDoor shipment", "Status now", "Ni Hao says", "Why"], statusPlan.held.map(({ shipment, orders, reason }) =>
+      `<tr><td data-label="KargoDoor shipment">${shipmentLink(shipment)}<small>${esc([shipment.customer_code, shipment.item].filter(Boolean).join(" · "))}</small></td>
+        <td data-label="Status now">${esc(shipment.status)}</td><td data-label="Ni Hao says">${says(orders)}</td><td data-label="Why">${esc(reason)}</td></tr>`).join(""))}</section></details>` : "";
+  // The review step needs Ni Hao's status of every order. Conflicts are left out on purpose.
+  const orders = [...plan.linked.map(({ row, shipment }) => ({ row, id: shipment.id })), ...[...plan.save, ...plan.needs].map(({ row }) => ({ row, id: "" }))]
+    .map(({ row, id }) => hidden("order", `${row.tracking}|${id}|${row.status}`)).join("");
   const option = (item: Needs, shipment: LinkShipment) =>
     `<option value="${linkValue(shipment, item.row)}">${esc([
       shipment.tracking_number ?? "No tracking no.", shipment.customer_code, shipment.item, size(shipment.cbm, shipment.weight), shipment.status,
@@ -323,21 +434,83 @@ export function niHaoPreview(plan: NiHaoPlan, csrf: string) {
   const linked = plan.linked.length ? `<details class="admin-collapsible" id="nu-linked"><summary>Already linked (${plan.linked.length})</summary><section>
     ${table(["Ni Hao order", "Ni Hao size", "Ni Hao says", "KargoDoor shipment", "Our size", "Our status"], plan.linked.map(({ row, shipment }) =>
       `<tr>${rowCells(row)}${shipmentCells(shipment)}</tr>`).join(""))}</section></details>` : "";
-  const ignored = `<section id="nu-ignored" data-nihao-ignored hidden><h2>Ignored (<span data-nihao-count>0</span>)</h2>
-    <p class="muted">Left out of this upload. Nothing changes on the shipment. The next upload checks these orders again.</p><ul></ul></section>`;
-  const canSave = plan.save.length > 0 || plan.needs.some((item) => item.options.length);
+  const ignored = ignoredList("Left out of this upload. Nothing changes on the shipment, including its status. The next upload checks these orders again.");
+  const canSave = statusPlan.changes.length > 0 || plan.save.length > 0 || plan.needs.some((item) => item.options.length);
   const box = (id: string, n: number, label: string) => `<a href="#${id}"><b>${n}</b>${label}</a>`;
-  return `${css}<p class="notice"><strong>Preview only. Nothing is saved yet.</strong> Confirming saves the Ni Hao tracking numbers. It does not change shipment statuses, sizes or prices.</p>
-    <div class="nu-sum">${box("nu-save", plan.save.length, "Will link")}${box("nu-needs", plan.needs.length, "Needs a match")}${box("nu-conflicts", plan.conflicts.length, "Conflicts")}${box("nu-linked", plan.linked.length, "Already linked")}</div>
-    <form method="post" action="${niHaoUploadPath}" data-nihao-confirm>${hidden("csrf", csrf)}${hidden("action", "confirm")}${save}${needs}
-      ${canSave ? `<div class="actions nu-save"><button type="submit">Confirm and save</button><a href="${niHaoUploadPath}">Cancel</a></div>` : ""}</form>
-    ${conflicts}${ignored}${linked}${canSave ? "" : `<p class="actions"><a class="button" href="${niHaoUploadPath}">Upload another file</a></p>`}`;
+  return `${css}<p class="notice"><strong>Preview only. Nothing is saved yet.</strong> ${canSave ? "Next you will see a list of every change to confirm." : plan.linked.length ? "There is nothing to update from this file." : ""} Sizes, dates and prices are never changed here.</p>
+    <div class="nu-sum">${box("nu-status", statusPlan.changes.length, statusPlan.changes.length === 1 ? "Status change" : "Status changes")}${box("nu-save", plan.save.length, "Will link")}${box("nu-needs", plan.needs.length, "Needs a match")}${box("nu-conflicts", plan.conflicts.length, "Conflicts")}${box("nu-linked", plan.linked.length, "Already linked")}</div>
+    <form method="post" action="${niHaoUploadPath}" data-nihao-confirm>${hidden("csrf", csrf)}${hidden("action", "review")}${orders}${statuses}${save}${needs}
+      ${canSave ? `<div class="actions nu-save"><button type="submit">Review changes</button><a href="${niHaoUploadPath}">Cancel</a></div>` : ""}</form>
+    ${conflicts}${ignored}${held}${linked}${canSave ? "" : `<p class="actions"><a class="button" href="${niHaoUploadPath}">Upload another file</a></p>`}`;
 }
 
-function resultPage(result: SaveResult, csrf: string) {
-  return `${css}<p class="notice" role="status"><strong>${result.saved.length ? `${count(result.saved.length, "Ni Hao number")} saved.` : "Nothing was saved."}</strong>${result.saved.length || result.skipped.length ? "" : " No shipment was ticked or chosen."}</p>
-    ${result.saved.length ? `<section><h2>Saved</h2><ul>${result.saved.map(({ tracking, shipment }) => `<li>${esc(tracking)} is now on ${shipmentLink(shipment)} (${esc(shipment.customer_code)})</li>`).join("")}</ul></section>` : ""}
-    ${result.skipped.length ? `<section><h2>Not saved</h2><ul>${result.skipped.map(({ tracking, reason }) => `<li><strong>${esc(tracking)}</strong>: ${esc(reason)}</li>`).join("")}</ul></section>` : ""}
+type Apply = { id: string; links: string[]; from?: string; to?: string };
+
+/** Step 2: every change in one list, one tick per shipment. Still saves nothing. */
+export function niHaoReview(shipments: LinkShipment[], links: string[], ticked: string[], orders: string[], csrf: string) {
+  const { result, next } = checkLinks(shipments, links);
+  const linkedTo = new Map(result.saved.map(({ tracking, shipment }) => [key(tracking), shipment.id]));
+  const byId = new Map(shipments.map((shipment) => [shipment.id, next.has(shipment.id) ? { ...shipment, saved: next.get(shipment.id)!.join(", ") } : shipment]));
+  const pairs = orders.flatMap((order) => {
+    const [tracking, id = "", ...rest] = order.split("|");
+    const shipment = byId.get(id || linkedTo.get(key(tracking)) || "");
+    return shipment ? [{ row: { tracking, status: rest.join("|") }, shipment }] : [];
+  });
+  // A newly linked shipment follows Ni Hao's status too, unless one of its packages is not in the file.
+  const changes = new Map(planStatusChanges(pairs).changes
+    .filter(({ shipment, missing }) => ticked.includes(shipment.id) || (next.has(shipment.id) && !missing.length))
+    .map((change) => [change.shipment.id, change]));
+  const ids = [...new Set([...changes.keys(), ...next.keys()])];
+  const skipped = result.skipped.length ? `<section><h2>Will not be saved</h2><ul>${result.skipped.map(({ tracking, reason }) => `<li><strong>${esc(tracking)}</strong>: ${esc(reason)}</li>`).join("")}</ul></section>` : "";
+  if (!ids.length) return `${css}<p class="notice"><strong>There is nothing to save.</strong> No change was ticked or chosen.</p>${skipped}${uploadForm(csrf, true)}`;
+  const rows = ids.map((id) => {
+    const shipment = byId.get(id)!;
+    const change = changes.get(id);
+    const added = result.saved.filter((item) => item.shipment.id === id).map((item) => item.tracking);
+    const apply: Apply = { id, links: links.filter((link) => link.startsWith(`${id}|`) && added.includes(link.split("|")[1])), ...(change ? { from: change.from, to: change.to } : {}) };
+    return `<tr><td><input type="checkbox" name="apply" value="${esc(JSON.stringify(apply))}" checked aria-label="Save the changes to ${esc(shipment.tracking_number ?? "shipment")}"></td>
+      <td data-label="KargoDoor shipment">${shipmentLink(shipment)}<small>${esc([shipment.customer_code, shipment.item].filter(Boolean).join(" · "))}</small></td>
+      <td data-label="Status now">${esc(shipment.status)}</td><td data-label="New status">${change ? esc(change.to) : "—"}</td>
+      <td data-label="Ni Hao number">${added.length ? `Add ${esc(added.join(", "))}` : "No change"}</td>${ignoreButton(shipment.tracking_number ?? "shipment")}</tr>`;
+  }).join("");
+  const billing = [...changes.values()].some(({ to }) => ["Gatepass", "Malabon Warehouse", "Delivered"].includes(to));
+  return `${css}<p class="notice"><strong>Please confirm. Nothing is saved yet.</strong> These are all the changes that will be made. Press Ignore to leave a shipment as it is.</p>
+    <form method="post" action="${niHaoUploadPath}" data-nihao-apply>${hidden("csrf", csrf)}${hidden("action", "confirm")}
+      <section id="nu-changes" data-nihao-group>${heading("Changes to save", ids.length)}
+      ${table(["Save", "KargoDoor shipment", "Status now", "New status", "Ni Hao number", ""], rows)}
+      ${billing ? `<p class="muted">A shipment that reaches Gatepass, Malabon Warehouse or Delivered also gets a Draft invoice if it has a shipping fee and no invoice yet, the same as when you edit it by hand. Malabon and Delivered dates are not filled in.</p>` : ""}</section>
+      <div class="actions nu-save"><button type="submit">Yes, save these changes</button><a href="${niHaoUploadPath}">Cancel</a></div></form>${ignoredList("These shipments stay as they are. The next upload checks them again.")}${skipped}`;
+}
+
+function readApply(values: string[]): Apply[] {
+  return values.map((value) => {
+    try {
+      const { id, links, from, to } = JSON.parse(value) as Apply;
+      if (typeof id === "string" && Array.isArray(links) && links.every((link) => typeof link === "string" && link.startsWith(`${id}|`))
+        && [from, to].every((status) => status === undefined || typeof status === "string")) return { id, links, from, to };
+    } catch { /* refused below */ }
+    throw new AdminError("This form is not valid. Upload the file again.");
+  });
+}
+
+function resultPage(links: SaveResult, statuses: StatusResult, csrf: string) {
+  const lines = new Map<string, { shipment: LinkShipment; done: string[] }>();
+  const add = (shipment: LinkShipment, text: string) => {
+    const line = lines.get(shipment.id) ?? { shipment, done: [] };
+    line.done.push(text);
+    lines.set(shipment.id, line);
+  };
+  for (const { shipment, from, to, invoice } of statuses.saved) {
+    add(shipment, `Status: ${from} → ${to}`);
+    if (invoice) add(shipment, invoice === "made" ? "Draft invoice made" : "The Draft invoice could not be made. Open the shipment and save it once.");
+  }
+  for (const { tracking, shipment } of links.saved) add(shipment, `Ni Hao number added: ${tracking}`);
+  const skipped = [...statuses.skipped, ...links.skipped.map(({ tracking, reason }) => ({ name: tracking, reason }))];
+  return `${css}<p class="notice" role="status"><strong>${lines.size ? `${count(lines.size, "shipment")} updated.` : "Nothing was saved."}</strong>${lines.size || skipped.length ? "" : " No shipment was ticked."}</p>
+    ${lines.size ? `<section><h2>What changed</h2>${table(["KargoDoor shipment", "Changes saved"], [...lines.values()].map(({ shipment, done }) =>
+      `<tr><td data-label="KargoDoor shipment">${shipmentLink(shipment)}<small>${esc([shipment.customer_code, shipment.item].filter(Boolean).join(" · "))}</small></td><td data-label="Changes saved">${done.map((text) => `<div>${esc(text)}</div>`).join("")}</td></tr>`).join(""))}
+      <p class="muted">These are also in the Activity Log.</p></section>` : ""}
+    ${skipped.length ? `<section><h2>Not saved</h2><ul>${skipped.map(({ name, reason }) => `<li><strong>${esc(name)}</strong>: ${esc(reason)}</li>`).join("")}</ul></section>` : ""}
     ${uploadForm(csrf, true)}`;
 }
 
@@ -357,9 +530,14 @@ export async function niHaoUploadRequest(request: Request, envOverride?: AdminEn
     if (Number(request.headers.get("content-length") ?? 0) > niHaoCsvMaxBytes + 64 * 1024) throw new AdminError(tooBig, 413);
     const form = await request.formData();
     checkCsrf(env, user.id, niHaoUploadPath, String(form.get("csrf") ?? ""));
+    const all = (name: string) => form.getAll(name).map(String).filter(Boolean);
+    if (form.get("action") === "review")
+      return page(title, niHaoReview(await readLinkShipments(env.ADMIN_DB), all("link"), all("status"), all("order"), csrf), user.name);
     if (form.get("action") === "confirm") {
-      const links = form.getAll("link").map(String).filter(Boolean);
-      return page(title, resultPage(await saveNiHaoLinks(env.ADMIN_DB, links, user.id), csrf), user.name);
+      const apply = readApply(all("apply"));
+      const links = await saveNiHaoLinks(env.ADMIN_DB, apply.flatMap((item) => item.links), user.id);
+      const statuses = await saveStatusChanges(env.ADMIN_DB, apply.flatMap(({ id, from, to }) => (from && to ? [{ id, from, to }] : [])), user.id);
+      return page(title, resultPage(links, statuses, csrf), user.name);
     }
     const file = form.get("file");
     if (!(file instanceof File) || !file.size) throw new AdminError("Choose Ni Hao's CSV file first.");
