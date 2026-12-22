@@ -38,6 +38,7 @@ import { financeDashboard } from "./finance-summary";
 import { financeCsv } from "./finance-report";
 import { expensesPage, mutateExpense } from "./expenses";
 import { moneyLedgerPage } from "./money-ledger";
+import { recommendVehicle } from "./delivery-vehicle";
 import { deliveryPaymentSection, readDeliveryPayment, recordDeliveryPayment } from "./delivery-payment";
 import { financeCashPage, mutateFinanceCash } from "./finance-cash";
 import { financeAccountsPage } from "./finance-accounts";
@@ -1999,6 +2000,16 @@ export async function handleAdmin(
 
         const size = (cbm: unknown, kg: unknown) =>
           [cbm ? `${esc(cbm)} CBM` : "", kg ? `${esc(kg)} kg` : ""].filter(Boolean).join(" · ");
+        const recommended = recommendVehicle({
+          cbm: record.cbm,
+          weightKg: record.weight_kg,
+          verifiedCbm: record.verified_cbm,
+          verifiedWeightKg: record.verified_weight_kg,
+          grossDimensions: record.gross_dimensions,
+        });
+        const vehicle = recommended
+          ? `<strong>${esc(recommended.vehicle)}</strong><small class="muted" style="display:block">${esc(recommended.reason)}</small>`
+          : '<span class="muted">Shows once the CBM or weight is entered</span>';
         const shipment = [
           shipmentDetail("Status", `<span class="status-pill">${esc(status) || "—"}</span>`),
           shipmentDetail("Service type", esc(record.service_type) || "—"),
@@ -2025,6 +2036,7 @@ export async function handleAdmin(
             : []),
           shipmentDetail("Declared CBM / weight", size(record.cbm, record.weight_kg) || "—"),
           shipmentDetail("Verified CBM / weight", size(record.verified_cbm, record.verified_weight_kg) || '<span class="muted">Waiting for Malabon measurement</span>'),
+          shipmentDetail("Recommended vehicle", vehicle),
         ].join("");
 
         const split = splitFreightCharge(record.shipping_charge, record.transfer_fee_collected);
@@ -2065,6 +2077,7 @@ export async function handleAdmin(
             : []),
           ...(hasDelivery
             ? [
+                moneyRow("Recommended vehicle", vehicle),
                 moneyRow("Delivery paid to rider", deliveryPaid
                   ? `${pesos(deliveryPaid.amount)} <small class="muted">${esc(deliveryPaid.payee || "rider")} · ${esc(deliveryPaid.date)} · in Expenses</small>`
                   : `<span class="muted">Not saved yet</span>${canWrite && !record.archived_at ? ` <a href="${path}?id=${esc(id)}&edit=1#delivery-payment" title="Record in Edit shipment">Record</a>` : ""}`),
