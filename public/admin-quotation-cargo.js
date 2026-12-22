@@ -492,7 +492,7 @@
     const niHaoInput = section.querySelector('[name="nihao_cost"]');
     const niHaoTag = section.querySelector("[data-nihao-tag]");
     const niHaoBasis = section.querySelector("[data-nihao-basis]");
-    const tagStyle = "display:inline-block;font-size:.75rem;padding:1px 8px;border-radius:999px;";
+    const tagStyle = "display:inline-block;font-size:.88rem;padding:1px 8px;border-radius:999px;";
     const showTag = () => {
       if (!niHaoInput.value.trim()) { niHaoTag.innerHTML = ""; return; }
       niHaoTag.innerHTML = niHaoInput.dataset.auto === "1"

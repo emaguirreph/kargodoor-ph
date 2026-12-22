@@ -18,7 +18,7 @@ const style = `<style>
 .bank-tabs a[aria-current="page"]{background:white;border-color:#0753ad;border-bottom:2px solid white;color:#154876}
 .bank-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
 .bank-card h3{margin:0 0 4px;font-size:1.15rem}.bank-card .bank-number{font:700 1.3rem/1.3 ui-monospace,Menlo,monospace;letter-spacing:.03em;margin:12px 0 4px;overflow-wrap:anywhere}
-.bank-card dl{grid-template-columns:120px minmax(0,1fr);gap:6px;margin:14px 0 0;font-size:.95rem}
+.bank-card dl{grid-template-columns:120px minmax(0,1fr);gap:6px;margin:14px 0 0;font-size:1.04rem}
 .bank-card .actions{margin-top:14px;gap:10px}.bank-card .actions button{padding:8px 14px}
 .bank-name{margin:0;font-weight:700}.bank-hidden{display:none}.bank-in{color:#1d6b3a}.bank-out{color:#a3261f}
 @media(max-width:760px){.bank-tabs a{flex:1;text-align:center;padding:10px 8px}.bank-card dl{grid-template-columns:1fr}}

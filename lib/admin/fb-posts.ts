@@ -170,16 +170,16 @@ const CSS = `<style>
 .fbp-list{display:grid;gap:14px}
 .fbp-card{display:grid;grid-template-columns:132px minmax(0,1fr);gap:18px;background:#fff;border:1px solid #c6dce9;border-radius:20px;padding:16px}
 .fbp-card.is-skipped{opacity:.55}.fbp-card.is-own{border-color:#69BE28;box-shadow:0 0 0 2px #e3f5ea inset}
-.fbp-thumb{width:132px;height:165px;border-radius:12px;object-fit:cover;background:#e7f4fc;display:flex;align-items:center;justify-content:center;text-align:center;color:#0649A8;font-weight:700;font-size:.85rem;padding:8px}
+.fbp-thumb{width:132px;height:165px;border-radius:12px;object-fit:cover;background:#e7f4fc;display:flex;align-items:center;justify-content:center;text-align:center;color:#0649A8;font-weight:700;font-size:.94rem;padding:8px}
 .fbp-meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px}
 .fbp-when{font-weight:800;color:#0A2F86}
-.fbp-badge{display:inline-block;font-size:.75rem;font-weight:700;padding:2px 10px;border-radius:999px;background:#e7f4fc;color:#0649A8}
+.fbp-badge{display:inline-block;font-size:.88rem;font-weight:700;padding:2px 10px;border-radius:999px;background:#e7f4fc;color:#0649A8}
 .fbp-badge.s-scheduled,.fbp-badge.s-posted{background:#e3f5ea;color:#1d6b3a}.fbp-badge.s-failed{background:#fde8e6;color:#a1261d}.fbp-badge.s-skipped{background:#eee;color:#555}.fbp-badge.own{background:#69BE28;color:#fff}.fbp-badge.reel{background:#7b3fe4;color:#fff}
 .fbp-title{font-weight:800;margin:2px 0 4px}
-.fbp-caption{white-space:pre-wrap;color:#466177;font-size:.92rem;max-height:6.2em;overflow:hidden}
-.fbp-err{color:#a1261d;font-size:.9rem;margin:6px 0 0}
+.fbp-caption{white-space:pre-wrap;color:#374151;font-size:1rem;max-height:6.2em;overflow:hidden}
+.fbp-err{color:#a1261d;font-size:1rem;margin:6px 0 0}
 .fbp-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.fbp-actions form{margin:0}
-.fbp-actions button,.fbp-actions summary{font-size:.9rem;padding:7px 14px;border-radius:7px}
+.fbp-actions button,.fbp-actions summary{font-size:1rem;padding:7px 14px;border-radius:7px}
 .fbp-actions .light,.fbp-actions summary{background:#fff;color:#0753ad;border:1px solid #94b3c7;cursor:pointer;list-style:none;display:inline-block}
 .fbp-actions summary::-webkit-details-marker{display:none}
 .fbp-edit{flex-basis:100%}.fbp-edit[open] summary{margin-bottom:10px}

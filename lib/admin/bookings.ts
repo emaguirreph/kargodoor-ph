@@ -223,15 +223,15 @@ function bookingFlags(booking: Row, matches: Row[], recent: number) {
 }
 
 const css = `<style>
-.booking-tag{display:inline-block;border-radius:999px;padding:2px 10px;font-size:.8rem;font-weight:800}
+.booking-tag{display:inline-block;border-radius:999px;padding:2px 10px;font-size:.9rem;font-weight:800}
 .booking-flags{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
-.booking-flag{border-radius:999px;padding:4px 12px;font-size:.88rem;font-weight:700}
+.booking-flag{border-radius:999px;padding:4px 12px;font-size:.94rem;font-weight:700}
 .booking-flag.ok{background:#e3f5ea;color:#1d6b3a}.booking-flag.warn{background:#fff3cd;color:#8a5a00}.booking-flag.bad{background:#fde7e7;color:#a12626}
 .booking-photos{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0}
 .booking-photos a{display:block;width:120px;height:120px;border-radius:10px;overflow:hidden;border:1px solid #c6dce9;background:#f2f7fb}
 .booking-photos img{width:100%;height:100%;object-fit:cover}
 .booking-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 24px;margin:0}
-.booking-details div{padding:7px 0;border-bottom:1px solid #e3edf4;min-width:0}.booking-details dt{font-size:.82rem;color:#466177}.booking-details dd{margin:2px 0 0;overflow-wrap:anywhere}
+.booking-details div{padding:7px 0;border-bottom:1px solid #e3edf4;min-width:0}.booking-details dt{font-size:.9rem;color:#374151}.booking-details dd{margin:2px 0 0;overflow-wrap:anywhere}
 .booking-calc{border:2px solid #0753ad}.booking-price{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:baseline;margin:12px 0}
 .booking-price strong{font-size:1.6rem}.booking-margin.low{color:#c62828;font-weight:800}.booking-margin.good{color:#1d6b3a;font-weight:800}
 .booking-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}.booking-tabs a{padding:7px 14px;border-radius:999px;border:1px solid #94b3c7;text-decoration:none;font-weight:700}.booking-tabs a.on{background:#0753ad;color:#fff;border-color:#0753ad}
