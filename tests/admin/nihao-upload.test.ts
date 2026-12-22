@@ -113,7 +113,8 @@ test("preview saves nothing; confirm saves only the Ni Hao number and logs it", 
   const { sql, env, id } = setup();
   const token = (html: string) => html.match(/name="csrf" value="([^"]+)"/)![1];
   const start = await (await niHaoUploadRequest(new Request(url), env())).text();
-  assert.match(start, /href="\/admin\/nihao-upload">Ni Hao Upload</);
+  assert.match(start, /href="\/admin\/shipments" data-also="\/admin\/nihao-upload">Shipments</);
+  assert.doesNotMatch(start, />Ni Hao Upload</, "opened from the Shipments page, not the menu");
   const shipments = () => JSON.stringify(sql.prepare("SELECT * FROM shipments ORDER BY id").all());
   const details = () => sql.prepare("SELECT shipment_id,nihao_no,nihao_tracking FROM shipment_nihao_details ORDER BY shipment_id").all().map((row) => ({ ...row }));
   const [shipmentsBefore, detailsBefore] = [shipments(), details()];
