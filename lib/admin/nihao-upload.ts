@@ -260,6 +260,10 @@ const shipmentCells = (shipment: LinkShipment) =>
    <td data-label="Our size">${esc(size(shipment.cbm, shipment.weight))}</td>
    <td data-label="Our status">${esc(shipment.status)}</td>`;
 const linkValue = (shipment: LinkShipment, row: NiHaoRow) => esc(`${shipment.id}|${row.tracking}|${shipment.saved}`);
+/** Ignore hides the row for this preview only and leaves it out of the save. Nothing about it is stored. */
+const ignoreCell = (row: NiHaoRow) =>
+  `<td><button type="button" class="secondary nu-ignore" data-nihao-ignore aria-label="Ignore ${esc(row.tracking || `row ${row.line}`)}">Ignore</button></td>`;
+const heading = (label: string, n: number) => `<h2>${label} (<span data-nihao-count>${n}</span>)</h2>`;
 const table = (heads: string[], body: string) =>
   `<div class="nu-table"><table><thead><tr>${heads.map((head) => `<th>${esc(head)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`;
 
@@ -275,6 +279,10 @@ const css = `<style>
 .nu-table input[type=checkbox]{width:20px;height:20px;margin:0}
 .nu-table select{display:block;margin:6px 0 0;min-width:0;max-width:460px}
 .nu-table tbody td:nth-last-child(n+3){min-width:92px}
+.nu-table .nu-ignore,#nu-ignored button{margin:0;white-space:nowrap}
+.nu-table tr[hidden],#nu-ignored[hidden],section[data-nihao-group][hidden]{display:none}
+#nu-ignored ul{margin:0;padding:0;list-style:none}
+#nu-ignored li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #d5e4ed}
 .nu-save{position:sticky;bottom:0;z-index:2;margin:0 0 20px;padding:12px 16px;border:1px solid #c6dce9;border-radius:12px;background:#fff}
 @media(max-width:760px){.nu-sum{grid-template-columns:repeat(2,minmax(0,1fr))}
 .nu-table table,.nu-table tbody{display:block}.nu-table thead{display:none}
@@ -298,30 +306,32 @@ export function niHaoPreview(plan: NiHaoPlan, csrf: string) {
       shipment.tracking_number ?? "No tracking no.", shipment.customer_code, shipment.item, size(shipment.cbm, shipment.weight), shipment.status,
       shipment === item.courierMatch ? "same courier no." : "", shipment.saved ? `has ${shipment.saved}, adds this one` : "",
     ].filter(Boolean).join(" · "))}</option>`;
-  const save = plan.save.length ? `<section id="nu-save"><h2>Will link (${plan.save.length})</h2>
-    <p class="muted">Matched by the KDOOR code on the box label: the customer has one shipment without a Ni Hao number and Ni Hao has one new order. Compare the sizes, and untick any that look wrong.</p>
-    ${table(["Link", "Ni Hao order", "Ni Hao size", "Ni Hao says", "KargoDoor shipment", "Our size", "Our status"], plan.save.map(({ row, shipment }) =>
-      `<tr><td><input type="checkbox" name="link" value="${linkValue(shipment, row)}" checked aria-label="Link ${esc(row.tracking)} to ${esc(shipment.tracking_number ?? "shipment")}"></td>${rowCells(row)}${shipmentCells(shipment)}</tr>`).join(""))}</section>` : "";
-  const needs = plan.needs.length ? `<section id="nu-needs"><h2>Needs a match (${plan.needs.length})</h2>
-    <p class="muted">Pick the shipment once and the next upload will know it. Leave it blank to decide later.</p>
-    ${table(["Ni Hao order", "Ni Hao size", "Ni Hao says", "Which shipment is this?"], plan.needs.map((item) =>
+  const save = plan.save.length ? `<section id="nu-save" data-nihao-group>${heading("Will link", plan.save.length)}
+    <p class="muted">Matched by the KDOOR code on the box label: the customer has one shipment without a Ni Hao number and Ni Hao has one new order. Compare the sizes, and untick or ignore any that look wrong.</p>
+    ${table(["Link", "Ni Hao order", "Ni Hao size", "Ni Hao says", "KargoDoor shipment", "Our size", "Our status", ""], plan.save.map(({ row, shipment }) =>
+      `<tr><td><input type="checkbox" name="link" value="${linkValue(shipment, row)}" checked aria-label="Link ${esc(row.tracking)} to ${esc(shipment.tracking_number ?? "shipment")}"></td>${rowCells(row)}${shipmentCells(shipment)}${ignoreCell(row)}</tr>`).join(""))}</section>` : "";
+  const needs = plan.needs.length ? `<section id="nu-needs" data-nihao-group>${heading("Needs a match", plan.needs.length)}
+    <p class="muted">Pick the shipment once and the next upload will know it. Leave it blank to decide later, or press Ignore to clear it from this list.</p>
+    ${table(["Ni Hao order", "Ni Hao size", "Ni Hao says", "Which shipment is this?", ""], plan.needs.map((item) =>
       `<tr>${rowCells(item.row)}<td data-label="Which shipment is this?">${esc(item.reason)}${item.courierMatch ? `<small>The courier number matches ${esc(item.courierMatch.tracking_number ?? "one shipment")}.</small>` : ""}${item.options.length
         ? `<select name="link" aria-label="Shipment for ${esc(item.row.tracking)}"><option value="">Choose shipment…</option>${item.options.map((shipment) => option(item, shipment)).join("")}</select>`
-        : `<small>Add the shipment first, then upload again.</small>`}</td></tr>`).join(""))}</section>` : "";
-  const conflicts = plan.conflicts.length ? `<section id="nu-conflicts"><h2>Conflicts (${plan.conflicts.length})</h2>
-    <p class="muted">These are never saved from here. Fix them on the shipment, then upload again.</p>
-    ${table(["Ni Hao order", "Ni Hao size", "Ni Hao says", "Problem"], plan.conflicts.map(({ row, reason, shipments }) =>
-      `<tr>${rowCells(row)}<td data-label="Problem">${esc(reason)}${shipments.length ? `<small>${shipments.map(shipmentLink).join(", ")}</small>` : ""}</td></tr>`).join(""))}</section>` : "";
+        : `<small>Add the shipment first, then upload again.</small>`}</td>${ignoreCell(item.row)}</tr>`).join(""))}</section>` : "";
+  const conflicts = plan.conflicts.length ? `<section id="nu-conflicts" data-nihao-group>${heading("Conflicts", plan.conflicts.length)}
+    <p class="muted">These are never saved from here. If the shipment is wrong, fix it there and upload again. If the shipment is right, press Ignore: the shipment keeps its number.</p>
+    ${table(["Ni Hao order", "Ni Hao size", "Ni Hao says", "Problem", ""], plan.conflicts.map(({ row, reason, shipments }) =>
+      `<tr>${rowCells(row)}<td data-label="Problem">${esc(reason)}${shipments.length ? `<small>${shipments.map(shipmentLink).join(", ")}</small>` : ""}</td>${ignoreCell(row)}</tr>`).join(""))}</section>` : "";
   const linked = plan.linked.length ? `<details class="admin-collapsible" id="nu-linked"><summary>Already linked (${plan.linked.length})</summary><section>
     ${table(["Ni Hao order", "Ni Hao size", "Ni Hao says", "KargoDoor shipment", "Our size", "Our status"], plan.linked.map(({ row, shipment }) =>
       `<tr>${rowCells(row)}${shipmentCells(shipment)}</tr>`).join(""))}</section></details>` : "";
+  const ignored = `<section id="nu-ignored" data-nihao-ignored hidden><h2>Ignored (<span data-nihao-count>0</span>)</h2>
+    <p class="muted">Left out of this upload. Nothing changes on the shipment. The next upload checks these orders again.</p><ul></ul></section>`;
   const canSave = plan.save.length > 0 || plan.needs.some((item) => item.options.length);
   const box = (id: string, n: number, label: string) => `<a href="#${id}"><b>${n}</b>${label}</a>`;
   return `${css}<p class="notice"><strong>Preview only. Nothing is saved yet.</strong> Confirming saves the Ni Hao tracking numbers. It does not change shipment statuses, sizes or prices.</p>
-    <div class="nu-sum">${box("nu-save", plan.save.length, "Will link")}${box("nu-needs", plan.needs.length, "Needs a match")}${box("nu-conflicts", plan.conflicts.length, plan.conflicts.length === 1 ? "Conflict" : "Conflicts")}${box("nu-linked", plan.linked.length, "Already linked")}</div>
+    <div class="nu-sum">${box("nu-save", plan.save.length, "Will link")}${box("nu-needs", plan.needs.length, "Needs a match")}${box("nu-conflicts", plan.conflicts.length, "Conflicts")}${box("nu-linked", plan.linked.length, "Already linked")}</div>
     <form method="post" action="${niHaoUploadPath}" data-nihao-confirm>${hidden("csrf", csrf)}${hidden("action", "confirm")}${save}${needs}
       ${canSave ? `<div class="actions nu-save"><button type="submit">Confirm and save</button><a href="${niHaoUploadPath}">Cancel</a></div>` : ""}</form>
-    ${conflicts}${linked}${canSave ? "" : `<p class="actions"><a class="button" href="${niHaoUploadPath}">Upload another file</a></p>`}`;
+    ${conflicts}${ignored}${linked}${canSave ? "" : `<p class="actions"><a class="button" href="${niHaoUploadPath}">Upload another file</a></p>`}`;
 }
 
 function resultPage(result: SaveResult, csrf: string) {
