@@ -96,7 +96,7 @@ export function signupAlertMessage(signup: SignupAlert, now = new Date()) {
     `Heard from: ${oneLine(signup.heardFrom) || "—"}`,
     `Referral code: ${oneLine(signup.referralCode) || "—"}`,
     ``,
-    `Approve or reject it in admin: https://kargodoorph.com/admin/bookings?status=Signups`,
+    `Approve or reject it in admin: https://kargodoorph.com/admin/customers?signups=1`,
   ], now);
 }
 

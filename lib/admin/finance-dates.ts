@@ -38,3 +38,11 @@ export const shipmentBusinessDateSql = "COALESCE(NULLIF(warehouse_received_date,
 export function inFinanceRange(date: string, range: FinanceRange) {
   return validBusinessDate(date) && (!range.from || date >= range.from) && (!range.to || date <= range.to);
 }
+
+/** Saved UTC time shown in Philippine time, like "Dec 22, 2026, 2:12 PM". */
+export function manilaDateTime(value: unknown) {
+  const date = new Date(String(value ?? ""));
+  return Number.isNaN(date.getTime()) ? String(value ?? "") : new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
+  }).format(date);
+}

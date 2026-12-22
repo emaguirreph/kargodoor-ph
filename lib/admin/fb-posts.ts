@@ -2,6 +2,8 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { randomUUID } from "node:crypto";
 import { AdminError, adminOriginAllowed, authenticate, canMutateAdmin, canonicalOrigin, checkCsrf, csrfToken, type AdminEnv, type AdminUser } from "./security";
 import { esc, page } from "./ui";
+import { compactListCss } from "./compact-list";
+import { manilaDateTime } from "./finance-dates";
 import { blogCaption, fbLibrary, fbRotation, type FbCategory } from "./fb-library";
 import { insights } from "../insights";
 import {
@@ -167,16 +169,20 @@ const msg = (kind: "ok" | "err", text: string) => `${kind}=${encodeURIComponent(
 const CSS = `<style>
 .fbp-top{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
 .fbp-conn{display:flex;align-items:center;gap:10px;font-weight:700}.fbp-dot{width:12px;height:12px;border-radius:50%;background:#c7372f}.fbp-dot.ok{background:#69BE28}
-.fbp-list{display:grid;gap:14px}
-.fbp-card{display:grid;grid-template-columns:132px minmax(0,1fr);gap:18px;background:#fff;border:1px solid #c6dce9;border-radius:20px;padding:16px}
-.fbp-card.is-skipped{opacity:.55}.fbp-card.is-own{border-color:#69BE28;box-shadow:0 0 0 2px #e3f5ea inset}
+.fbp-list{display:grid;gap:8px;margin-top:8px}
+.fbp-day{background:#fff;border:1px solid #c6dce9;border-radius:12px}.fbp-day.is-own{border-color:#69BE28}.fbp-day.is-skipped>summary{opacity:.6}
+.fbp-day>summary{display:grid;grid-template-columns:40px 210px minmax(0,1fr) auto 14px;gap:12px;align-items:center;padding:7px 12px;cursor:pointer;list-style:none}.fbp-day>summary::-webkit-details-marker{display:none}
+.fbp-day>summary::after{content:"›";font-weight:800;color:#0753ad;transition:transform .15s}.fbp-day[open]>summary::after{transform:rotate(90deg)}
+.fbp-mini{width:40px;height:40px;border-radius:8px;object-fit:cover;background:#e7f4fc;display:flex;align-items:center;justify-content:center}
+.fbp-line{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fbp-card{display:grid;grid-template-columns:132px minmax(0,1fr);gap:18px;border-top:1px solid #e3edf4;padding:14px 12px}
 .fbp-thumb{width:132px;height:165px;border-radius:12px;object-fit:cover;background:#e7f4fc;display:flex;align-items:center;justify-content:center;text-align:center;color:#0649A8;font-weight:700;font-size:.94rem;padding:8px}
 .fbp-meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px}
 .fbp-when{font-weight:800;color:#0A2F86}
 .fbp-badge{display:inline-block;font-size:.88rem;font-weight:700;padding:2px 10px;border-radius:999px;background:#e7f4fc;color:#0649A8}
 .fbp-badge.s-scheduled,.fbp-badge.s-posted{background:#e3f5ea;color:#1d6b3a}.fbp-badge.s-failed{background:#fde8e6;color:#a1261d}.fbp-badge.s-skipped{background:#eee;color:#555}.fbp-badge.own{background:#69BE28;color:#fff}.fbp-badge.reel{background:#7b3fe4;color:#fff}
 .fbp-title{font-weight:800;margin:2px 0 4px}
-.fbp-caption{white-space:pre-wrap;color:#3d3d3a;font-size:1rem;max-height:6.2em;overflow:hidden}
+.fbp-caption{white-space:pre-wrap;color:#3d3d3a;font-size:1rem}
 .fbp-err{color:#a1261d;font-size:1rem;margin:6px 0 0}
 .fbp-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.fbp-actions form{margin:0}
 .fbp-actions button,.fbp-actions summary{font-size:1rem;padding:7px 14px;border-radius:7px}
@@ -184,11 +190,11 @@ const CSS = `<style>
 .fbp-actions summary::-webkit-details-marker{display:none}
 .fbp-edit{flex-basis:100%}.fbp-edit[open] summary{margin-bottom:10px}
 .fbp-edit form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.fbp-edit textarea{min-height:220px}
-.fbp-new{background:#fff;border:2px solid #69BE28;border-radius:20px;padding:0;margin-bottom:20px}
-.fbp-new>summary{list-style:none;cursor:pointer;font-weight:800;padding:16px 22px;color:#1d6b3a}.fbp-new>summary::-webkit-details-marker{display:none}
+.fbp-new{background:#fff;border:2px solid #69BE28;border-radius:12px;padding:0}
+.fbp-new>summary{list-style:none;cursor:pointer;font-weight:800;padding:10px 16px;color:#1d6b3a}.fbp-new>summary::-webkit-details-marker{display:none}
 .fbp-new form{padding:0 22px 22px}
 .fbp-mix{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-@media(max-width:600px){.fbp-card{grid-template-columns:84px minmax(0,1fr);gap:12px;padding:12px}.fbp-thumb{width:84px;height:105px}.fbp-edit form{grid-template-columns:1fr}}
+@media(max-width:600px){.fbp-day>summary{grid-template-columns:40px minmax(0,1fr) auto;gap:2px 10px}.fbp-day>summary::after{display:none}.fbp-mini{grid-row:span 2}.fbp-line{grid-column:2/-1}.fbp-day>summary>.fbp-badge{grid-row:1;grid-column:3}.fbp-card{grid-template-columns:84px minmax(0,1fr);gap:12px;padding:12px}.fbp-thumb{width:84px;height:105px}.fbp-edit form{grid-template-columns:1fr}}
 </style>`;
 
 function postCard(row: PostRow, csrf: string, canWrite: boolean, connected: boolean) {
@@ -213,11 +219,14 @@ function postCard(row: PostRow, csrf: string, canWrite: boolean, connected: bool
   } else if (canWrite && row.status === "skipped" && !row.replaced) {
     actions += button("undo", "Undo skip", true);
   }
-  return `<article class="fbp-card${row.status === "skipped" ? " is-skipped" : ""}${row.kind === "own" ? " is-own" : ""}">${thumb}<div>
-    <div class="fbp-meta"><span class="fbp-when">${esc(niceDate(row.post_date))} · ${esc(niceTime(row.post_time))}</span><span class="fbp-badge${reel ? " reel" : row.kind === "own" ? " own" : ""}">${esc(reel ? "Reel" : row.kind === "own" ? "Your post" : row.category)}</span><span class="fbp-badge s-${row.status}">${esc(statusLabel)}</span></div>
+  // One row per day; the picture, full caption and buttons open under it (Em, 2026-12-22).
+  const mini = !reel && row.image_path ? `<img class="fbp-mini" src="${esc(row.image_path)}" alt="" loading="lazy">` : `<span class="fbp-mini">${reel ? "🎬" : "🔗"}</span>`;
+  const firstLine = row.kind === "own" ? row.caption.split("\n").find((line) => line.trim()) ?? "Your post" : row.title;
+  return `<details class="fbp-day${row.status === "skipped" ? " is-skipped" : ""}${row.kind === "own" ? " is-own" : ""}"${row.status === "failed" ? " open" : ""}><summary>${mini}<span class="fbp-when">${esc(niceDate(row.post_date))} · ${esc(niceTime(row.post_time))}</span><span class="fbp-line">${esc(firstLine)}</span><span class="fbp-badge s-${row.status}">${esc(statusLabel)}</span></summary><article class="fbp-card">${thumb}<div>
+    <div class="fbp-meta"><span class="fbp-badge${reel ? " reel" : row.kind === "own" ? " own" : ""}">${esc(reel ? "Reel" : row.kind === "own" ? "Your post" : row.category)}</span></div>
     ${row.kind === "own" ? "" : `<div class="fbp-title">${esc(row.title)}</div>`}<div class="fbp-caption">${esc(row.caption)}</div>
     ${row.status === "failed" && row.error ? `<p class="fbp-err">${esc(row.error)}</p>` : ""}
-    <div class="fbp-actions">${actions}</div></div></article>`;
+    <div class="fbp-actions">${actions}</div></div></article></details>`;
 }
 
 function newPostForm(csrf: string, connected: boolean) {
@@ -259,7 +268,7 @@ async function messengerSection(env: Env, pg: SocialPage | null, csrf: string, c
     : "";
   const keywords = KEYWORD_RULES.map((r) => `<tr><td><b>${esc(r.label)}</b></td><td>${esc(r.keywords.join(", "))}${r.patterns?.length ? ", KDSEA-/KDAIR- numbers" : ""}</td><td style="white-space:pre-line">${esc(r.reply)}</td></tr>`).join("");
   const log = replies.length
-    ? `<div class="table"><table><thead><tr><th>Time (UTC)</th><th>Answered</th><th>Result</th></tr></thead><tbody>${replies.map((r) => `<tr><td>${esc(r.created_at)}</td><td>${esc(ruleName(r.rule))}</td><td>${r.ok ? "Sent" : `<span style="color:#a1261d">${esc(r.result)}</span>`}</td></tr>`).join("")}</tbody></table></div>`
+    ? `<div class="table"><table><thead><tr><th>Time</th><th>Answered</th><th>Result</th></tr></thead><tbody>${replies.map((r) => `<tr><td>${esc(manilaDateTime(r.created_at))}</td><td>${esc(ruleName(r.rule))}</td><td>${r.ok ? "Sent" : `<span style="color:#a1261d">${esc(r.result)}</span>`}</td></tr>`).join("")}</tbody></table></div>`
     : '<p class="muted">No keyword replies yet.</p>';
   return `<section><div class="fbp-top"><div><h2 style="margin:0">Messenger keyword replies</h2><div class="fbp-conn"><span class="fbp-dot${on && subscribed ? " ok" : ""}"></span>${on && subscribed ? "On" : "Off"}</div></div>${buttons}</div>
   <p class="muted" style="margin:10px 0 0">When a customer types a keyword like "magkano" or "gaano katagal" in Messenger, the Page answers with the FAQ text. Each topic once per chat every ${KEYWORD_WINDOW_HOURS} hours, at most ${MAX_REPLIES_PER_CHAT} answers per chat, and none for ${ADMIN_QUIET_HOURS} hours after someone from KargoDoor replies. The Business Suite auto reply and FAQ stay as they are.</p>
@@ -311,7 +320,7 @@ async function listingPage(env: Env, user: AdminUser, url: URL, origin: string) 
   const mix = fbRotation.map((c) => `<span class="fbp-badge">${esc(c)}</span>`).join("");
   const log = connected || pg ? (await recentLog(env, 12)) : [];
   const messenger = missing.length ? "" : await messengerSection(env, pg, csrf, canWrite);
-  const body = `${CSS}${notice}
+  const body = `${compactListCss}${CSS}<div class="compact-list">${notice}
   <section><div class="fbp-top"><div>${connection}</div><div class="actions" style="margin:0">${scheduleAll}${connectButton}</div></div>
   <p class="muted" style="margin:12px 0 0">One post a day at 7:00 PM for the next ${PLAN_DAYS} days, made for you. Check the captions, change anything you like, then click Schedule all. Facebook posts them even if nobody opens the admin.</p>
   <div class="fbp-mix">${mix}</div></section>
@@ -319,7 +328,7 @@ async function listingPage(env: Env, user: AdminUser, url: URL, origin: string) 
   <section><h2>Next ${PLAN_DAYS} days</h2><div class="fbp-list">${rows.length ? rows.map((r) => postCard(r, csrf, canWrite, connected)).join("") : '<p class="muted">No posts planned.</p>'}</div></section>
   ${connected ? `<section><h2>On Facebook now</h2><p class="muted">Everything waiting in the Page's Facebook schedule, including posts made in Business Suite. Cancel works only for posts made here.</p>${onFacebook}</section>` : ""}
   ${messenger}
-  ${pg ? `<details class="admin-collapsible card"><summary>Facebook activity (last ${log.length})</summary><section><div class="table"><table><thead><tr><th>Time (UTC)</th><th>Action</th><th>Result</th></tr></thead><tbody>${log.map((l) => `<tr><td>${esc(l.created_at)}</td><td>${esc(l.action)}${l.request ? `<br><small class="muted">${esc(l.request)}</small>` : ""}</td><td>${esc(l.result ?? "")}</td></tr>`).join("")}</tbody></table></div>${canWrite ? `<form method="post" action="${path}" class="actions"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="page_id" value="${pg.id}"><button name="action" value="disconnect" style="background:#fff;color:#a1261d;border:1px solid #e8a19b">Disconnect Facebook</button></form>` : ""}</section></details>` : ""}
+  ${pg ? `<details class="admin-collapsible card"><summary>Facebook activity (last ${log.length})</summary><section><div class="table"><table><thead><tr><th>Time</th><th>Action</th><th>Result</th></tr></thead><tbody>${log.map((l) => `<tr><td>${esc(manilaDateTime(l.created_at))}</td><td>${esc(l.action)}${l.request ? `<br><small class="muted">${esc(l.request)}</small>` : ""}</td><td>${esc(l.result ?? "")}</td></tr>`).join("")}</tbody></table></div>${canWrite ? `<form method="post" action="${path}" class="actions"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="page_id" value="${pg.id}"><button name="action" value="disconnect" style="background:#fff;color:#a1261d;border:1px solid #e8a19b">Disconnect Facebook</button></form>` : ""}</section></details>` : ""}</div>
   <script src="/admin-image-shrink.js" defer></script><script src="/admin-fb-posts.js" defer></script>`;
   return page("FB Posts", body, user.name, 200, {}, canWrite);
 }

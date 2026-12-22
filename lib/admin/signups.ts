@@ -1,26 +1,29 @@
-// Admin side of online sign-ups (admin → Bookings → Sign-ups). Approve creates the
+// Admin side of online sign-ups (admin → Customers → Sign-ups). Approve creates the
 // customer (KDOOR code) and the portal sign-in with the password the client chose,
 // or links the sign-in to a customer Em already has. Reject keeps a reason.
 import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
 import { randomUUID } from "node:crypto";
 import { AdminError, csrfToken, type AdminEnv, type AdminUser } from "./security";
 import { esc } from "./ui";
+import { manilaDateTime } from "./finance-dates";
 import { generatedIdentifier } from "./data";
 import { copyButton, copyScript } from "./shipping-instructions";
 import { normalizePhMobile } from "../booking-rules";
 import { portalLoginTaken } from "../customer/signup";
 
 type Row = Record<string, unknown>;
-const path = "/admin/bookings";
+// Pages sit under Customers (Em, 2026-12-22); the forms still use the Bookings form token.
+const path = "/admin/customers";
+const formPath = "/admin/bookings";
 export const signupLink = "https://kargodoorph.com/customer/signup";
 
-const when = (value: unknown) => String(value ?? "").replace("T", " ").slice(0, 16);
+const when = manilaDateTime;
 const tag = (status: unknown) => {
   const s = String(status);
   const color = s === "New" ? "background:#fff3cd;color:#8a5a00" : s === "Approved" ? "background:#e3f5ea;color:#1d6b3a" : "background:#fde7e7;color:#a12626";
   return `<span class="booking-tag" style="${color}">${esc(s === "New" ? "To review" : s)}</span>`;
 };
-const csrf = (env: AdminEnv, user: AdminUser) => `<input type="hidden" name="csrf" value="${esc(csrfToken(env, user.id, path))}">`;
+const csrf = (env: AdminEnv, user: AdminUser) => `<input type="hidden" name="csrf" value="${esc(csrfToken(env, user.id, formPath))}">`;
 
 export async function signupCount(db: D1Database) {
   // 0 if the sign-ups table is not there yet (migration 0044 not applied).
@@ -140,16 +143,15 @@ export async function rejectSignup(db: D1Database, user: AdminUser, id: string, 
 }
 
 /** List of sign-ups (the "Sign-ups" tab), with the link to send to clients. */
-export async function signupsList(db: D1Database, url: URL, tabs: string) {
+export async function signupsList(db: D1Database, url: URL) {
   const show = ["New", "Approved", "Rejected"].includes(url.searchParams.get("show") ?? "") ? String(url.searchParams.get("show")) : "New";
   const rows = (await db.prepare(`SELECT s.id, s.full_name, s.company_name, s.mobile, s.email, s.email_verified_at, s.address, s.ships_what, s.status, s.created_at, c.customer_code
       FROM customer_signups s LEFT JOIN customers c ON c.id = s.customer_id WHERE s.status = ? ORDER BY s.created_at ${show === "New" ? "ASC" : "DESC"} LIMIT 200`)
     .bind(show).all<Row>().catch(() => ({ results: null as Row[] | null })));
   const list = rows.results;
-  const button = (name: string, label: string) => `<a class="button${show === name ? "" : " secondary"}" href="${path}?status=Signups${name === "New" ? "" : `&show=${name}`}">${label}</a>`;
+  const button = (name: string, label: string) => `<a class="button${show === name ? "" : " secondary"}" href="${path}?signups=1${name === "New" ? "" : `&show=${name}`}">${label}</a>`;
   return `<section>
     <p class="muted">Clients who signed up on the website. Check the details (call or message them if you're not sure), then approve to create their customer code and portal sign-in.</p>
-    ${tabs}
     <div class="signup-link"><div><strong>Sign-up link to send to clients</strong><br><input id="signup-link" readonly value="${esc(signupLink)}"></div>${copyButton("signup-link", "Copy link")}</div>${copyScript()}
     <p class="actions">${button("New", "To review")} ${button("Approved", "Approved")} ${button("Rejected", "Rejected")}</p>
     ${list === null ? '<p class="notice">Sign-ups are not set up yet (database migration 0044 is not applied).</p>'
@@ -184,7 +186,7 @@ export async function signupDetail(db: D1Database, env: AdminEnv, user: AdminUse
   if (signup.status === "New" && taken) flags.push(`<span class="booking-flag bad">⚠️ This email or mobile already signs in to the portal</span>`);
   if (signup.status === "New" && Number(recent?.n ?? 0) > 1) flags.push(`<span class="booking-flag bad">⚠️ ${Number(recent?.n)} sign-ups from the same device in 24 hours</span>`);
 
-  let html = `<section><div class="actions"><a class="button" href="${path}?status=Signups">← Back</a></div>
+  let html = `<section><div class="actions booking-back"><a class="button" href="${path}?signups=1">← Back</a></div>
     ${done === "approved" ? '<p class="notice">Approved. The customer and their portal sign-in are created. Copy the message below and send it on Messenger or SMS.</p>' : done === "rejected" ? '<p class="notice">Sign-up rejected. If they try to sign in, they are told to message you on Messenger.</p>' : ""}
     <h2>Sign-up · ${esc(signup.full_name)} ${tag(signup.status)}</h2>
     ${flags.length ? `<p class="booking-flags">${flags.join("")}</p>` : ""}
