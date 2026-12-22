@@ -54,12 +54,12 @@ const firstName = (name: string) => (noLinks(name).split(" ")[0] ?? "").replace(
 const noteValue = (notes: string | null, label: string) =>
   noLinks(new RegExp(`(?:^|·)\\s*${label}:\\s*([^·\\n]+)`, "i").exec(notes ?? "")?.[1] ?? "").slice(0, 80);
 
-type Block = { p: string } | { title: string; list: string[] } | { title: string; steps: string[] } | { button: string; href: string } | { article: string; href: string };
+type Block = { p: string } | { title: string; list: string[] } | { title: string; steps: string[] } | { button: string; href: string } | { article: string; href: string } | { contacts: { label: string; detail: string; href: string; color: string }[] };
 const article = (key: keyof typeof LEAD_ARTICLES): Block => ({ article: LEAD_ARTICLES[key].title, href: `https://kargodoorph.com/insights/${LEAD_ARTICLES[key].slug}` });
 
 function render(subject: string, blocks: Block[]) {
   const text = [
-    ...blocks.map((b) => "p" in b ? b.p : "list" in b ? [b.title, ...b.list.map((line) => `• ${line}`)].join("\n") : "steps" in b ? [b.title, ...b.steps.map((line, n) => `${n + 1}. ${line}`)].join("\n") : "article" in b ? `📖 Helpful guide: ${b.article}\n${b.href}` : `${b.button}: ${b.href}`),
+    ...blocks.map((b) => "p" in b ? b.p : "list" in b ? [b.title, ...b.list.map((line) => `• ${line}`)].join("\n") : "steps" in b ? [b.title, ...b.steps.map((line, n) => `${n + 1}. ${line}`)].join("\n") : "contacts" in b ? b.contacts.map((c) => `${c.label}: ${c.detail} (${c.href})`).join("\n") : "article" in b ? `📖 Helpful guide: ${b.article}\n${b.href}` : `${b.button}: ${b.href}`),
     messageFooter,
   ].join("\n\n");
   const html = `<div style="font-family:Arial,sans-serif;font-size:16px;color:#0b1f45;line-height:1.5;max-width:520px">
@@ -67,6 +67,8 @@ ${blocks.map((b) => "p" in b
     ? `<p>${esc(b.p)}</p>`
     : "list" in b || "steps" in b
       ? `<div style="background:#f3f7fd;border-radius:14px;padding:14px 18px;margin:16px 0"><strong style="color:#003b9d">${esc(b.title)}</strong>${"list" in b ? "<ul" : "<ol"} style="margin:8px 0 0;padding-left:22px">${("list" in b ? b.list : b.steps).map((line) => `<li>${esc(line)}</li>`).join("")}${"list" in b ? "</ul>" : "</ol>"}</div>`
+      : "contacts" in b
+        ? `<p style="margin:16px 0">${b.contacts.map((c) => `<a href="${esc(c.href)}" style="background:${c.color};color:#fff;text-decoration:none;font-weight:700;font-size:15px;padding:12px 20px;border-radius:999px;display:inline-block;margin:0 8px 10px 0">${esc(c.label)}: ${esc(c.detail)}</a>`).join("")}</p>`
       : "article" in b
         ? `<p>📖 Helpful guide:<br><a href="${esc(b.href)}" style="color:#003b9d;font-weight:700">${esc(b.article)}</a></p>`
         : `<p style="margin:22px 0"><a href="${esc(b.href)}" style="background:#003b9d;color:#fff;text-decoration:none;font-weight:700;padding:13px 26px;border-radius:999px;display:inline-block">${esc(b.button)}</a></p>`).join("\n")}
@@ -83,12 +85,17 @@ const PROHIBITED = ["Counterfeit or fake goods", "Ukay-ukay", "Highly flammable 
 const ASK_FIRST = ["Batteries, or items with batteries", "Liquids and chemicals", "Food, medicines and cosmetics", "Phones, tablets and computers", "Machines and motorized tools"];
 const ASK_FIRST_ITEM = /batter|power ?bank|liquid|chemical|perfume|pabango|\boil|paint|glue|food|snack|medicine|gamot|vitamin|supplement|cosmetic|make ?up|lotion|skin ?care|phone(?! *(case|holder|stand|strap))|tablet|laptop|computer|machine|motor|drill|e-?bike|scooter/i;
 
+/** Our WhatsApp and Messenger, in every email (Em, 2026-12-22). */
+const CONTACT: Block = { contacts: [
+  { label: "WhatsApp", detail: "0919 932 3077", href: "https://wa.me/639199323077", color: "#1a7f46" },
+  { label: "Messenger", detail: "KargoDoorPH", href: MESSENGER_URL, color: "#003b9d" },
+] };
 const signupButton: Block = { button: "Create my free account", href: SIGNUP };
 const cargoRules: Block[] = [
   { title: "⚠️ CONTACT US FIRST, before you buy or ship:", list: ASK_FIRST },
   { title: "🚫 PROHIBITED, we cannot accept:", list: PROHIBITED },
   { p: "Not sure about your item? Send us a photo first. Reply to this email or message us:" },
-  { button: "Message us on Messenger", href: MESSENGER_URL },
+  CONTACT,
 ];
 /** Put at the top when what they typed looks like cargo that needs approval. */
 const askFirstNote = (item: string): Block[] => ASK_FIRST_ITEM.test(item)
@@ -150,7 +157,7 @@ export function followupEmail(lead: LeadForEmail) {
   const contact: Block[] = [
     { p: "⚠️ Shipping batteries, liquids, chemicals, food, medicines, cosmetics, gadgets or machines? Contact us first, before you buy or ship. Fake goods, ukay-ukay, flammables, explosives, firearms, high-powered lasers, vapes, cigarettes and drugs are not accepted." },
     { p: "Questions? Reply to this email or message us:" },
-    { button: "Message us on Messenger", href: MESSENGER_URL },
+    CONTACT,
   ];
   const last = { p: "This is our only follow-up email, so no worries if now is not the right time. You can sign up anytime." };
   if (isSourcing(lead)) return render(`Still looking for ${item ? `your ${item}` : "a supplier"}? | KargoDoor PH`, [

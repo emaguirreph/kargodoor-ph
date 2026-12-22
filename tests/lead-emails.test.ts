@@ -112,6 +112,7 @@ test("every email asks them to sign up and to contact us first about sensitive c
       assert.match(mail.html, /href="https:\/\/kargodoorph\.com\/customer\/signup"/);
       assert.match(mail.text, /contact us first/i);
       assert.match(mail.text, /fake goods/i);
+      assert.match(mail.html, /wa\.me\/639199323077[\s\S]*0919 932 3077[\s\S]*m\.me\/KargoDoorPH/);
     }
   const flagged = (item: string) => /may need our approval first/.test(inquiryEmail({ ...lead, notes: `Item: ${item}` }).text);
   for (const item of ["Power banks", "Cellphones", "Perfume", "Sewing machine", "Vitamins"]) assert.ok(flagged(item), item);
