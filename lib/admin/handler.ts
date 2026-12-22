@@ -2767,6 +2767,7 @@ export async function handleAdmin(
               }
             </a>
             ${entity === "customers" ? `<a class="button secondary" href="/admin/bookings?status=Signups">Sign-ups &amp; sign-up link</a>` : ""}
+            ${entity === "shipments" ? `<a class="button secondary" href="/admin/nihao-upload">Ni Hao Upload</a>` : ""}
             ${entity === "shipments" ? `<a class="button secondary" href="/admin/import-export?${esc(shipmentExportQuery(url.searchParams))}">Export these shipments (CSV)</a>` : ""}
           </div>` : ""}
           </section>
