@@ -40,6 +40,8 @@ export function parseBookingForm(form: FormData): { input: BookingInput; photos:
   try { raw = JSON.parse(String(form.get("data") ?? "")); } catch { throw new BookingError("Please fill in the booking form again."); }
   const parsed = bookingInput.safeParse(raw);
   if (!parsed.success) throw new BookingError(parsed.error.issues[0]?.message ?? "Please check your booking details.");
+  // Only the public form asks for it: portal customers book with the email on file, which older accounts may not have.
+  if (!parsed.data.email) throw new BookingError("Please enter your email address.");
   const photos = form.getAll("photos").filter((value): value is File => value instanceof File && value.size > 0);
   const packing = form.get("packing");
   if (!photos.length) throw new BookingError("Please add at least 1 product photo.");

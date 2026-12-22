@@ -221,6 +221,8 @@ const sizes = [
   { name: "KD Plus", cbm: 0.125, price: 1499 },
 ];
 
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 function Calculator({ act }: { act: (key: string, data?: Record<string, string>) => void }) {
   const [service, setService] = useState<"sea" | "air">("sea");
   const [cbm, setCbm] = useState("");
@@ -236,7 +238,7 @@ function Calculator({ act }: { act: (key: string, data?: Record<string, string>)
     event.preventDefault();
     const c = Number(cbm), w = Number(weight);
     if (fullName.trim().length < 2) return setError("Please enter your name.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setError("Please enter a valid email address.");
+    if (!emailPattern.test(email.trim())) return setError("Please enter a valid email address.");
     if (phone.trim() && !normalizePhMobile(phone)) return setError("Please enter a valid PH mobile number (09XX XXX XXXX), or leave it blank.");
     if (item.trim().length < 2) return setError("What are you shipping?");
     if (!(w > 0) || (service === "sea" && !(c > 0)) || c < 0) return setError(service === "sea" ? "Please enter the CBM and weight." : "Please enter the weight (and CBM if you know it).");
@@ -272,7 +274,7 @@ function Calculator({ act }: { act: (key: string, data?: Record<string, string>)
       <div className="kc-big">{estimatePeso(result.amount)}</div>
       <p><span className="kc-pill">{result.tier.toUpperCase()}</span> {service === "sea" ? "Sea, 3–5 weeks" : "Air, 5–7 days"}</p>
       <p className="kc-small">Includes freight, customs, duties, taxes and the ₱30 transfer fee. The final price is set after we measure your cargo at the warehouse.</p>
-      <button type="button" className="kc-btn kc-green" onClick={() => act("book", { service, cbm, weight, fullName, phone, item })}>📦 Book this shipment</button>
+      <button type="button" className="kc-btn kc-green" onClick={() => act("book", { service, cbm, weight, fullName, phone, email, item })}>📦 Book this shipment</button>
       <TeamButton label="💬 Ask our team" className="kc-btn kc-line" />
     </div>}
     <p className="kc-small"><a href="/rates-calculator">Open the full calculator and size guide →</a></p>
@@ -285,7 +287,7 @@ type BookingDraft = Record<string, string>;
 
 function BookingForm({ preset, done }: { preset?: Record<string, string>; done: (ref: string, phone: string) => void }) {
   const [step, setStep] = useState(1);
-  const [d, setD] = useState<BookingDraft>({ service: preset?.service ?? "sea", deliveryMode: "pickup", cbm: preset?.cbm ?? "", weight: preset?.weight ?? "", warehouse: "", fullName: preset?.fullName ?? "", phone: preset?.phone ?? "", item: preset?.item ?? "" });
+  const [d, setD] = useState<BookingDraft>({ service: preset?.service ?? "sea", deliveryMode: "pickup", cbm: preset?.cbm ?? "", weight: preset?.weight ?? "", warehouse: "", fullName: preset?.fullName ?? "", phone: preset?.phone ?? "", email: preset?.email ?? "", item: preset?.item ?? "" });
   const [photos, setPhotos] = useState<File[]>([]);
   const [packing, setPacking] = useState<File | null>(null);
   const [consent, setConsent] = useState(false);
@@ -300,6 +302,7 @@ function BookingForm({ preset, done }: { preset?: Record<string, string>; done: 
     event.preventDefault();
     if ((d.fullName ?? "").trim().length < 2) return setError("Please enter your full name.");
     if (!normalizePhMobile(d.phone)) return setError("Please enter a valid PH mobile number (09XX XXX XXXX).");
+    if (!emailPattern.test((d.email ?? "").trim())) return setError("Please enter a valid email address.");
     if (d.deliveryMode === "delivery" && (d.deliveryAddress ?? "").trim().length < 8) return setError("Please enter your delivery address.");
     setError(""); setStep(2);
   };
@@ -342,7 +345,7 @@ function BookingForm({ preset, done }: { preset?: Record<string, string>; done: 
     {field("fullName", "FULL NAME", { autoComplete: "name", required: true, maxLength: 160 })}
     <div className="kc-two">
       {field("phone", "MOBILE", { inputMode: "tel", autoComplete: "tel", placeholder: "09XX XXX XXXX", required: true })}
-      {field("email", "EMAIL (OPTIONAL)", { type: "email", autoComplete: "email", maxLength: 254 })}
+      {field("email", "EMAIL", { type: "email", autoComplete: "email", required: true, maxLength: 254 })}
     </div>
     <div className="kc-lbl">SEA OR AIR?</div>
     <div className="kc-seg">{(["sea", "air"] as const).map((s) => <button type="button" key={s} className={d.service === s ? "on" : ""} onClick={() => setD((o) => ({ ...o, service: s }))}>{s === "sea" ? "🚢 Sea" : "✈️ Air"}</button>)}</div>
