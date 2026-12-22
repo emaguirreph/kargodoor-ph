@@ -385,7 +385,7 @@ const css = `<style>
 .nu-table td{display:block;padding:4px 0;border:0}
 .nu-table td[data-label]::before{content:attr(data-label);display:block;font-size:1rem;color:#3d3d3a}
 .nu-table select{max-width:100%}}
-</style><script src="/admin-nihao-upload.js" defer></script>`;
+</style><script src="/admin-nihao-upload.js?v=2" defer></script>`;
 
 function uploadForm(csrf: string, again = false) {
   return `<section><h2>${again ? "Upload another file" : "Choose the file"}</h2>
