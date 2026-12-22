@@ -71,13 +71,13 @@ section:has(.filter-checks),form:has(.filter-checks){overflow:visible}
 section:has(.filter-checks){position:relative;z-index:5}
 .filter-checks>summary{cursor:pointer;list-style:none;border:1px solid #c9d3e0;border-radius:8px;padding:8px 12px;background:#fff;white-space:nowrap}
 .filter-checks>summary::-webkit-details-marker{display:none}
-.filter-checks>summary::after{content:" ▾";color:#667}
+.filter-checks>summary::after{content:" ▾";color:#374151}
 .filter-checks[open]>summary{border-color:#1f6feb}
 .filter-checks-box{position:absolute;z-index:20;top:calc(100% + 4px);left:0;min-width:240px;max-height:340px;overflow:auto;background:#fff;border:1px solid #c9d3e0;border-radius:8px;padding:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);display:grid;gap:6px}
 .filter-checks-box label{display:flex;gap:8px;align-items:center;font-weight:400;margin:0}
 .filter-checks-box input{width:auto;margin:0}
 .filter-checks-actions{display:flex;gap:6px}
-.filter-checks-actions button{padding:4px 10px;font-size:.85rem}
+.filter-checks-actions button{padding:4px 10px;font-size:.94rem}
 @media (max-width:600px){.filter-checks-box{position:static;box-shadow:none}}
 </style><script src="/admin-filter-checks.js" defer></script>`;
 

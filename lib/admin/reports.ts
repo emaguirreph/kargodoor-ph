@@ -378,7 +378,7 @@ export async function dashboard(
     `
       <style>
         .dashboard-topbar{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:16px}
-        .dashboard-date{margin:0;color:#64748b}
+        .dashboard-date{margin:0;color:#374151}
         .dashboard-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
         .dashboard-actions .button{white-space:nowrap}
         ${MEETINGS_CSS}
@@ -389,7 +389,7 @@ export async function dashboard(
         .dashboard-panel .table{margin-top:14px}
         .dashboard-panel table{margin-bottom:0}
         .dashboard-panel th,.dashboard-panel td{vertical-align:middle}
-        .status-pill{display:inline-block;border-radius:999px;padding:3px 8px;background:#eef4f8;font-size:.78rem;white-space:nowrap}
+        .status-pill{display:inline-block;border-radius:999px;padding:3px 8px;background:#eef4f8;font-size:.88rem;white-space:nowrap}
         .attention-list{list-style:none;margin:0;padding:0}
         .attention-list>li{position:relative;border-bottom:1px solid #e6edf4;min-width:0}
         .attention-list>li:last-child{border-bottom:0}
@@ -399,7 +399,7 @@ export async function dashboard(
         summary.attention-head:hover{background:#f6f9ff}
         .attention-text{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;min-width:0}
         .attention-text .finance-number{white-space:nowrap}
-        .attention-n{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:24px;padding:0 7px;border-radius:999px;background:#1356c9;color:#fff;font-size:.8rem;font-weight:800}
+        .attention-n{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:24px;padding:0 7px;border-radius:999px;background:#1356c9;color:#fff;font-size:.9rem;font-weight:800}
         .attention-warn .attention-n{background:#c62828}
         .attention-list details .when-open,.attention-list details[open] .when-closed{display:none}
         .attention-list details[open] .when-open{display:inline}
@@ -410,24 +410,24 @@ export async function dashboard(
         .referral-pay{display:inline-flex;gap:6px;align-items:center;margin:0}
         .referral-pay select{width:auto;margin:0;padding:5px 8px}
         .referral-pay button{padding:6px 14px}
-        .attention-list strong{font-size:1rem}
-        .attention-detail{color:#5b6b80;font-size:.88rem}
-        .attention-toggle{color:#1356c9;font-weight:700;font-size:.85rem;white-space:nowrap}
-        .attention-go{position:absolute;top:6px;right:0;display:inline-flex;align-items:center;min-height:40px;padding:0 6px;font-weight:700;font-size:.95rem;text-decoration:none;white-space:nowrap}
+        .attention-list strong{font-size:1.06rem}
+        .attention-detail{color:#374151;font-size:.94rem}
+        .attention-toggle{color:#1356c9;font-weight:700;font-size:.94rem;white-space:nowrap}
+        .attention-go{position:absolute;top:6px;right:0;display:inline-flex;align-items:center;min-height:40px;padding:0 6px;font-weight:700;font-size:1.04rem;text-decoration:none;white-space:nowrap}
         .attention-go:hover{text-decoration:underline}
         .money-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
         .money-card{border:1px solid #dbe5ec;border-top:4px solid #1356c9;border-radius:10px;padding:14px 16px;min-width:0}
         .money-card.money-have{border-top-color:#2e7d32}
         .money-card.money-out{border-top-color:#c62828}
-        .money-card span{display:block;color:#64748b;font-size:.88rem}
+        .money-card span{display:block;color:#374151;font-size:.94rem}
         .money-card strong{display:block;color:#154876;font-size:1.5rem;line-height:1.2;margin-top:4px;overflow-wrap:anywhere}
         .dashboard-pipeline{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
         .pipeline-stage{display:block;background:#f3f7ff;border:1px solid transparent;border-radius:10px;padding:12px 8px;min-width:0;text-align:center;text-decoration:none;color:inherit}
         .pipeline-stage:hover{border-color:#1356c9}
         .pipeline-stage strong{display:block;color:#0b1f45;font-size:1.5rem;line-height:1.2}
-        .pipeline-stage span{display:block;color:#5b6b80;font-size:.88rem}
-        .pipeline-stage.is-empty strong{color:#7c8aa0}
-        .pipeline-hint{margin:10px 0 0;font-size:.88rem}
+        .pipeline-stage span{display:block;color:#374151;font-size:.94rem}
+        .pipeline-stage.is-empty strong{color:#6b7280}
+        .pipeline-hint{margin:10px 0 0;font-size:.94rem}
         @media(max-width:760px){
           .dashboard-topbar{flex-direction:column;align-items:stretch}
           .dashboard-actions{justify-content:flex-start}

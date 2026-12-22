@@ -262,7 +262,7 @@ export async function moneyLedgerPage(db: D1Database, url: URL, userName: string
       .ledger-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:14px 18px}
       .ledger-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0}.ledger-tabs a{padding:9px 18px;border:1.5px solid #c6dce9;border-radius:999px;font-weight:700;text-decoration:none;background:#fff}
       .ledger-tabs a:hover{border-color:#ff9a4d}.ledger-tabs a[aria-current="page"]{background:#003b9d;color:#fff;border-color:#003b9d}
-      .ledger-dates{display:flex;flex-wrap:wrap;align-items:end;gap:10px}.ledger-dates label{font-size:.85rem}.ledger-dates input{margin-top:2px;padding:7px 10px;width:auto}.ledger-dates button{padding:8px 16px}
+      .ledger-dates{display:flex;flex-wrap:wrap;align-items:end;gap:10px}.ledger-dates label{font-size:.94rem}.ledger-dates input{margin-top:2px;padding:7px 10px;width:auto}.ledger-dates button{padding:8px 16px}
       .ledger-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}
       .ledger-cards .card strong{display:block;font-size:1.4rem;margin-top:4px}.ledger-cards .card small{display:block}
       .ledger-cards .in strong,.ledger-cards .profit strong{color:#1d6b3a}.ledger-cards .out strong{color:#a3261f}

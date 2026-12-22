@@ -127,7 +127,7 @@ export const niHaoDetailsCss = `<style>
 .nihao-file-row.is-uploading{opacity:.7}
 .nihao-drop-status{font-weight:700;color:#a3261f}
 .nihao-drop-status:empty{display:none}
-.nihao-supplier-more{margin-top:12px}.nihao-supplier-more>summary{cursor:pointer;font-weight:700;color:#a3261f;font-size:.92rem}.nihao-supplier-more>.grid{margin-top:10px}
+.nihao-supplier-more{margin-top:12px}.nihao-supplier-more>summary{cursor:pointer;font-weight:700;color:#a3261f;font-size:1rem}.nihao-supplier-more>.grid{margin-top:10px}
 html body .shipment-money-nh .nihao-details .nihao-copy{background:#fff;color:#a3261f;border:1.5px solid #a3261f;box-shadow:none}
 </style><script src="/admin-image-shrink.js" defer></script><script src="/admin-nihao-file.js" defer></script>`;
 
