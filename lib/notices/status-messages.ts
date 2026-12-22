@@ -78,6 +78,8 @@ function blocks(stage: StatusStage, input: StatusNoticeInput): string[][] {
   return parts;
 }
 
+export const statusSubject = subject;
+
 export function statusEmail(stage: StatusStage, input: StatusNoticeInput): { subject: string; text: string; html: string } {
   const parts = blocks(stage, input);
   const tracking = text(input.tracking);
