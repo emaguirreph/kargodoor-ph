@@ -26,6 +26,8 @@ import {
 import type { RecordData } from "./validation";
 import { esc, hidden, page, pesos } from "./ui";
 import { invoiceMessages } from "./customer-messages";
+import { resendSender } from "./email-verification";
+import { emailMessage, messagesEmailed, sendButtons, sendButtonsScript } from "./send-buttons";
 import { copyButton, copyScript } from "./shipping-instructions";
 import { proofCell, proofCss, readProofs } from "./payment-proof";
 import { splitFreightCharge } from "./transfer-fees";
@@ -1383,6 +1385,8 @@ async function detail(
         c.customer_code,
         c.full_name,
         c.company_name,
+        c.email AS customer_email,
+        c.mobile AS customer_mobile,
         s.tracking_number,
         s.service_type,
         s.china_warehouse,
@@ -1514,7 +1518,7 @@ async function detail(
       (Number(invoice.shipment_additional_fee ?? 0) > 0 && Number(invoice.other_charge ?? 0) !== Number(invoice.shipment_additional_fee)));
 
   const notice = (saved
-    ? `<p class="notice" role="status">${saved === "proof" ? "Proof of payment uploaded." : saved === "payment" ? 'Payment recorded. You can now drop the proof of payment on it under <a href="#payment-history">Payment history</a>.' : saved === "edit_payment" ? "Payment updated." : saved === "remove_payment" ? "Payment removed." : "Changes saved."}</p>`
+    ? `<p class="notice" role="status">${saved === "proof" ? "Proof of payment uploaded." : saved === "payment" ? 'Payment recorded. You can now drop the proof of payment on it under <a href="#payment-history">Payment history</a>.' : saved === "edit_payment" ? "Payment updated." : saved === "remove_payment" ? "Payment removed." : saved === "emailed" ? "Email sent to the customer." : "Changes saved."}</p>`
     : "") + (outdated
     ? `<p class="notice" role="status">The shipment's charges changed (shipping charge ${esc(pesos(invoice.shipment_shipping_charge))}${Number(invoice.shipment_discount_amount ?? 0) > 0 ? ` after ${esc(pesos(invoice.shipment_discount_amount))} discount` : ""}${Number(invoice.shipment_additional_fee ?? 0) > 0 ? `, additional fee ${esc(pesos(invoice.shipment_additional_fee))}` : ""}), but this invoice shows ${esc(pesos(invoice.subtotal))}${Number(invoice.discount_amount ?? 0) > 0 ? ` after ${esc(pesos(invoice.discount_amount))} discount` : ""}${Number(invoice.other_charge ?? 0) > 0 ? `, other charge ${esc(pesos(invoice.other_charge))}` : ""}. ${
         invoice.status === "Draft" || invoice.status === "Unpaid"
@@ -1617,7 +1621,7 @@ async function detail(
         ${editing ? editPaymentForm(proofCsrf, invoice, editing, canDeleteAdmin(user)) : ""}
       </section>
 
-      ${canMutateAdmin(user) ? invoiceMessageSection(invoice, grand, paid) : ""}
+      ${canMutateAdmin(user) ? invoiceMessageSection(invoice, grand, paid, proofCsrf, await messagesEmailed(db, INVOICE_EMAIL, id)) : ""}
       </div>
 
     `,
@@ -1625,7 +1629,39 @@ async function detail(
   );
 }
 
-function invoiceMessageSection(invoice: RecordData, grand: number, paid: number) {
+const INVOICE_EMAIL = "email_invoice";
+const invoiceEmailSubjects: Record<string, string> = {
+  "invoice-issued": "Your KargoDoor PH invoice",
+  "payment-reminder": "Payment reminder",
+  "partial-payment": "We received your payment",
+  "payment-received": "Payment received, thank you",
+};
+
+/** Why this message must not be emailed for this invoice right now: an email goes out in one click. */
+function invoiceEmailHold(key: string, invoice: RecordData, grand: number, paid: number): string {
+  if (invoice.status === "Void" || invoice.archived_at) return "This invoice is void or archived, so its messages can't be emailed.";
+  if (key === "payment-reminder" && paid >= grand) return "Fully paid, so a reminder can't be emailed.";
+  if (key === "partial-payment" && (paid <= 0 || paid >= grand)) return "Send email appears when the invoice is partly paid.";
+  if (key === "payment-received" && (paid <= 0 || paid < grand)) return "Send email appears when the invoice is fully paid.";
+  return "";
+}
+
+/** Emails one invoice message, as edited on the page. Returns the invoice ID. */
+async function emailInvoiceMessage(db: D1Database, form: URLSearchParams, env: AdminEnv, user: Parameters<typeof emailMessage>[2]) {
+  const allowed = new Set(["csrf", "action", "invoice_id", "stage", "message"]);
+  for (const key of form.keys()) if (!allowed.has(key) || form.getAll(key).length !== 1) throw new AdminError("Unexpected or repeated form field.");
+  const id = form.get("invoice_id") ?? "", key = form.get("stage") ?? "";
+  if (!Object.hasOwn(invoiceEmailSubjects, key)) throw new AdminError("Choose an invoice message to send.");
+  const invoice = await db.prepare(`SELECT i.*, c.email AS customer_email, (SELECT COALESCE(SUM(amount),0) FROM payments WHERE invoice_id=i.id) AS amount_paid
+    FROM invoices i JOIN customers c ON c.id=i.customer_id WHERE i.id=?`).bind(id).first<RecordData>();
+  if (!invoice) throw new AdminError("Invoice not found.", 404);
+  const hold = invoiceEmailHold(key, invoice, Number(invoice.total) + Number(invoice.other_charge ?? 0), Number(invoice.amount_paid));
+  if (hold) throw new AdminError(hold, 409);
+  await emailMessage(db, { action: INVOICE_EMAIL, entityType: "invoices", entityId: id, key, to: invoice.customer_email, subject: `${invoiceEmailSubjects[key]} | ${String(invoice.invoice_number)}`, message: form.get("message") }, user, resendSender(env));
+  return id;
+}
+
+function invoiceMessageSection(invoice: RecordData, grand: number, paid: number, csrf: string, sent: Map<string, string>) {
   const messages = invoiceMessages({
     customerName: invoice.full_name,
     cargoCode: invoice.customer_code,
@@ -1641,18 +1677,19 @@ function invoiceMessageSection(invoice: RecordData, grand: number, paid: number)
     paid,
     dueDate: invoice.due_at,
   });
-  return `<section class="invoice-messages">
+  return `<section class="invoice-messages" id="invoice-messages">
     <h2>Invoice Messages</h2>
-    <p class="muted">Messages are personalized from this invoice. Review before sending. Copying a message does not change the invoice or record a payment.</p>
+    <p class="muted">Messages are personalized from this invoice. Review before sending. Copying or sending a message does not change the invoice or record a payment.</p>
     ${messages.map(([key, title, body]) => {
       const messageId = `invoice-message-${String(invoice.id || "").replace(/[^\w-]/g, "")}-${key}`;
       return `<details class="customer-notification"${key === invoiceMessageFor(invoice.status) ? " open" : ""}>
         <summary>${esc(title)}</summary>
-        <textarea id="${esc(messageId)}" readonly aria-label="${esc(title)} customer message" style="min-height:260px;white-space:pre-wrap">${esc(body)}</textarea>
+        <textarea id="${esc(messageId)}" aria-label="${esc(title)} customer message" style="min-height:260px;white-space:pre-wrap">${esc(body)}</textarea>
         <div class="actions">${copyButton(messageId, `Copy ${title}`)}</div>
+        ${sendButtons({ boxId: messageId, body, phone: invoice.customer_mobile, email: invoice.customer_email, path: route, csrf, fields: { action: INVOICE_EMAIL, invoice_id: String(invoice.id), stage: key }, last: sent.get(key), hold: invoiceEmailHold(key, invoice, grand, paid) })}
       </details>`;
     }).join("")}
-    ${copyScript()}
+    ${copyScript()}${sendButtonsScript}
   </section>`;
 }
 
@@ -2335,6 +2372,13 @@ export async function handleBilling(
               `${route}?archived=1`,
           },
         );
+      }
+
+      if (action === INVOICE_EMAIL) {
+        const id = await emailInvoiceMessage(db, form, env, user);
+        return page("Saved", "", user.name, 303, {
+          Location: `${route}?id=${encodeURIComponent(id)}&saved=emailed`,
+        });
       }
 
       if (action === "edit_payment" || action === "remove_payment") {

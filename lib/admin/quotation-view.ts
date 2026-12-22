@@ -7,13 +7,14 @@ import { messageList } from "./message-list";
 import { htmlFor, manila } from "./notification-buttons";
 import { AdminError, type AdminUser } from "./security";
 import { STATUS_EMAIL_FROM, STATUS_EMAIL_REPLY_TO } from "../notices/status-notices";
+import { shareButtons } from "./send-buttons";
 import { esc, hidden } from "./ui";
 
 export type QuotationMessage = { key: string; title: string; body: string };
 
 export const QUOTATION_EMAIL = "email_quotation";
 const MAX_MESSAGE = 5000;
-/** Email subjects. The Ni Hao request is not for the customer, so it has none and gets no buttons. */
+/** Email subjects. The Ni Hao request is not for the customer, so it has none: Ni Hao is chosen in WhatsApp or the email app. */
 const subjects: Record<string, string> = {
   sent: "Your KargoDoor PH shipping quotation",
   "follow-up": "Following up on your shipping quotation",
@@ -68,7 +69,8 @@ export function quotationMessagesSection(o: {
 }): string {
   const phone = intlPhone(o.mobile), email = validEmail(o.email);
   const footer = (key: string, boxId: string, body: string) => {
-    if (!subjects[key] || o.archived) return "";
+    if (o.archived) return "";
+    if (!subjects[key]) return shareButtons(boxId, body, "KargoDoor PH price request");
     const whatsapp = phone
       ? `<a class="button" data-send-link="${esc(boxId)}" href="https://wa.me/${phone}?text=${encodeURIComponent(body)}" target="_blank" rel="noopener">Open WhatsApp</a>` : "";
     const send = email && o.csrf

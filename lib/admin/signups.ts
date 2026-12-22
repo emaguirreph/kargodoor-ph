@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { AdminError, csrfToken, type AdminEnv, type AdminUser } from "./security";
 import { esc } from "./ui";
 import { generatedIdentifier } from "./data";
+import { messagesEmailed, sendButtons, sendButtonsScript } from "./send-buttons";
 import { copyButton, copyScript } from "./shipping-instructions";
 import { normalizePhMobile } from "../booking-rules";
 import { portalLoginTaken } from "../customer/signup";
@@ -185,7 +186,7 @@ export async function signupDetail(db: D1Database, env: AdminEnv, user: AdminUse
   if (signup.status === "New" && Number(recent?.n ?? 0) > 1) flags.push(`<span class="booking-flag bad">⚠️ ${Number(recent?.n)} sign-ups from the same device in 24 hours</span>`);
 
   let html = `<section><div class="actions"><a class="button" href="${path}?status=Signups">← Back</a></div>
-    ${done === "approved" ? '<p class="notice">Approved. The customer and their portal sign-in are created. Copy the message below and send it on Messenger or SMS.</p>' : done === "rejected" ? '<p class="notice">Sign-up rejected. If they try to sign in, they are told to message you on Messenger.</p>' : ""}
+    ${done === "approved" ? '<p class="notice">Approved. The customer and their portal sign-in are created. Send the client the message below.</p>' : done === "emailed" ? '<p class="notice">Email sent to the client.</p>' : done === "rejected" ? '<p class="notice">Sign-up rejected. If they try to sign in, they are told to message you on Messenger.</p>' : ""}
     <h2>Sign-up · ${esc(signup.full_name)} ${tag(signup.status)}</h2>
     ${flags.length ? `<p class="booking-flags">${flags.join("")}</p>` : ""}
     <dl class="booking-details">
@@ -211,9 +212,11 @@ export async function signupDetail(db: D1Database, env: AdminEnv, user: AdminUse
         <p class="actions" style="grid-column:1/-1"><button class="secondary">✕ Reject sign-up</button></p></form></section>`;
   }
   if (signup.status === "Approved" && signup.customer_code) {
+    const message = approvedMessage(signup, String(signup.customer_code));
+    const last = (await messagesEmailed(db, "email_signup", id)).get("approved");
     html += `<section><h2>Approved</h2>
       <p>Customer <a href="/admin/customers?id=${esc(signup.customer_id)}">${esc(signup.customer_code)} · ${esc(signup.full_name)}</a> can now sign in to the portal.</p>
-      <details class="customer-notification" open><summary>Message for the client (Messenger or SMS)</summary><textarea id="signup-message" style="min-height:280px;white-space:pre-wrap">${esc(approvedMessage(signup, String(signup.customer_code)))}</textarea><div class="actions">${copyButton("signup-message", "Copy message")}</div></details>${copyScript()}</section>`;
+      <details class="customer-notification" open><summary>Message for the client</summary><textarea id="signup-message" style="min-height:280px;white-space:pre-wrap">${esc(message)}</textarea><div class="actions">${copyButton("signup-message", "Copy message")}</div>${canWrite ? sendButtons({ boxId: "signup-message", body: message, phone: signup.mobile, email: signup.email, path, csrf: csrfToken(env, user.id, path), fields: { action: "email_signup", signup_id: id }, last }) : ""}</details>${copyScript()}${sendButtonsScript}</section>`;
   }
   if (signup.status === "Rejected") html += `<section><h2>Rejected</h2><p>${esc(signup.reject_reason || "No reason saved.")}</p></section>`;
   return html;

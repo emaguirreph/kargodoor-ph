@@ -73,6 +73,7 @@ import { detachForm } from "./detached-form";
 import { niHaoDetailsBox, niHaoDetailsCss, niHaoTrackingField, readNiHaoDetails, saveNiHaoDetails, takeNiHaoDetails } from "./nihao-details";
 import { savedNumbers } from "./nihao-upload";
 import { emailNotification, notificationButtons, switchAutomaticEmails } from "./notification-buttons";
+import { emailMessage, sendButtons as sendButtonsFor, sendButtonsScript } from "./send-buttons";
 import { shipmentNoticesCard } from "./status-updates";
 import { clientSourceFields, clientSourceSection, readCustomerSource, recordReferralPayment, shipmentSourceLines } from "./partner-split";
 
@@ -606,6 +607,15 @@ export async function handleAdmin(
           : await checkEmailCode(db, customerId, form.get("code") ?? "");
         return page("Saved", "", user.name, 303, { Location: `${path}?id=${customerId}&email_code=${outcome}#email-verification` });
       }
+      if (entity === "customers" && portalAction === "email_account_setup") {
+        const allowed = new Set(["csrf", "action", "customer_id", "message"]);
+        for (const key of form.keys()) if (!allowed.has(key) || form.getAll(key).length !== 1) throw new AdminError("Unexpected or repeated form field.");
+        const customerId = form.get("customer_id") ?? "";
+        const customer = await db.prepare("SELECT email FROM customers WHERE id=? AND archived_at IS NULL").bind(customerId).first<{ email: string | null }>();
+        if (!customer) throw new AdminError("Record not found.", 404);
+        await emailMessage(db, { action: "email_account_setup", entityType: "customers", entityId: customerId, key: "account-setup", to: customer.email, subject: "Your KargoDoor PH account", message: form.get("message") }, user, resendSender(env));
+        return page("Saved", "", user.name, 303, { Location: `${path}?id=${customerId}&setup_emailed=1` });
+      }
       if (entity === "customers" && ["portal_create", "portal_reset", "portal_disable", "portal_reenable"].includes(portalAction)) {
         const allowed = new Set(["csrf", "action", "customer_id"]);
         for (const key of form.keys()) if (!allowed.has(key) || form.getAll(key).length !== 1) throw new AdminError("Unexpected or repeated form field.");
@@ -617,7 +627,7 @@ export async function handleAdmin(
         const result = portalAction === "portal_create" ? await createPortal(db, customerId, customer.email, customer.mobile) : await resetPortal(db, customerId, portalAction === "portal_reenable");
         const portalMessageId = `portal-access-${customerId}`;
         const portalMessage = customerPortalAccessMessage({ name: customer.full_name, customerCode: customer.customer_code, login: result.login, loginLabel: result.loginLabel, temporaryPassword: result.password });
-        return page("Customer account created", `<section><h2>Customer account created.</h2><p><strong>Login ${esc(result.loginLabel)}:</strong> ${esc(result.login)}</p><p><strong>Temporary Password:</strong> <code>${esc(result.password)}</code></p><p class="muted">Copy the temporary password now. It is shown only once and the customer must change it after first login.</p></section><section><h2>Send Account Setup</h2><p class="muted">Copy this private message and send it directly to the customer. It has their Account/Cargo Code, portal login and temporary password.</p><textarea id="${esc(portalMessageId)}" readonly aria-label="Account setup message" style="min-height:260px;white-space:pre-wrap">${esc(portalMessage)}</textarea><div class="actions">${copyButton(portalMessageId, "Copy account setup message")}</div>${copyScript()}</section>`, user.name);
+        return page("Customer account created", `<section><h2>Customer account created.</h2><p><strong>Login ${esc(result.loginLabel)}:</strong> ${esc(result.login)}</p><p><strong>Temporary Password:</strong> <code>${esc(result.password)}</code></p><p class="muted">Copy the temporary password now. It is shown only once and the customer must change it after first login.</p></section><section><h2>Send Account Setup</h2><p class="muted">Copy this private message and send it directly to the customer. It has their Account/Cargo Code, portal login and temporary password.</p><textarea id="${esc(portalMessageId)}" readonly aria-label="Account setup message" style="min-height:260px;white-space:pre-wrap">${esc(portalMessage)}</textarea><div class="actions">${copyButton(portalMessageId, "Copy account setup message")}</div>${sendButtonsFor({ boxId: portalMessageId, body: portalMessage, phone: customer.mobile, email: customer.email, path, csrf: csrfToken(env, user.id, path), fields: { action: "email_account_setup", customer_id: customerId }, newTab: true })}${copyScript()}${sendButtonsScript}</section>`, user.name);
       }
 
       if (!entity && view === undefined && isMeetingAction(form.get("action"))) {
@@ -2133,7 +2143,7 @@ export async function handleAdmin(
           })
         : "";
       const shippingInstructions = !canWrite ? "" : entity === "customers"
-        ? accountSetupSection(accountMessageId, accountMessage)
+        ? (url.searchParams.get("setup_emailed") === "1" ? '<p class="notice" role="status">Account setup message emailed to the customer.</p>' : "") + accountSetupSection(accountMessageId, accountMessage)
         : entity === "shipments" ? "" : `<section><h2>Send Warehouse Instructions</h2><p class="muted">The address of this shipment’s China warehouse is added automatically.</p><textarea id="${instructionId}" readonly aria-label="Warehouse instructions" style="min-height:260px;white-space:pre-wrap">${esc(instructionMessage)}</textarea><div class="actions">${copyButton(instructionId, "Copy warehouse instructions")}</div>${copyScript()}</section>`;
       const sendButtons = entity === "shipments" && canWrite ? await notificationButtons(db, id, { path, csrf: csrfToken(env, user.id, path) }) : null;
       const customerNotifications = entity === "shipments" && canWrite && sendButtons ? (() => {
@@ -2186,6 +2196,7 @@ export async function handleAdmin(
             groupId: `client-messages-${id}`,
             messages: clientMessages,
             ariaLabelSuffix: "client message",
+            footer: sendButtons.footer,
           }))}
           ${category(`2. Status: ${String(record.status || "")} (current)`, "One message per shipment status. The current status is open.", messageList({
             groupId: `customer-notification-${id}`,
@@ -2200,6 +2211,7 @@ export async function handleAdmin(
             openKey: String(record.china_warehouse || "").replace(/\W+/g, "-").toLowerCase(),
             openLabel: "assigned",
             ariaLabelSuffix: "warehouse address",
+            footer: sendButtons.footer,
           }))}
         </section>`;
       })() : "";
