@@ -136,7 +136,7 @@ async function readShipment(db: D1Database, id: string) {
     FROM shipments s JOIN customers c ON c.id=s.customer_id LEFT JOIN quotations q ON q.id=s.source_quotation_id WHERE s.id=?`).bind(id).first<ShipmentRow>();
 }
 
-async function noticeInput(db: D1Database, row: ShipmentRow): Promise<{ input: StatusNoticeInput; hold: string | null }> {
+async function noticeInput(db: D1Database, row: ShipmentRow): Promise<{ input: StatusNoticeInput; hold: string | null; paid: number }> {
   const billing = await readShipmentBilling(db, row.id, row);
   const balance = Math.max(billing.total - billing.paid, 0);
   const fullyPaid = billing.status === "Paid" || (Boolean(billing.invoiceId) && balance === 0 && billing.paid > 0);
@@ -147,7 +147,7 @@ async function noticeInput(db: D1Database, row: ShipmentRow): Promise<{ input: S
     : !(Number(row.shipping_charge) > 0) || balance <= 0 ? "Waiting for the shipping fee."
       : !measured && !billing.paid ? "Waiting for the verified CBM or weight, so the balance is final." : null;
   return {
-    hold,
+    hold, paid: billing.paid,
     input: {
       customerName: row.full_name, tracking: row.tracking_number, cargoCode: row.cargo_code || row.customer_code, item: row.item,
       quantity: row.package_quantity, grossDimensions: row.gross_dimensions, service: row.service_type, warehouse: row.china_warehouse,
@@ -230,19 +230,33 @@ export async function runStatusNotices(db: D1Database, sendEmail: SendEmail, sen
   return result;
 }
 
-export type ManualUpdate = { stage: StatusStage; number: string | null; hold: string | null; whatsapp: string; sms: string };
+export type NotificationContact = {
+  /** Current status as a notification key. */
+  stage: string; tracking: string; email: string | null; number: string | null;
+  balance: number; paid: number; fullyPaid: boolean; hold: string | null;
+  /** The Malabon message with what is really still owed. */
+  malabon: string;
+};
 
-/** Ready-to-send WhatsApp message and text for a shipment at a texted stage, or null at any other stage. */
-export async function manualUpdate(db: D1Database, shipmentId: string): Promise<ManualUpdate | null> {
+/** Who a shipment's notifications go to, and what the customer still owes. Null when missing or archived. */
+export async function notificationContact(db: D1Database, shipmentId: string): Promise<NotificationContact | null> {
   const row = await readShipment(db, shipmentId);
   if (!row || row.archived_at) return null;
-  const stage = notificationKeyFor(row.status, row.service_type);
-  if (!isStatusStage(stage) || !smsStages.includes(stage)) return null;
-  const { input, hold } = await noticeInput(db, row);
-  const number = smsNumber(row.mobile);
-  if (stage === "malabon-warehouse" && hold) return { stage, number, hold, whatsapp: "", sms: "" };
-  const emailed = (await shipmentNotices(db, shipmentId))?.some((notice) => notice.stage === stage && notice.email_status === "sent") ?? false;
-  return { stage, number, hold: null, whatsapp: statusEmail(stage, input).text, sms: statusSms(stage, input, emailed) ?? "" };
+  const { input, hold, paid } = await noticeInput(db, row);
+  return {
+    stage: notificationKeyFor(row.status, row.service_type) ?? "", tracking: String(row.tracking_number ?? "").trim(),
+    email: validEmail(row.email), number: smsNumber(row.mobile), balance: input.balance, paid, fullyPaid: input.fullyPaid, hold,
+    malabon: hold ? "" : statusEmail("malabon-warehouse", input).text,
+  };
+}
+
+/** An email sent by hand counts as this status's update, so the automatic one does not repeat it. */
+export async function markEmailedByHand(db: D1Database, shipmentId: string, stage: string, now = Date.now()) {
+  try {
+    await db.prepare(`INSERT INTO status_notices (shipment_id,stage,state,noticed_at,email_status,email_attempts,email_at) VALUES (?,?,'done',?,'sent',1,?)
+      ON CONFLICT(shipment_id,stage) DO UPDATE SET state='done',email_status='sent',email_at=excluded.email_at,detail=NULL`)
+      .bind(shipmentId, stage, iso(now), iso(now)).run();
+  } catch (error) { if (!missingNoticeTable(error)) throw error; }
 }
 
 /** Everything recorded for one shipment, in journey order. Null before migration 0058. */

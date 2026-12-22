@@ -2,7 +2,7 @@ import type { D1Database } from "@cloudflare/workers-types";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { statusEmail, statusSms, statusStages, stageLabels, smsStages, isStatusStage, type StatusNoticeInput, type StatusStage } from "../notices/status-messages";
 import {
-  manualUpdate, missingNoticeTable, noticeSettings, setNoticeSetting, shipmentNotices, smsNumber, smsProvider, smsSender, MAX_STATUS_EMAILS_PER_DAY,
+  missingNoticeTable, noticeSettings, setNoticeSetting, shipmentNotices, smsNumber, smsProvider, smsSender, MAX_STATUS_EMAILS_PER_DAY,
   STATUS_EMAIL_FROM, STATUS_EMAIL_REPLY_TO, WAIT_MINUTES, type NoticeRow, type SendSms, type SmsEnv,
 } from "../notices/status-notices";
 import { resendSender, type SendEmail } from "./email-verification";
@@ -39,25 +39,6 @@ export async function shipmentNoticesCard(db: D1Database, shipmentId: string): P
   return rows.length ? `<section><h2>Automatic updates</h2><div style="overflow-x:auto"><table><thead><tr><th>Status</th><th>Email</th><th>Text</th><th>Note</th></tr></thead><tbody>${rows.map((row) => `<tr>${noticeCells(row)}</tr>`).join("")}</tbody></table></div></section>` : "";
 }
 
-/** One-tap WhatsApp and Text buttons at China Warehouse and Malabon. They open the app with the message typed in; nothing sends by itself. */
-export async function manualUpdateCard(db: D1Database, shipmentId: string): Promise<string> {
-  const update = await manualUpdate(db, shipmentId);
-  if (!update) return "";
-  const heading = `<h2>Message the customer: ${esc(stageLabels[update.stage])}</h2>`;
-  if (update.hold) return `<section>${heading}<p class="muted">⏸ ${esc(update.hold)}</p></section>`;
-  if (!update.number) return `<section>${heading}<p class="muted">Add the customer's Philippine mobile number to use WhatsApp or Text.</p></section>`;
-  // admin-lead-followups.js keeps each link in step with edits made in its box.
-  const row = (kind: "wa" | "sms", label: string, button: string, href: string, message: string) => {
-    const id = `manual-${kind}-${shipmentId}`;
-    return `<div class="followup-card" style="margin-top:12px"><textarea id="${esc(id)}" aria-label="${label}" style="width:100%;min-height:${kind === "wa" ? 220 : 90}px;white-space:pre-wrap">${esc(message)}</textarea>
-      <div class="actions" style="margin-top:8px"><a class="button" data-followup-link="${kind}" data-followup-source="${esc(id)}" href="${href}${encodeURIComponent(message)}"${kind === "wa" ? ' target="_blank" rel="noopener"' : ""}>${button}</a></div></div>`;
-  };
-  return `<section>${heading}<p class="muted">The button opens the app with this message typed in. You press send there.</p>
-    ${row("wa", "WhatsApp message", "Open WhatsApp", `https://wa.me/${update.number}?text=`, update.whatsapp)}
-    ${row("sms", "Text message", "Text (SMS)", `sms:+${update.number}?body=`, update.sms)}
-    <script src="/admin-lead-followups.js" defer></script></section>`;
-}
-
 async function view(env: Env, csrf: string, notice: string) {
   const db = env.ADMIN_DB;
   const settings = await noticeSettings(db);
@@ -79,10 +60,10 @@ async function view(env: Env, csrf: string, notice: string) {
     <p>When you change a shipment's status, the customer gets an update after about ${WAIT_MINUTES} minutes. Change it back within that time and nothing is sent.</p>
     <p class="muted">Customers with an open shipment: ${contacts?.n ?? 0}. Without an email saved: ${contacts?.no_email ?? 0}.</p>
     ${toggle("email", "Emails", `All statuses except Cancelled. Up to ${MAX_STATUS_EMAILS_PER_DAY} a day.${env.RESEND_API_KEY ? "" : " Needs the RESEND_API_KEY secret first."}`, Boolean(env.RESEND_API_KEY))}
-    ${toggle("sms", "Texts", `${smsStages.map((stage) => stageLabels[stage]).join(" and ")} only.${smsProvider(env) ? ` Sent through ${smsProvider(env)}.` : " Needs the TEXTBEE_API_KEY or SEMAPHORE_API_KEY secret first."}`, Boolean(smsProvider(env)))}
+    ${smsProvider(env) || settings.sms ? toggle("sms", "Texts", `${smsStages.map((stage) => stageLabels[stage]).join(" and ")} only.${smsProvider(env) ? ` Sent through ${smsProvider(env)}.` : " Needs the TEXTBEE_API_KEY or SEMAPHORE_API_KEY secret first."}`, Boolean(smsProvider(env))) : ""}
     <section><h2>Test it on yourself</h2><p class="muted">Samples use a made-up customer, Maria Santos.</p>
       <form method="post" action="${statusUpdatesPath}">${hidden("csrf", csrf)}${hidden("action", "test_email")}<button type="submit"${env.RESEND_API_KEY ? "" : " disabled"}>Email me all the samples</button></form>
-      <form method="post" action="${statusUpdatesPath}" style="margin-top:12px">${hidden("csrf", csrf)}${hidden("action", "test_sms")}<label>My mobile number<input name="mobile" inputmode="tel" maxlength="20" placeholder="09XX XXX XXXX" required></label><button type="submit" style="margin-top:12px"${smsProvider(env) ? "" : " disabled"}>Text me the ${smsStages.length} samples</button></form></section>
+      ${smsProvider(env) ? `<form method="post" action="${statusUpdatesPath}" style="margin-top:12px">${hidden("csrf", csrf)}${hidden("action", "test_sms")}<label>My mobile number<input name="mobile" inputmode="tel" maxlength="20" placeholder="09XX XXX XXXX" required></label><button type="submit" style="margin-top:12px">Text me the ${smsStages.length} samples</button></form>` : ""}</section>
     <section><h2>Latest updates</h2>${recent.length
       ? `<div style="overflow-x:auto"><table><thead><tr><th>Shipment</th><th>Status</th><th>Email</th><th>Text</th><th>Note</th></tr></thead><tbody>${recent.map((row) => `<tr><td><a href="/admin/shipments?id=${esc(encodeURIComponent(row.shipment_id))}">${esc(row.tracking_number)}</a><br>${esc(row.full_name)}</td>${noticeCells(row)}</tr>`).join("")}</tbody></table></div>`
       : '<p class="muted">Nothing sent yet.</p>'}</section>

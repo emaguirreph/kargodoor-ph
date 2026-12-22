@@ -70,7 +70,8 @@ import { proofCell, proofCss, readProofs } from "./payment-proof";
 import { detachForm } from "./detached-form";
 import { niHaoDetailsBox, niHaoDetailsCss, niHaoTrackingField, readNiHaoDetails, saveNiHaoDetails, takeNiHaoDetails } from "./nihao-details";
 import { savedNumbers } from "./nihao-upload";
-import { manualUpdateCard, shipmentNoticesCard } from "./status-updates";
+import { emailNotification, notificationButtons } from "./notification-buttons";
+import { shipmentNoticesCard } from "./status-updates";
 import { clientSourceFields, clientSourceSection, readCustomerSource, recordReferralPayment, shipmentSourceLines } from "./partner-split";
 
 /** Ni Hao cost input with the system estimate shown under it. Clearing the box saves the estimate. */
@@ -757,6 +758,11 @@ export async function handleAdmin(
       if (entity === "shipments" && action === "customer_paid") {
         await recordShipmentPayment(db, form, user);
         return page("Saved", "", user.name, 303, { Location: `${path}?id=${encodeURIComponent(form.get("id") ?? "")}&edit=1&customer_paid=1#customer-payment` });
+      }
+
+      if (entity === "shipments" && action === "email_notification") {
+        await emailNotification(db, form, user, resendSender(env));
+        return page("Saved", "", user.name, 303, { Location: `${path}?id=${encodeURIComponent(form.get("id") ?? "")}&emailed=1#customer-messages` });
       }
 
       if (entity === "shipments" && action === "delivery_paid") {
@@ -2226,8 +2232,9 @@ export async function handleAdmin(
       const shippingInstructions = !canWrite ? "" : entity === "customers"
         ? `<section><h2>Send Account Setup</h2><p class="muted">Send this first so the customer has their Account/Cargo Code and portal login before their supplier ships any package. Click Create Customer Account or Generate New Temporary Password above, and the same message appears with the temporary password filled in.</p><textarea id="${accountMessageId}" readonly aria-label="Account setup message" style="min-height:260px;white-space:pre-wrap">${esc(accountMessage)}</textarea><div class="actions">${copyButton(accountMessageId, "Copy account setup message")}</div>${copyScript()}</section>`
         : entity === "shipments" ? "" : `<section><h2>Send Warehouse Instructions</h2><p class="muted">The address of this shipment’s China warehouse is added automatically.</p><textarea id="${instructionId}" readonly aria-label="Warehouse instructions" style="min-height:260px;white-space:pre-wrap">${esc(instructionMessage)}</textarea><div class="actions">${copyButton(instructionId, "Copy warehouse instructions")}</div>${copyScript()}</section>`;
-      const customerNotifications = entity === "shipments" && canWrite ? (() => {
-        const messages = shipmentStatusMessages({
+      const sendButtons = entity === "shipments" && canWrite ? await notificationButtons(db, id, { path, csrf: csrfToken(env, user.id, path) }) : null;
+      const customerNotifications = entity === "shipments" && canWrite && sendButtons ? (() => {
+        const messages = sendButtons.adjust(shipmentStatusMessages({
           customerName: linkedCustomer?.full_name,
           tracking: record.tracking_number,
           cargoCode: record.cargo_code || linkedCustomer?.customer_code,
@@ -2252,7 +2259,7 @@ export async function handleAdmin(
           verifiedWeight: record.verified_weight_kg,
           shippingCharge: record.shipping_charge,
           deliveryCharge: record.delivery_charge,
-        });
+        }));
 
         const clientMessages: Array<[string, string, string]> = [
           ["customer-account-info", "Customer Account Info", customerWelcomeMessage({
@@ -2268,8 +2275,9 @@ export async function handleAdmin(
         const category = (heading: string, note: string, list: string, open = false) =>
           `<details class="sv-messages"${open ? " open" : ""}><summary>${esc(heading)}</summary><div><p class="muted">${esc(note)}</p>${list}</div></details>`;
 
-        return `<section>
+        return `<section id="customer-messages">
           <h2>Customer messages</h2>
+          ${url.searchParams.get("emailed") === "1" ? '<p class="notice" role="status">Email sent to the customer.</p>' : ""}
           <p class="muted">Open a group and choose a message. Review and edit before sending. Copying a message does not change the shipment.</p>
           ${category("1. Client: account details and supplier instructions", "Account details and the instructions the customer forwards to their supplier.", messageList({
             groupId: `client-messages-${id}`,
@@ -2281,7 +2289,8 @@ export async function handleAdmin(
             messages,
             openKey: notificationKeyFor(record.status, record.service_type),
             ariaLabelSuffix: "status notification",
-          }), true)}
+            footer: sendButtons.footer,
+          }) + sendButtons.settings, true)}
           ${category("3. Ni Hao warehouse addresses", "Warehouse addresses, ready to copy. This shipment's warehouse is open.", messageList({
             groupId: `nihao-addresses-${id}`,
             messages: nihaoAddressBook().map(([warehouse, address]) => [warehouse.replace(/\W+/g, "-").toLowerCase(), warehouse, address]),
@@ -2331,7 +2340,6 @@ export async function handleAdmin(
               </div>
               ${shipmentDetails}
               ${customerNotifications}
-              ${canWrite ? await manualUpdateCard(db, id) : ""}
               ${canWrite ? await shipmentNoticesCard(db, id) : ""}
               ${canWrite ? `<section><details class="sv-messages"><summary>Latest changes</summary><div>${await recordActivity(db, id)}</div></details></section>` : ""}
               <div class="sv-foot">
