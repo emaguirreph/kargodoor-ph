@@ -755,7 +755,7 @@ test("dashboard attention and shared follow-up note preserve role boundaries", a
   assert.match(html, /All caught up/);
   // Every stage shows even at 0, each linking to the filtered Shipments list.
   for (const stage of ["Awaiting Supplier Dispatch", "China Warehouse", "China Port", "China Customs", "Sea Transit", "Air Transit", "Manila Port", "Gatepass", "Malabon Warehouse", "Delivered"])
-    assert.match(html, new RegExp(`href="/admin/shipments\\?status=${encodeURIComponent(stage)}">\\s*<strong>0</strong>\\s*<span>${stage}</span>`));
+    assert.match(html, new RegExp(`href="/admin/shipments\\?status=${encodeURIComponent(stage)}">\\s*<svg[^>]*>.*?</svg>\\s*<span>${stage}</span>\\s*<strong>0</strong>\\s*<small>shipments</small>`));
   // Mockup order: Today, Money, Shipments, Meetings.
   assert.deepEqual([...html.matchAll(/<h2>(Today|Money|Shipments|Meetings)/g)].map((m) => m[1]), ["Today", "Money", "Shipments", "Meetings"]);
   assert.match(html, /href="\/admin\/quotations\?new=1"/);
