@@ -127,7 +127,7 @@ export async function saveStaffFollowUp(
 
 /**
  * Everything the Dashboard's Needs Attention lists (Em, 2026-11-04: all
- * to-do lists live on the Dashboard; Money Today left the menu). Also used
+ * to-do lists live on the Dashboard). Also used
  * for the red number next to Dashboard in the menu.
  */
 export async function readAttention(db: D1Database) {
