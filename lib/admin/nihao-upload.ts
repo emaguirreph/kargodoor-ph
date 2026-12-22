@@ -305,7 +305,7 @@ export async function saveNiHaoLinks(db: D1Database, links: string[], userId: st
 
 export type StatusResult = { saved: { shipment: LinkShipment; from: string; to: string; invoice: "made" | "failed" | null }[]; skipped: { name: string; reason: string }[] };
 
-/** Saves the confirmed statuses, only where the shipment still has the status that was shown. Same follow-up as Edit shipment: a Draft invoice once it can be billed. */
+/** Saves the confirmed statuses, only where the shipment still has the status that was shown. Same follow-up as Edit shipment: a Draft invoice once the cargo is at Malabon. */
 export async function saveStatusChanges(db: D1Database, changes: { id: string; from: string; to: string }[], userId: string): Promise<StatusResult> {
   const result: StatusResult = { saved: [], skipped: [] };
   if (!changes.length) return result;
@@ -473,12 +473,12 @@ export function niHaoReview(shipments: LinkShipment[], links: string[], ticked: 
       <td data-label="Status now">${esc(shipment.status)}</td><td data-label="New status">${change ? esc(change.to) : "—"}</td>
       <td data-label="Ni Hao number">${added.length ? `Add ${esc(added.join(", "))}` : "No change"}</td>${ignoreButton(shipment.tracking_number ?? "shipment")}</tr>`;
   }).join("");
-  const billing = [...changes.values()].some(({ to }) => ["Gatepass", "Malabon Warehouse", "Delivered"].includes(to));
+  const billing = [...changes.values()].some(({ to }) => ["Malabon Warehouse", "Delivered"].includes(to));
   return `${css}<p class="notice"><strong>Please confirm. Nothing is saved yet.</strong> These are all the changes that will be made. Press Ignore to leave a shipment as it is.</p>
     <form method="post" action="${niHaoUploadPath}" data-nihao-apply>${hidden("csrf", csrf)}${hidden("action", "confirm")}
       <section id="nu-changes" data-nihao-group>${heading("Changes to save", ids.length)}
       ${table(["Save", "KargoDoor shipment", "Status now", "New status", "Ni Hao number", ""], rows)}
-      ${billing ? `<p class="muted">A shipment that reaches Gatepass, Malabon Warehouse or Delivered also gets a Draft invoice if it has a shipping fee and no invoice yet, the same as when you edit it by hand. Malabon and Delivered dates are not filled in.</p>` : ""}</section>
+      ${billing ? `<p class="muted">A shipment that reaches Malabon Warehouse (or goes straight to Delivered) also gets a Draft invoice if it has a shipping fee and no invoice yet, the same as when you edit it by hand. Malabon and Delivered dates are not filled in.</p>` : ""}</section>
       <div class="actions nu-save"><button type="submit">Yes, save these changes</button><a href="${niHaoUploadPath}">Cancel</a></div></form>${ignoredList("These shipments stay as they are. The next upload checks them again.")}${skipped}`;
 }
 

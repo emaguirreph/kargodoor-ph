@@ -879,7 +879,7 @@ export async function handleAdmin(
       }
 
       if (entity === "shipments") {
-        // Ready to bill (charge + verified size or arrived in PH): make the Draft invoice.
+        // At Malabon Warehouse with a charge: make the Draft invoice.
         await autoDraftInvoice(db, recordId, user.id);
       }
 
