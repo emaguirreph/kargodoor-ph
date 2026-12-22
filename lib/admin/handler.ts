@@ -86,13 +86,13 @@ const niHaoCostField = (record: RecordData, estimate: NiHaoEstimate | null) => {
 const unitItems = new Set(["Mobile phones", "Computers", "Tablets", "Mobile Phones", "Laptop Computers"]);
 
 /** Cargo details for a shipment added by hand (no source quotation), laid out like the quotation's. */
-const manualCargoFields = (record: RecordData, warehouseField: string) => {
+const manualCargoFields = (record: RecordData) => {
   const item = String(record.cargo_item ?? "");
   const option = (value: string) => `<option value="${esc(value)}"${item === value ? " selected" : ""}>${esc(value)}</option>`;
   return `<label>Customer cargo description<input name="cargo_description" type="text" value="${esc(record.cargo_description)}" maxlength="200" placeholder="e.g. Kitchen organizers, 3 cartons"><small class="muted" style="display:block">Shown to the customer as the cargo, like on a quotation.</small></label>
     <label>Item / Commodity<select name="cargo_item" data-shipment-cargo-item data-sea-categories="${esc(JSON.stringify(itemCategories))}"><option value="">Choose an item</option><optgroup label="Sea Freight" data-service="Sea Freight">${seaCargoItems.map(option).join("")}</optgroup><optgroup label="Air Freight" data-service="Air Freight">${airItems.map(option).join("")}</optgroup></select><small class="muted" style="display:block">Sets the category used for the KargoDoor charge and the Ni Hao estimate.</small></label>
     <label>Category<input data-shipment-cargo-category value="${esc(record.cargo_category)}" readonly></label>
-    ${warehouseField}<label data-optional-units${record.cargo_quantity || unitItems.has(item) ? "" : " hidden"}>Units<input name="cargo_quantity" type="number" min="1" step="1" maxlength="10" value="${esc(record.cargo_quantity)}"><small class="muted" style="display:block">Applicable to Mobile Phones / Computers / Tablets.</small></label>`;
+    <label data-optional-units${record.cargo_quantity || unitItems.has(item) ? "" : " hidden"}>Units<input name="cargo_quantity" type="number" min="1" step="1" maxlength="10" value="${esc(record.cargo_quantity)}"><small class="muted" style="display:block">Applicable to Mobile Phones / Computers / Tablets.</small></label>`;
 };
 
 const chargeSourceTag = (source: unknown) =>
@@ -1372,13 +1372,14 @@ export async function handleAdmin(
         /*
          * SHIPMENT IDENTITY
          */
-        // Three columns: Tracking number | Service type | Customer cargo description,
-        // Item | Category | Origin warehouse. Quotation-linked shipments use the quotation's cargo.
+        // Three columns: Tracking number | Service type | Origin warehouse,
+        // Customer cargo description | Item | Category. Quotation-linked shipments use the quotation's cargo.
         const warehouseField = select("china_warehouse", "Origin warehouse", record, warehouses);
         const shipmentFields =
           `<div class="shipment-box-field"><span>Tracking Number</span><output>${id ? esc(record.tracking_number || "Assigned automatically when you save") : "Assigned automatically when you save."}</output></div>` +
           select("service_type", "Service type", record, ["Sea Freight", "Air Freight"]) +
-          (record.source_quotation_id ? warehouseField : manualCargoFields(record, warehouseField));
+          warehouseField +
+          (record.source_quotation_id ? "" : manualCargoFields(record));
 
         /*
          * PUBLIC TRACKING REMARKS
@@ -1428,8 +1429,7 @@ export async function handleAdmin(
           // Courier and waybill (Em, 2026-11-13): in the main form for new and
           // edited shipments, to track where the package is. Internal only:
           // the customer portal, tracking page and messages never show them.
-          input("supplier_courier", "Courier", record, "text", false, 120)
-             +
+          input("supplier_courier", "Courier", record, "text", false, 120) +
           input("supplier_waybill_number", "Waybill number", record, "text", false, 120) +
           `<p class="muted wide shipment-note">Courier and waybill are for our tracking only. The customer does not see them.</p>` +
           // Below them: Malabon warehouse received date (from Malabon Warehouse
@@ -1444,12 +1444,18 @@ export async function handleAdmin(
 
         /*
          * MEASUREMENTS
-         * Three columns: Quantity | Declared CBM | Declared weight,
-         * Gross dimensions | Verified CBM | Verified weight.
+         * Three columns: Quantity | Declared weight | Declared CBM,
+         * Gross dimensions | Verified weight | Verified CBM.
          */
         const measurementFields =
-          input("package_quantity", "Quantity (boxes/pcs, for messages only)", record, "number", false)
-             +
+          input("package_quantity", "Quantity (boxes/pcs, for messages only)", record, "number", false) +
+          input(
+            "weight_kg",
+            "Declared weight (kg)",
+            record,
+            "number",
+            true,
+          ) +
           input(
             "cbm",
             "Declared CBM",
@@ -1459,14 +1465,14 @@ export async function handleAdmin(
             160,
             "any",
           ) +
+          input("gross_dimensions", "Gross dimensions (e.g. 98 × 22 × 56 cm)", record, "text", false, 120) +
           input(
-            "weight_kg",
-            "Declared weight (kg)",
+            "verified_weight_kg",
+            "Verified weight (kg; number only, e.g. 45)",
             record,
             "number",
-            true,
+            false,
           ) +
-          input("gross_dimensions", "Gross dimensions (e.g. 98 × 22 × 56 cm)", record, "text", false, 120) +
           input(
             "verified_cbm",
             "Verified CBM (number only, e.g. 0.36)",
@@ -1475,13 +1481,6 @@ export async function handleAdmin(
             false,
             160,
             "any",
-          ) +
-          input(
-            "verified_weight_kg",
-            "Verified weight (kg; number only, e.g. 45)",
-            record,
-            "number",
-            false,
           );
 
         /*
