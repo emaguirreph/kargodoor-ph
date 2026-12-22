@@ -169,7 +169,7 @@ export async function readAttention(db: D1Database) {
   const { readReferralsToPay } = await import("./partner-split");
   const simple = await readSimpleSummary(db);
 
-  const niHaoDue = await readNiHaoDue(db);
+  const niHaoDue = (await readNiHaoDue(db)).filter((row) => row.customer_paid);
 
   const referrals = await readReferralsToPay(db);
   const { readDueFollowups } = await import("./lead-followups");
@@ -311,7 +311,7 @@ export async function dashboard(
       id: "attention-nihao",
       label: "Pay Ni Hao",
       amount: financePesos(niHaoTotal),
-      detail: "Then tap Mark Ni Hao paid. Add the transfer fee there too.",
+      detail: "The customer has paid you. After you pay Ni Hao, tap Mark Ni Hao paid.",
       warn: true,
       href: "/admin/finance/expenses#nihao-to-pay",
       rows: table(niHaoDue.map((item) => row([

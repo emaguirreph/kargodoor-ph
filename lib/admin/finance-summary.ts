@@ -527,7 +527,7 @@ export function resultSection(simple: SimpleSummary) {
       ${card("Result so far", signed(allTimeProfit), `${esc(financePesos(allTimeProfit + allTimeExpenses))} earned on billed shipments − ${esc(financePesos(allTimeExpenses))} expenses, including startup costs.`)}
       ${card("After current shipments", signed(overallProfit), `Adds ${esc(financePesos(expectedProfit))} expected: ${esc(financePesos(expectedCharges))} charges − ${esc(financePesos(expectedCosts))} Ni Hao cost on shipments not yet billed.${uncosted}`)}
       ${card("Money coming in", plain(comingIn), `<a href="/admin/invoices#to-bill">${esc(financePesos(unbilledTotal))} not billed yet</a>, billed when it reaches Malabon + ${esc(financePesos(toCollect))} billed but not yet paid.`)}
-      ${card("Money going out", plain(goingOut), `<a href="/admin/finance/expenses#nihao-to-pay">Ni Hao still to pay</a> on active shipments.${estimate}${unknown}`)}
+      ${card("Money going out", plain(goingOut), `<a href="/admin/finance/expenses#nihao-to-pay">Ni Hao still to pay</a> on active shipments, after each customer pays.${estimate}${unknown}`)}
     </div>
     <p class="muted">Always as of now, all dates.</p>
     <style>.result-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.result-cards strong{display:block;font-size:1.6rem;margin:4px 0;white-space:nowrap}.result-cards small{display:block;line-height:1.45}.result-cards .result-down{color:#b3261e}.result-cards .result-up{color:#1d6b3a}.result-warn{color:#8a5000}</style>
