@@ -43,7 +43,8 @@ import { financeCashPage, mutateFinanceCash } from "./finance-cash";
 import { financeAccountsPage } from "./finance-accounts";
 import { saveRecord, archiveOrCancelRecord } from "./data";
 import { page, esc, pesos, input, select, hidden, niHaoSourceTag } from "./ui";
-import { dashboard, finance, activity, saveStaffFollowUp } from "./reports";
+import { dashboard, finance, activity, recordActivity, saveStaffFollowUp } from "./reports";
+import { moneyRow, shipmentNextStep, shipmentTabs, shipmentViewCss } from "./shipment-view";
 import { isMeetingAction, mutateMeeting } from "./meetings";
 import { createPortal, disablePortal, portalFor, portalStatus, resetPortal } from "./customer-portal";
 import { checkEmailCode, emailVerificationSection, readEmailVerification, resendSender, sendEmailCode } from "./email-verification";
@@ -1980,8 +1981,8 @@ export async function handleAdmin(
           : pill("amber", "Not paid");
         const editLink = record.archived_at || record.status === "Cancelled" || !canWrite
           ? ""
-          : ` <a href="${path}?id=${esc(id)}&edit=1#customer-payment">Record in Edit shipment</a>`;
-        return { customer: customer + (customerPaid ? "" : editLink), nihao: nihao + (niHao ? "" : editLink.replace("#customer-payment", "#nihao-payment")) };
+          : ` <a href="${path}?id=${esc(id)}&edit=1#customer-payment" title="Record in Edit shipment">Record</a>`;
+        return { billing, niHaoPaid: Boolean(niHao), customer: customer + (customerPaid ? "" : editLink), nihao: nihao + (niHao ? "" : editLink.replace("#customer-payment", "#nihao-payment")) };
       })() : null;
 
       const transferFeesPaid = entity === "shipments" ? await readTransferFeesPaid(db, record.tracking_number) : [];
@@ -1996,8 +1997,11 @@ export async function handleAdmin(
           ? "Enter Ni Hao cost to calculate"
           : pesos(Number(record.shipping_charge) + Number(record.additional_fee ?? 0) - Number(record.nihao_cost));
 
+        const size = (cbm: unknown, kg: unknown) =>
+          [cbm ? `${esc(cbm)} CBM` : "", kg ? `${esc(kg)} kg` : ""].filter(Boolean).join(" · ");
         const shipment = [
-          shipmentDetail("Tracking number", esc(record.tracking_number) || "—"),
+          shipmentDetail("Status", `<span class="status-pill">${esc(status) || "—"}</span>`),
+          shipmentDetail("Service type", esc(record.service_type) || "—"),
           shipmentDetail("Cargo / Item", esc(cargoInfo?.item) || "—"),
           shipmentDetail("Category", esc(cargoInfo?.category) || "—"),
           ...(cargoInfo?.quotationId
@@ -2005,11 +2009,7 @@ export async function handleAdmin(
             : record.cargo_quantity
               ? [shipmentDetail("Units", esc(record.cargo_quantity))]
               : []),
-          shipmentDetail("Service type", esc(record.service_type) || "—"),
-          shipmentDetail("Declared CBM", esc(record.cbm) || "—"),
-          shipmentDetail("Declared weight (kg)", esc(record.weight_kg) || "—"),
           shipmentDetail("Origin warehouse", esc(record.china_warehouse) || "—"),
-          shipmentDetail("Status", esc(status) || "—"),
           shipmentDetail("CH warehouse received date", esc(record.warehouse_received_date) || "—"),
           ...(status === "Cancelled" ? [] : [shipmentDetail("Estimated arrival", (() => {
             const window = arrivalWindow(record.service_type, record.warehouse_received_date);
@@ -2023,68 +2023,94 @@ export async function handleAdmin(
           ...(status === "Delivered"
             ? [shipmentDetail("Delivered date", esc(record.delivered_date) || "Not recorded")]
             : []),
-        ].join("");
-
-        const cargo = [
-          shipmentDetail("Verified CBM", esc(record.verified_cbm) || "—"),
-          shipmentDetail("Verified weight (kg)", esc(record.verified_weight_kg) || "—"),
+          shipmentDetail("Declared CBM / weight", size(record.cbm, record.weight_kg) || "—"),
+          shipmentDetail("Verified CBM / weight", size(record.verified_cbm, record.verified_weight_kg) || '<span class="muted">Waiting for Malabon measurement</span>'),
         ].join("");
 
         const split = splitFreightCharge(record.shipping_charge, record.transfer_fee_collected);
         const discounted = Number(record.discount_amount ?? 0) > 0;
-        const finance = [
+        const niHaoCost = `${money("nihao_cost")} ${record.nihao_cost === null ? "" : niHaoSourceTag(record.nihao_cost_source)}`;
+        const hasDelivery = Number(record.delivery_charge || 0) > 0 || Boolean(deliveryPaid);
+        const customerTotal = paymentSummary && (paymentSummary.billing.invoiceId || record.shipping_charge !== null)
+          ? pesos(paymentSummary.billing.total)
+          : "Not entered";
+        const moneyIn = [
           ...(discounted && record.shipping_charge !== null
             ? [
-                shipmentDetail("KargoDoor fee before discount", pesos(Number(record.shipping_charge) + Number(record.discount_amount))),
-                shipmentDetail(discountLabel(record.discount_percent), `<span style="color:#1d6b3a">− ${esc(pesos(record.discount_amount))}</span>`),
+                moneyRow("KargoDoor fee before discount", pesos(Number(record.shipping_charge) + Number(record.discount_amount))),
+                moneyRow(discountLabel(record.discount_percent), `<span style="color:#1d6b3a">− ${esc(pesos(record.discount_amount))}</span>`),
               ]
             : []),
           ...(Number(record.additional_fee ?? 0) > 0
-            ? [shipmentDetail(String(record.additional_fee_label || "Additional fee"), `${esc(pesos(record.additional_fee))} <small class="muted">customer pays, on the invoice</small>`)]
+            ? [moneyRow(String(record.additional_fee_label || "Additional fee"), `${esc(pesos(record.additional_fee))} <small class="muted">customer pays, on the invoice</small>`)]
             : []),
           ...(split.fee > 0 && record.shipping_charge !== null
             ? [
-                shipmentDetail("KargoDoor base fee", pesos(split.base)),
-                shipmentDetail("Transfer fee", `${pesos(split.fee)} <small class="muted">covers the bank fees below</small>`),
+                moneyRow("KargoDoor base fee", pesos(split.base)),
+                moneyRow("Transfer fee", `${pesos(split.fee)} <small class="muted">covers bank fees</small>`),
               ]
             : []),
-          shipmentDetail(split.fee > 0 ? "KargoDoor shipping fee (customer sees)" : "KargoDoor freight charge", `${money("shipping_charge")} ${chargeSourceTag(record.shipping_charge_source)}`),
+          moneyRow(split.fee > 0 ? "KargoDoor shipping fee (customer sees)" : "KargoDoor freight charge", `${money("shipping_charge")} ${chargeSourceTag(record.shipping_charge_source)}`),
+          ...(hasDelivery ? [moneyRow("Delivery charge", money("delivery_charge"))] : []),
+          moneyRow("Customer pays us", customerTotal, true),
+          moneyRow("Customer payment", paymentSummary?.customer ?? (esc(record.payment_status) || "—")),
+        ].join("");
+        const moneyOut = [
+          moneyRow("Ni Hao freight cost", niHaoCost),
+          moneyRow("Ni Hao payment", paymentSummary?.nihao ?? "—"),
           ...(split.fee > 0 || transferFeesPaid.length
-            ? [shipmentDetail("Transfer fees paid", transferFeesPaid.length
+            ? [moneyRow("Transfer fees paid", transferFeesPaid.length
                 ? `${esc(transferFeesPaidSummary(transferFeesPaid))} <small class="muted">in Expenses</small>`
                 : '<span class="muted">None saved yet</span>')]
             : []),
-          shipmentDetail("Ni Hao freight cost", `${money("nihao_cost")} ${record.nihao_cost === null ? "" : niHaoSourceTag(record.nihao_cost_source)}`),
-          shipmentDetail("Freight margin", marginValue),
-          ...(Number(record.delivery_charge || 0) > 0 || deliveryPaid
+          ...(hasDelivery
             ? [
-                shipmentDetail("Delivery charge", money("delivery_charge")),
-                shipmentDetail("Delivery paid to rider", deliveryPaid
+                moneyRow("Delivery paid to rider", deliveryPaid
                   ? `${pesos(deliveryPaid.amount)} <small class="muted">${esc(deliveryPaid.payee || "rider")} · ${esc(deliveryPaid.date)} · in Expenses</small>`
-                  : `<span class="muted">Not saved yet</span>${canWrite && !record.archived_at ? ` <a href="${path}?id=${esc(id)}&edit=1#delivery-payment">Record in Edit shipment</a>` : ""}`),
+                  : `<span class="muted">Not saved yet</span>${canWrite && !record.archived_at ? ` <a href="${path}?id=${esc(id)}&edit=1#delivery-payment" title="Record in Edit shipment">Record</a>` : ""}`),
               ]
             : []),
-          shipmentDetail("Customer payment", paymentSummary?.customer ?? (esc(record.payment_status) || "—")),
-          shipmentDetail("Ni Hao payment", paymentSummary?.nihao ?? "—"),
-          shipmentSourceLines(customerSource, shipmentDetail),
         ].join("");
 
-        return `
-          <div class="shipment-detail-sections">
-            <section class="shipment-detail-section">
-              <h2>Shipment</h2>
-              <dl class="shipment-detail-grid">${shipment}</dl>
-            </section>
-            <section class="shipment-detail-section">
-              <h2>Verified cargo</h2>
-              <dl class="shipment-detail-grid">${cargo}</dl>
-            </section>
-            <section class="shipment-detail-section">
-              <h2>Internal finance</h2>
-              <dl class="shipment-detail-grid">${finance}</dl>
-            </section>
-          </div>`;
-      })() : "";
+        // The short version on Overview; every line of it is broken down on the Money tab.
+        const moneyShort = [
+          moneyRow("Customer pays us", customerTotal, true),
+          ...(hasDelivery ? [moneyRow("Delivery charge", `${money("delivery_charge")} <small class="muted">for the rider</small>`)] : []),
+          moneyRow("Customer payment", paymentSummary?.customer ?? "—"),
+          moneyRow("We pay Ni Hao", niHaoCost),
+          moneyRow("Ni Hao payment", paymentSummary?.nihao ?? "—"),
+          ...(split.fee > 0 && record.shipping_charge !== null
+            ? [moneyRow("Transfer fee", `${pesos(split.fee)} <small class="muted">covers bank fees</small>`)]
+            : []),
+          moneyRow("Our margin", marginValue, record.nihao_cost !== null),
+          shipmentSourceLines(customerSource, moneyRow),
+        ].join("");
+        const profit = [
+          moneyRow("Freight margin", marginValue, record.nihao_cost !== null),
+          shipmentSourceLines(customerSource, moneyRow),
+        ].join("");
+        const invoiceButtons = canWrite ? `
+          <div class="sv-buttons">
+            <a class="sv-btn" href="/admin/invoices?new=1&shipment_id=${esc(id)}">Create or view invoice</a>
+            <a class="sv-btn" href="/admin/shipments?id=${esc(id)}&amp;statement=pdf">Download statement (PDF)</a>
+          </div>` : "";
+
+        return {
+          overview: `
+            <div class="sv-grid">
+              <section><h2>Shipment and cargo</h2><dl class="sv-list">${shipment}</dl></section>
+              <section><h2>Money</h2>${moneyShort}${invoiceButtons}</section>
+            </div>`,
+          money: `
+            <div class="sv-grid sv-grid-even">
+              <section><h2>Money in: customer pays us</h2>${moneyIn}</section>
+              <div class="sv-stack">
+                <section><h2>Money out: what we pay</h2>${moneyOut}</section>
+                <section><h2>Our profit</h2>${profit}${invoiceButtons}</section>
+              </div>
+            </div>`,
+        };
+      })() : null;
 
       const customerDetails = entity === "customers" ? (() => {
         const detail = (label: string, value: unknown, wide = false) => `
@@ -2231,8 +2257,6 @@ export async function handleAdmin(
       const shippingInstructions = !canWrite ? "" : entity === "customers"
         ? `<section><h2>Send Account Setup</h2><p class="muted">Send this first so the customer has their Account/Cargo Code and portal login before their supplier ships any package. Click Create Customer Account or Generate New Temporary Password above, and the same message appears with the temporary password filled in.</p><textarea id="${accountMessageId}" readonly aria-label="Account setup message" style="min-height:260px;white-space:pre-wrap">${esc(accountMessage)}</textarea><div class="actions">${copyButton(accountMessageId, "Copy account setup message")}</div>${copyScript()}</section>`
         : entity === "shipments" ? "" : `<section><h2>Send Warehouse Instructions</h2><p class="muted">The address of this shipment’s China warehouse is added automatically.</p><textarea id="${instructionId}" readonly aria-label="Warehouse instructions" style="min-height:260px;white-space:pre-wrap">${esc(instructionMessage)}</textarea><div class="actions">${copyButton(instructionId, "Copy warehouse instructions")}</div>${copyScript()}</section>`;
-      // Supplier Message section removed (Em, 2026-12-19); Shipping Instructions covers it.
-      const supplierMessageSection = "";
       const customerNotifications = entity === "shipments" && canWrite ? (() => {
         const messages = shipmentStatusMessages({
           customerName: linkedCustomer?.full_name,
@@ -2272,25 +2296,24 @@ export async function handleAdmin(
           ["supplier-instructions", "Supplier Instructions", instructionMessage],
           ["once-shipped", "Once Shipped: Send Us the Courier Details", onceShippedMessage()],
         ];
-        const category = (heading: string, note: string, tabs: string) =>
-          `<div class="message-category"><h3 class="message-category-title">${esc(heading)}</h3><p class="muted">${esc(note)}</p>${tabs}</div>`;
+        const category = (heading: string, note: string, list: string) =>
+          `<details class="sv-messages"><summary>${esc(heading)}</summary><div><p class="muted">${esc(note)}</p>${list}</div></details>`;
 
         return `<section>
-          <h2>Customer Notifications</h2>
-          <p class="muted">Choose a message below. Review and edit before sending. Copying a message does not change the shipment.</p>
-          <style>.message-category{padding-top:18px}.message-category+.message-category{margin-top:22px;border-top:2px solid var(--k-line,#d5e4ed)}.message-category-title{margin:0 0 4px;font-size:1.15rem;color:var(--k-blue,#0753ad)}</style>
-          ${category("1. Client", "Account details and the instructions the customer forwards to their supplier.", messageList({
+          <h2>Customer messages</h2>
+          <p class="muted">Open a group and choose a message. Review and edit before sending. Copying a message does not change the shipment.</p>
+          ${category("1. Client: account details and supplier instructions", "Account details and the instructions the customer forwards to their supplier.", messageList({
             groupId: `client-messages-${id}`,
             messages: clientMessages,
             ariaLabelSuffix: "client message",
           }))}
-          ${category("2. Status", "One message per shipment status. The current status is open.", messageList({
+          ${category(`2. Status: ${String(record.status || "")} (current)`, "One message per shipment status. The current status is open.", messageList({
             groupId: `customer-notification-${id}`,
             messages,
             openKey: notificationKeyFor(record.status, record.service_type),
             ariaLabelSuffix: "status notification",
           }))}
-          ${category("3. Nihao", "Warehouse addresses, ready to copy. This shipment's warehouse is open.", messageList({
+          ${category("3. Ni Hao warehouse addresses", "Warehouse addresses, ready to copy. This shipment's warehouse is open.", messageList({
             groupId: `nihao-addresses-${id}`,
             messages: nihaoAddressBook().map(([warehouse, address]) => [warehouse.replace(/\W+/g, "-").toLowerCase(), warehouse, address]),
             openKey: String(record.china_warehouse || "").replace(/\W+/g, "-").toLowerCase(),
@@ -2308,6 +2331,60 @@ export async function handleAdmin(
           : entity === "customers"
             ? String(record.full_name || title)
             : title;
+      if (entity === "shipments" && shipmentDetails && paymentSummary) {
+        const { billing, niHaoPaid } = paymentSummary;
+        const next = shipmentNextStep({
+          status: String(record.status || ""),
+          archived: Boolean(record.archived_at),
+          receivedInChina: Boolean(record.warehouse_received_date),
+          measured: Boolean(record.verified_cbm || record.verified_weight_kg),
+          deliveredDate: Boolean(record.delivered_date),
+          customerBalance: billing.total > 0
+            ? billing.status === "Paid" ? 0 : Math.max(billing.total - billing.paid, 0)
+            : null,
+          niHaoPaid,
+          riderUnpaid: Number(record.delivery_charge || 0) > 0 && !deliveryPaid,
+        });
+        const activityLink = (label: string) => `<a class="sv-btn" href="/admin/activity?entity_type=shipments&entity_id=${esc(id)}">${label}</a>`;
+        return page(
+          recordTitle,
+          `
+            ${notice}
+            ${shipmentViewCss}
+            <div class="shipment-view">
+              <div class="sv-top">
+                ${customer}
+                <span class="sv-account">Account # ${esc(linkedCustomer?.customer_code) || "—"}</span>
+              </div>
+              <div class="sv-next${next.done ? " is-done" : ""}">
+                <p><b>Next step:</b> ${esc(next.text)}</p>
+                ${canWrite ? `<a class="sv-btn sv-btn-main" href="${path}?id=${esc(id)}&edit=1">Edit shipment</a>` : ""}
+              </div>
+              ${shipmentTabs([
+                { key: "overview", label: "Overview", body: shipmentDetails.overview },
+                { key: "money", label: "Money", body: shipmentDetails.money },
+                ...(canWrite ? [
+                  { key: "notifications", label: "Notifications", body: customerNotifications },
+                  {
+                    key: "activity",
+                    label: "Activity",
+                    body: `<section><h2>Latest changes</h2>${await recordActivity(db, id)}<div class="sv-buttons">${activityLink("See the full activity log")}</div></section>`,
+                  },
+                ] : []),
+              ])}
+              <div class="sv-foot">
+                ${canWrite ? `<a class="sv-btn" href="/admin/shipments?id=${esc(id)}&amp;statement=pdf">Download PDF</a>${activityLink("View activity")}` : ""}
+                ${canDeleteAdmin(user) ? `<a class="sv-archive" href="${path}?id=${esc(id)}&archive=1">Archive shipment</a>` : ""}
+              </div>
+            </div>
+          `,
+          user.name,
+          200,
+          {},
+          canWrite,
+        );
+      }
+
       return page(
         recordTitle,
         `
@@ -2316,7 +2393,7 @@ export async function handleAdmin(
           <section class="compact-record-details">
             ${customer}
 
-            ${entity === "shipments" ? shipmentDetails : entity === "customers" ? customerDetails : `<dl class="compact-details-grid">${details}${margin}</dl>`}
+            ${entity === "customers" ? customerDetails : `<dl class="compact-details-grid">${details}${margin}</dl>`}
 
             <div class="actions">
               ${canWrite ? `<a
@@ -2357,8 +2434,6 @@ export async function handleAdmin(
           ${portalSection}
           ${emailSection}
           ${shippingInstructions}
-          ${supplierMessageSection}
-          ${customerNotifications}
         `,
         user.name,
         200,
