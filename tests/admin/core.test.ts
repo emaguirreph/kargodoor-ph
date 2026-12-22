@@ -1370,9 +1370,12 @@ test("reports paginate, filter and escape stored customer and audit content", as
   const filtered = await (await finance(db,new URL("https://example.test/admin/finance?missing=1"),"Admin")).text();
   assert.ok(filtered.includes("KDOOR-0000"));
   assert.ok(!filtered.includes("KDOOR-0001"));
+  sql.exec("CREATE TABLE IF NOT EXISTS bookings (id TEXT PRIMARY KEY, booking_ref TEXT, full_name TEXT)");
+  sql.exec("CREATE TABLE IF NOT EXISTS customer_signups (id TEXT PRIMARY KEY, full_name TEXT)");
   const log = await (await activity(db,new URL(`https://example.test/admin/activity?entity_type=customers&entity_id=${cid}`),"Admin")).text();
   assert.ok(log.includes("&lt;script&gt;unsafe"));
   assert.ok(!log.includes("<script>unsafe"));
+  assert.ok(log.includes("Times are Philippine time") && !/\d{2}:\d{2}:\d{2}\.\d{3}Z<\/td>/.test(log));
   assert.equal(sql.prepare(marginSummarySql).get()!.margin,26*150025);
   await assert.rejects(activity(db,new URL("https://example.test/admin/activity?entity_type=users"),"Admin"),/Invalid/);
 });

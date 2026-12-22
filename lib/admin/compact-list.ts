@@ -74,6 +74,7 @@ export const compactFormCss = `<style>
 .compact-form .actions.booking-back{margin:0 0 10px}.compact-form .actions.booking-back>a{width:auto;flex:none}
 .compact-form form+.notice{margin-top:10px}
 .compact-form .proof-buttons button{min-height:40px;padding:7px 16px;font-size:1rem}
+.compact-list .cards>.card{margin:0}
 .compact-form .notice{margin:0 0 8px;padding:8px 12px}
 .compact-form .booking-details{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px 20px}
 .compact-form .booking-details div{padding:4px 0}

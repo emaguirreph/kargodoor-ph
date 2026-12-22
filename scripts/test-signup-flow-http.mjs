@@ -11,7 +11,8 @@ const root = process.cwd(), dir = resolve(".admin-local", `signup-flow-${Date.no
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 const config = resolve(dir, "wrangler.json"), state = resolve(dir, "state");
 const origin = "http://localhost:8790";
-const source = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
+// wrangler.jsonc has full-line comments, which JSON.parse refuses.
+const source = JSON.parse(readFileSync("wrangler.jsonc", "utf8").replace(/^\s*\/\/.*$/gm, ""));
 source.main = resolve(".open-next/worker.js");
 source.assets.directory = resolve(".open-next/assets");
 source.d1_databases = source.d1_databases.map((d) => ({
@@ -113,18 +114,20 @@ try {
   assert.match(await res.text(), /still waiting for approval/);
   step("Sign-in before approval shows 'waiting for approval' (wrong password still just 'invalid')");
 
-  // 4. Admin sees it in Bookings → Sign-ups with a count and approves it.
+  // 4. Admin sees it in Customers → Sign-ups with a count and approves it.
   res = await get("/admin/bookings?count=1");
   assert.equal((await res.json()).signups, 1);
   res = await get("/admin/bookings?status=Signups");
+  assert.equal(res.status, 303); assert.match(res.headers.get("location"), /\/admin\/customers\?signups=1$/);
+  res = await get("/admin/customers?signups=1");
   let html = await res.text();
   assert.equal(res.status, 200);
-  assert.match(html, /Maria Santos/); assert.match(html, /customer\/signup/); assert.match(html, /Sign-ups <span class="nav-count">1/);
-  res = await get(`/admin/bookings?signup=${saved.id}`);
+  assert.match(html, /Maria Santos/); assert.match(html, /customer\/signup/); assert.match(html, />Sign-ups</);
+  res = await get(`/admin/customers?signup=${saved.id}`);
   html = await res.text();
   assert.match(html, /New client, not in Customers yet/); assert.match(html, /Approve → create customer/);
   res = await get("/admin/customers");
-  assert.match(await res.text(), /Sign-ups &amp; sign-up link/);
+  assert.match(await res.text(), /href="\/admin\/customers\?signups=1">Sign-ups</);
   res = await post("/admin/bookings", { csrf: token(html), action: "signup_approve", signup_id: saved.id, customer_id: "new" });
   assert.equal(res.status, 303, await res.clone().text());
   const [customer] = sqlRows("SELECT * FROM customers");
@@ -134,7 +137,7 @@ try {
   const [account] = sqlRows("SELECT * FROM customer_accounts");
   assert.equal(account.customer_id, customer.id); assert.equal(account.password_state, "active"); assert.equal(account.login_mobile, "09185551234");
   assert.equal(sqlRows("SELECT status FROM customer_signups")[0].status, "Approved");
-  res = await get(`/admin/bookings?signup=${saved.id}&done=approved`);
+  res = await get(`/admin/customers?signup=${saved.id}&done=approved`);
   html = await res.text();
   assert.match(html, new RegExp(`Your cargo code: ${customer.customer_code}`));
   step(`Admin approves: customer ${customer.customer_code} + portal sign-in created, message ready to copy`);
@@ -161,13 +164,13 @@ try {
   assert.equal(res.status, 200);
   const pedro = sqlRows("SELECT id FROM customer_signups WHERE email = 'pedro@example.test'")[0];
   const fake = sqlRows("SELECT id FROM customer_signups WHERE email = 'fake@example.test'")[0];
-  html = await (await get(`/admin/bookings?signup=${pedro.id}`)).text();
+  html = await (await get(`/admin/customers?signup=${pedro.id}`)).text();
   assert.match(html, /Already a customer: KDOOR-0042 Pedro Reyes/);
   res = await post("/admin/bookings", { csrf: token(html), action: "signup_approve", signup_id: pedro.id, customer_id: existingId });
   assert.equal(res.status, 303);
   assert.equal(sqlRows("SELECT COUNT(*) AS n FROM customers")[0].n, 2, "no duplicate customer");
   assert.equal(sqlRows(`SELECT COUNT(*) AS n FROM customer_accounts WHERE customer_id = '${existingId}'`)[0].n, 1);
-  html = await (await get(`/admin/bookings?signup=${fake.id}`)).text();
+  html = await (await get(`/admin/customers?signup=${fake.id}`)).text();
   res = await post("/admin/bookings", { csrf: token(html), action: "signup_reject", signup_id: fake.id, reason: "Fake number" });
   assert.equal(res.status, 303);
   res = await post("/admin/bookings", { csrf: token(html), action: "signup_approve", signup_id: fake.id, customer_id: "new" });

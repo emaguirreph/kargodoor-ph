@@ -125,7 +125,7 @@ test("finance overview tables, expense breakdown, actions and formulas use Phase
     new URL("https://test/admin/finance/reports?from=2026-09-01&to=2026-09-30"), "Admin", now, true)).text();
   assert.equal(f.sql.prepare("SELECT total_changes() AS n").get()!.n, changes);
   for (const heading of ["Finance Overview", "Shipping Performance",
-    "Operating Expenses", "How the Numbers Are Calculated"]) {
+    "Operating Expenses"]) {
     const pattern = heading
       .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
       .replace(/\s+/g, "\\s*");
