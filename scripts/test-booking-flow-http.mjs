@@ -77,12 +77,20 @@ try {
   res = await api("/api/bookings", bookingForm({ ...booking, phone: "12345" }));
   assert.equal(res.status, 400);
   assert.match((await res.json()).error, /valid PH mobile/);
+  res = await api("/api/bookings", bookingForm({ ...booking, email: "" }));
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error, /enter your email/);
+  for (const email of [undefined, "", "not-an-email"]) {
+    const lead = { fullName: "No Email", phone: "09171234567", email, consent: true, service: "sea", cbm: 0.5, weight: 60, item: "Bags" };
+    for (const source of ["calculator", "chat"]) assert.equal((await api("/api/leads", { ...lead, source })).status, 400, `${source} lead refused with email ${email}`);
+  }
+  assert.equal(sqlRows("SELECT COUNT(*) AS n FROM leads")[0].n, 0, "no lead saved without an email");
   const noPhoto = new FormData(); noPhoto.set("data", JSON.stringify(booking));
   res = await api("/api/bookings", noPhoto);
   assert.match((await res.json()).error, /at least 1 product photo/);
   res = await retry(() => fetch(origin + "/api/bookings", { method: "POST", headers: { Origin: "https://evil.example" }, body: bookingForm(booking) }));
   assert.equal(res.status, 403, "other sites refused");
-  step("Honeypot, bad mobile number, missing photo and other-site posts are refused");
+  step("Honeypot, bad mobile number, missing email (booking + calculators), missing photo and other-site posts are refused");
 
   // 2. A real booking.
   res = await api("/api/bookings", bookingForm(booking));
