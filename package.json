@@ -26,6 +26,7 @@
     "test:lead-followups": "esbuild tests/admin/lead-followups.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/lead-followups.test.mjs --log-level=warning && node --test .admin-local/lead-followups.test.mjs",
     "test:messenger": "esbuild tests/messenger-keywords.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/messenger-keywords.test.mjs --log-level=warning && node --test .admin-local/messenger-keywords.test.mjs",
     "test:messenger-nudge": "esbuild tests/messenger-nudge.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/messenger-nudge.test.mjs --log-level=warning && node --test .admin-local/messenger-nudge.test.mjs",
+    "test:lead-emails": "esbuild tests/lead-emails.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/lead-emails.test.mjs --log-level=warning && node --test .admin-local/lead-emails.test.mjs",
     "test:quote-parity": "esbuild tests/admin/public-admin-quote-parity.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/quote-parity.test.mjs --log-level=warning && esbuild tests/shipping-estimate.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/shipping-estimate.test.mjs --log-level=warning && node --test .admin-local/quote-parity.test.mjs .admin-local/shipping-estimate.test.mjs",
     "test:signup-flow": "node scripts/test-signup-flow-http.mjs"
   },

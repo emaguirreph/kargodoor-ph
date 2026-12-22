@@ -227,6 +227,7 @@ function Calculator({ act }: { act: (key: string, data?: Record<string, string>)
   const [weight, setWeight] = useState("");
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [item, setItem] = useState("");
   const [consent, setConsent] = useState(false);
   const [result, setResult] = useState<{ amount: number; tier: string } | null>(null);
@@ -235,7 +236,8 @@ function Calculator({ act }: { act: (key: string, data?: Record<string, string>)
     event.preventDefault();
     const c = Number(cbm), w = Number(weight);
     if (fullName.trim().length < 2) return setError("Please enter your name.");
-    if (!normalizePhMobile(phone)) return setError("Please enter a valid PH mobile number (09XX XXX XXXX).");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setError("Please enter a valid email address.");
+    if (phone.trim() && !normalizePhMobile(phone)) return setError("Please enter a valid PH mobile number (09XX XXX XXXX), or leave it blank.");
     if (item.trim().length < 2) return setError("What are you shipping?");
     if (!(w > 0) || (service === "sea" && !(c > 0)) || c < 0) return setError(service === "sea" ? "Please enter the CBM and weight." : "Please enter the weight (and CBM if you know it).");
     if (!consent) return setError("Please tick the box so we can contact you.");
@@ -244,13 +246,14 @@ function Calculator({ act }: { act: (key: string, data?: Record<string, string>)
     setResult({ amount: estimate.amount, tier: estimate.packageName });
     trackEvent("calculate_shipping");
     // Saved to admin Leads; the rate shows even if saving fails.
-    void fetch("/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fullName: fullName.trim(), phone: phone.trim(), consent: true, service, cbm: c, weight: w, item: item.trim(), source: "chat" }) }).catch(() => undefined);
+    void fetch("/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fullName: fullName.trim(), phone: phone.trim(), email: email.trim(), consent: true, service, cbm: c, weight: w, item: item.trim(), source: "chat" }) }).catch(() => undefined);
   };
   return <form className="kc-calc" onSubmit={calculate}>
     <div className="kc-seg">{(["sea", "air"] as const).map((s) => <button type="button" key={s} className={service === s ? "on" : ""} onClick={() => { setService(s); setResult(null); }}>{s === "sea" ? "🚢 Sea" : "✈️ Air"}</button>)}</div>
     <label><span className="kc-lbl">YOUR NAME</span><input value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="name" maxLength={160} /></label>
+    <label><span className="kc-lbl">EMAIL (WE SEND YOUR ESTIMATE HERE)</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" maxLength={254} /></label>
     <div className="kc-two">
-      <label><span className="kc-lbl">MOBILE</span><input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="09XX XXX XXXX" maxLength={20} /></label>
+      <label><span className="kc-lbl">MOBILE (optional)</span><input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="09XX XXX XXXX" maxLength={20} /></label>
       <label><span className="kc-lbl">ITEM</span><input value={item} onChange={(e) => setItem(e.target.value)} placeholder="e.g. Phone cases" maxLength={300} /></label>
     </div>
     {service === "sea" && <>
