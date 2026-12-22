@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { randomUUID, scryptSync } from "node:crypto";
 import { quotationsPage } from "../../lib/admin/quotations";
+import { quotationNextStep } from "../../lib/admin/quotation-view";
 import { kargoDoorPackageTiers, ratesGuidePage } from "../../lib/admin/rates-guide";
 import { niHaoRatesPage } from "../../lib/admin/nihao-rates";
 import { csrfToken, type AdminEnv } from "../../lib/admin/security";
@@ -120,8 +121,8 @@ const requiredSeaOutputs = [
   "Total Unit Amount",
 ];
 
-function assertCargoDetailsMarkup(html: string, includeSeaOutputs = true) {
-  assert.ok(html.includes("2. CARGO DETAILS"), "Cargo Details section must be rendered");
+function assertCargoDetailsMarkup(html: string, includeSeaOutputs = true, edit = false) {
+  assert.ok(html.includes(edit ? "2. Cargo<" : "2. CARGO DETAILS"), "Cargo Details section must be rendered");
   assert.ok(!html.includes("CARGO PACKAGING"), "Cargo Packaging subsection must not be rendered");
   assert.ok(!html.includes("SHIPPING MEASUREMENT"), "Shipping Measurement subsection must not be rendered");
   assert.ok(html.includes("Item / Commodity"), "Item / Commodity must be rendered");
@@ -157,17 +158,18 @@ function assertCargoDetailsMarkup(html: string, includeSeaOutputs = true) {
   assert.match(html, /data-category-output[^>]*readonly/, "Category must be read-only");
   assert.match(html, /name="cbm"[^>]*data-cbm-output/, "Declared CBM must be editable");
   assert.ok(html.includes("Editable — use the supplier's declared package CBM."));
-  assert.ok(html.includes("CBM CONVERTER"));
-  assert.ok(html.includes("Calculator only — L × W × H × Calculator Quantity."));
+  assert.ok(html.includes(edit ? "CBM calculator" : "CBM CONVERTER"));
+  assert.ok(html.includes(edit ? "It does not change the Declared CBM." : "Calculator only — L × W × H × Calculator Quantity."));
   assert.ok(html.includes("Quantity of Packages"));
   assert.match(html, /name="calculator_quantity"[^>]*data-converter-quantity/, "Calculator Quantity must be separate from quotation quantity");
-  assert.ok(html.includes("Total Converted CBM"));
+  assert.ok(html.includes(edit ? "Total CBM" : "Total Converted CBM"));
   assert.equal((html.match(/data-cbm-converter/g) ?? []).length, 1, "Converter must render once");
   for (const name of ["length", "width", "height", "measurement_unit"]) {
     assert.equal((html.match(new RegExp(`name="${name}"`, "g")) ?? []).length, 1, `${name} must render once`);
   }
   const weightLabel = html.includes("Declared Weight (kg)") ? "Declared Weight (kg)" : "Actual Weight (kg)";
-  const order = ["Item / Commodity", "Category", "Supplier / Origin Location", "KargoDoor Warehouse", "Declared CBM", "Freight Type", weightLabel];
+  // Edit quotation follows the order of Edit shipment (Em, 2026-12-22).
+  const order = edit ? ["Freight Type", "KargoDoor Warehouse", "Customer cargo description", "Item / Commodity", "Category<", weightLabel, "Declared CBM<", "Supplier / Origin Location"] : ["Item / Commodity", "Category", "Supplier / Origin Location", "KargoDoor Warehouse", "Declared CBM", "Freight Type", weightLabel];
   for (let index = 1; index < order.length; index++) assert.ok(html.indexOf(order[index - 1]) < html.indexOf(order[index]), `${order[index - 1]} must precede ${order[index]}`);
 
   for (const name of ["quantity", "unit_type", "category"]) {
@@ -375,7 +377,7 @@ test("Sea Freight Solar Panels persists exact pricing and Edit renderer stays cl
   const html = await edit.text();
 
   assert.ok(html.includes("Edit quotation"));
-  assertCargoDetailsMarkup(html);
+  assertCargoDetailsMarkup(html, true, true);
   assert.ok(html.includes('name="override_amount"'));
   assert.ok(html.includes('name="override_reason"'));
 
@@ -466,7 +468,7 @@ test("Air Freight Create renderer uses the new Cargo Details structure", async (
   assert.ok(html.includes('data-air-pricing'), "Air panel must be available after a freight switch");
 });
 
-test("quotation detail uses the compact three-column layout and tolerates legacy optional cargo fields", async () => {
+test("quotation detail uses the shipment page layout and tolerates legacy optional cargo fields", async () => {
   const { sql, env, user } = quotationDatabase();
   const id = randomUUID();
   sql.prepare(`INSERT INTO quotations (
@@ -487,11 +489,13 @@ test("quotation detail uses the compact three-column layout and tolerates legacy
   );
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /quotation-detail-cards/);
-  assert.match(html, /Customer details/);
-  assert.match(html, /Cargo &amp; price/);
-  assert.match(html, /Internal cost &amp; profit/);
-  assert.match(html, /Account number/);
+  assert.match(html, /<b>Next step:<\/b> Ask Ni Hao for the price/);
+  assert.match(html, /Quotation and cargo/);
+  assert.match(html, /<h2>Money<\/h2>/);
+  assert.match(html, /Enter Ni Hao cost to calculate/);
+  assert.match(html, /Account # —/);
+  assert.match(html, /<title>KD-Q-LEGACY/);
+  assert.match(html, /class="admin-subtabs"/);
   assert.match(html, /Legacy Customer/);
   assert.match(html, /Quotation Sent/);
   assert.match(html, /📌 SUPPLIER INSTRUCTIONS/);
@@ -565,4 +569,55 @@ test("quotation edit script clears the override and goes back to the Ni Hao esti
   const js = readFileSync("public/admin-quotation-cargo.js", "utf8");
   assert.match(js, /Air <-> Sea re-prices the whole quotation[\s\S]*overrideAmount\.value = ""/);
   assert.match(js, /select\[name="freight_type"\]'\)\?\.addEventListener\("change", \(\) => \{\s*niHaoInput\.dataset\.auto = "1";/);
+});
+
+test("quotation next step follows the status, the valid-until date and the shipments", () => {
+  const next = (more: Partial<Parameters<typeof quotationNextStep>[0]>) =>
+    quotationNextStep({ status: "Draft", archived: false, validUntil: "2026-12-25", niHaoCost: true, shipments: 0, today: "2026-12-22", ...more });
+  assert.deepEqual(next({}), { text: "Send the quotation, then change the status to Sent.", message: "sent", done: false });
+  assert.match(next({ validUntil: "2026-12-08" }).text, /^Still a draft, and the price was valid until Dec 8\./);
+  assert.equal(next({ validUntil: "2026-12-22" }).message, "sent", "still valid on the last day");
+  assert.doesNotMatch(next({ validUntil: "2026-12-22" }).text, /valid until/);
+  assert.equal(next({ status: "Sent" }).message, "follow-up");
+  assert.match(next({ status: "Sent", validUntil: "2026-12-08" }).text, /Check the price, then follow up/);
+  assert.equal(next({ niHaoCost: false }).message, "nihao-quote-request");
+  assert.match(next({ status: "Approved" }).text, /Create the shipment/);
+  assert.equal(next({ status: "Approved", shipments: 1 }).done, true);
+  for (const closed of [{ status: "Cancelled" }, { archived: true }]) assert.deepEqual([next(closed).done, next(closed).message], [true, ""]);
+});
+
+test("quotation messages: WhatsApp and Send email only for customer messages, and the email uses the edited text", async (t) => {
+  const { sql, env, user } = quotationDatabase();
+  env.RESEND_API_KEY = "test";
+  const mails: { to: string[]; subject: string; text: string }[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: { body: string }) => { mails.push(JSON.parse(init.body)); return new Response("{}"); });
+  const post = (fields: Record<string, string>) => quotationsPage(new Request("http://localhost:3000/admin/quotations", {
+    method: "POST", headers: { ...authHeaders(), "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ csrf: csrfToken(env, user, "/admin/quotations"), ...fields }),
+  }), env);
+  const view = async (query: string) => (await quotationsPage(new Request(`http://localhost:3000/admin/quotations?${query}`, { headers: authHeaders() }), env)).text();
+  const base = { status: "Draft", quotation_date: "2026-12-05", freight_type: "Sea Freight", item: "Bags", cbm: "0.2", weight: "20", units: "0" };
+  await post({ ...base, action: "save", customer_name: "Maria Santos", mobile: "0917 123 4567", email: "maria@example.com" });
+  const id = String(sql.prepare("SELECT id FROM quotations").get()!.id);
+  const html = await view(`id=${id}`);
+  assert.equal((html.match(/https:\/\/wa\.me\/639171234567/g) ?? []).length, 6);
+  assert.equal((html.match(/>Send email</g) ?? []).length, 6);
+  assert.equal((html.match(/<details class="customer-notification"/g) ?? []).length, 7);
+
+  const email = { action: "email_quotation", quotation_id: id, stage: "sent", message: "Edited text" };
+  assert.equal((await post(email)).status, 303);
+  assert.deepEqual([mails.length, mails[0]!.to, mails[0]!.text], [1, ["maria@example.com"], "Edited text"]);
+  assert.match(mails[0]!.subject, /^Your KargoDoor PH shipping quotation \| KD-Q-/);
+  assert.equal(sql.prepare("SELECT status FROM quotations").get()!.status, "Draft");
+  assert.match(await view(`id=${id}&emailed=sent`), /Quotation Sent emailed to the customer/);
+  assert.equal((await post(email)).status, 409, "a double tap sends once");
+  assert.equal((await post({ ...email, stage: "nihao-quote-request" })).status, 400);
+  assert.equal(mails.length, 1);
+
+  // "FB Messenger" as the contact number: nothing to open or send, only copy.
+  await post({ ...base, action: "update", quotation_id: id, customer_name: "Maria Santos", mobile: "FB Messenger", email: "" });
+  const messenger = await view(`id=${id}`);
+  assert.doesNotMatch(messenger, /wa\.me|>Send email</);
+  assert.match(messenger, /Add a Philippine mobile number for WhatsApp and an email address to send email/);
+  assert.equal((await post({ ...email, stage: "follow-up" })).status, 400);
 });
