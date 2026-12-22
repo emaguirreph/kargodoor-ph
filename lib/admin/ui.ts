@@ -27,7 +27,7 @@ export const niHaoSourceTag = (source: unknown) =>
       ? `<span class="nihao-tag nihao-tag-actual" style="display:inline-block;font-size:.88rem;padding:1px 8px;border-radius:999px;background:#e3f5ea;color:#1d6b3a">Ni Hao actual</span>`
       : "";
 /** Tabs shared by pages that sit under one menu item. The current tab is marked by admin-skin.js. */
-function pageTabs(title: string, canWrite: boolean) {
+export function pageTabs(title: string, canWrite: boolean) {
   const groups: [string[], [string, string][]][] = [
     [["Quotations", "Quotation", "Bulk Quotation", "Edit quotation"], [
       ["/admin/quotations", "Quotations"],

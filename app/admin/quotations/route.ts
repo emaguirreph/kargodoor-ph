@@ -1,5 +1,5 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { quotationsPage } from "@/lib/admin/quotations";
+import { quotationsPage, SHIPMENT_ACTIONS_SLOT } from "@/lib/admin/quotations";
 import { createShipmentFromApprovedQuotation } from "@/lib/admin/quotation-shipment";
 import { AdminError, authenticate, canMutateAdmin, checkCsrf, csrfToken, type AdminEnv } from "@/lib/admin/security";
 import { esc, page } from "@/lib/admin/ui";
@@ -27,7 +27,7 @@ export async function GET(request: Request) {
         : "";
     const baseHtml = await response.text();
     const html = action
-      ? baseHtml.replace('<article class="quotation-print quotation-detail-view">', `${action}<article class="quotation-print quotation-detail-view">`)
+      ? baseHtml.replace(SHIPMENT_ACTIONS_SLOT, () => action)
       : baseHtml;
     return new Response(html, { status: response.status, headers: response.headers });
   } catch {

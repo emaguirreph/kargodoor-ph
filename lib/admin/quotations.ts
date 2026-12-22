@@ -13,7 +13,11 @@ import {
   isRestrictedStaff,
   type AdminEnv,
 } from "./security";
-import { esc, niHaoSourceTag, page, quotePesos as pesos } from "./ui";
+import { esc, niHaoSourceTag, page, pageTabs, quotePesos as pesos } from "./ui";
+import { resendSender } from "./email-verification";
+import { bulkQuotationEditForm, quotationEditForm } from "./quotation-edit-form";
+import { emailQuotationMessage, manilaToday, QUOTATION_EMAIL, quotationEmailsSent, quotationMessagesSection, quotationNextStep, quotationViewCss, validEmail, type QuotationMessage } from "./quotation-view";
+import { moneyRow, shipmentViewCss } from "./shipment-view";
 import { finishMessage } from "./customer-messages";
 import { customerShippingInstructions, customerWarehouseAddressMessage, firstName } from "./shipping-instructions";
 import {
@@ -98,10 +102,6 @@ const seaPricingSection = (
   `<section class="wide" data-sea-pricing style="background:#fff9df;border-color:#e8d58a"><h3>Sea Freight pricing</h3>${inputs}<dl><dt>Category</dt><dd data-sea-category>${esc(values.category ?? "—")}</dd><dt>Quantity of Packages</dt><dd data-sea-package-quantity>${esc(values.packageQuantity ?? "—")}</dd><dt>Package Tier</dt><dd data-sea-tier>${esc(values.packageTier ?? "—")}</dd><dt>Actual Density (kg/CBM)</dt><dd data-sea-density>${esc(values.density ?? "—")}</dd><dt>CBM Price</dt><dd data-sea-cbm-rate>${esc(values.cbmRate ?? "—")}</dd><dt>Density Rate / kg</dt><dd data-sea-density-rate>${esc(values.densityRate ?? "—")}</dd><dt>Fixed / Base Charge</dt><dd data-sea-base>${esc(values.base ?? "—")}</dd><dt>Density-Based Charge</dt><dd data-sea-density-charge>${esc(values.densityCharge ?? "—")}</dd><dt>Density Rule Applies?</dt><dd data-sea-density-applies>${esc(values.densityApplies === undefined ? "—" : values.densityApplies ? "YES" : "NO")}</dd><dt>Pricing Method</dt><dd data-sea-pricing-method>${esc(values.pricingMethod ?? "—")}</dd><dt>Total Unit Amount</dt><dd data-sea-system>${esc(values.final ?? "—")}</dd></dl></section>`;
 const airPricingSection = (inputs: string) =>
   `<section class="wide" data-air-pricing style="background:#fff9df;border-color:#e8d58a"><h3>Air Freight pricing</h3>${inputs}</section>`;
-const overrideFields = (amount: unknown = null, reason: unknown = "", niHaoCost: unknown = null, niHaoSource: unknown = null) => {
-  const value = amount === null || amount === undefined ? "" : (Number(amount) / 100).toFixed(2);
-  return `<section class="wide"><h3>Override quoted amount</h3><p class="muted">Optional — enter a final quoted amount only when you need to override the calculated rate. A reason is required when an override is used.</p><div class="grid"><label>Override amount<input name="override_amount" type="number" min="0" step=".01" value="${esc(value)}"></label><label>Override reason<input name="override_reason" value="${esc(reason)}"></label></div></section><input type="hidden" data-existing-nihao-cost value="${esc(niHaoCost === null || niHaoCost === undefined ? "" : (Number(niHaoCost) / 100).toFixed(2))}"><input type="hidden" data-existing-nihao-source value="${esc(niHaoSource ?? "")}">`;
-};
 /** Special discount % and Additional fee on a quotation (Em, 2026-11-17); same rules as the shipment. */
 const quotationExtraFields = (q: Row | null = null) => {
   const percent = Number(q?.discount_percent ?? 0) || 0;
@@ -248,7 +248,8 @@ function quotationSentLines(q: Row, cargo: Record<string, unknown>): string[] {
   ];
 }
 
-function quotationCustomerMessage(q: Row, accountNumber = "") {
+/** The seven copy-ready messages of a quotation. */
+export function quotationMessages(q: Row, accountNumber = ""): QuotationMessage[] {
   const customer = snapshot(q.customer_snapshot).data;
   const cargo = snapshot(q.cargo_snapshot).data;
   const name = String(customer.name || "there");
@@ -300,34 +301,24 @@ function quotationCustomerMessage(q: Row, accountNumber = "") {
   messages.push(["warehouse-address", "Warehouse Address", []]);
   messages.push(["formal-export", "Formal Export Request", ["Formal Export Request 出口报关", "", "For suppliers needing formal export through the supplier’s name, please contact via WeChat:", "出口报关请联系:", "Guangzhou 广州报关联系微信/电话：18150099580", "Yiwu 义乌报关联系微信/电话：18050882066"]]);
 
-  return `<section>
-    <h2>Quotation Notifications</h2>
-    <p class="muted">Choose a message below. Review before sending. Copying a message does not change the quotation status or create a shipment.</p>
-    ${messages
-      .map(([key, title, lines]) => {
-        const id = `quotation-message-${String(q.id || "").replace(/[^\w-]/g, "")}-${key}`;
-        const body = key === "nihao-quote-request" || key === "sent"
-          ? lines.join("\n")
-          : key === "shipping-instructions"
-            ? customerShippingInstructions(warehouseDetails)
-            : key === "warehouse-address"
-              ? customerWarehouseAddressMessage(warehouseDetails)
-              : finishMessage(lines);
-        return `<details class="customer-notification">
-        <summary>${esc(title)}</summary>
-        <textarea id="${esc(id)}" aria-label="${esc(title)} customer message" style="min-height:260px;white-space:pre-wrap">${esc(body)}</textarea>
-        <div class="actions">
-          <button type="button" class="copy-quotation-message" data-copy-source="${esc(id)}">Copy Message</button>
-        </div>
-      </details>`;
-      })
-      .join("")}
-  </section>`;
+  return messages.map(([key, title, lines]) => ({
+    key,
+    title,
+    body: key === "nihao-quote-request" || key === "sent"
+      ? lines.join("\n")
+      : key === "shipping-instructions"
+        ? customerShippingInstructions(warehouseDetails)
+        : key === "warehouse-address"
+          ? customerWarehouseAddressMessage(warehouseDetails)
+          : finishMessage(lines),
+  }));
 }
 
-const quotationMessageCopyScript = () => `<script src="/admin-copy.js" defer></script>`;
+/** Where the quotation route puts Create Shipments or the linked shipments. */
+export const SHIPMENT_ACTIONS_SLOT = "<div data-shipment-actions></div>";
 
-export function customerPreview(q: Row, accountNumber = "") {
+/** The cards of the quotation page. `buttons` go under the money card. */
+export function customerPreview(q: Row, buttons = "") {
   const customer = snapshot(q.customer_snapshot);
   const cargo = snapshot(q.cargo_snapshot);
   const c = customer.data;
@@ -337,36 +328,26 @@ export function customerPreview(q: Row, accountNumber = "") {
     : '<p class="notice">Some legacy quotation details are unavailable. The saved quotation record is still open and can be edited.</p>';
   const packageRows = Array.isArray(shipment.bulkPackages) ? shipment.bulkPackages : [];
   const item = packageRows.length ? `${packageRows.length} package bulk quotation` : detailValue(shipment.description ?? shipment.item);
+  const row = (label: string, html: string) => `<div class="shipment-detail-item"><dt>${esc(label)}</dt><dd>${html}</dd></div>`;
   const detail = (label: string, content: unknown) => {
-    const itemValue = detailValue(content);
-    const displayLabel = label === "Total CBM" ? "Declared CBM" : label === "Actual weight" ? "Declared weight" : label;
-    return itemValue === "—" ? "" : `<div class="quotation-detail-item"><dt>${esc(displayLabel)}</dt><dd>${esc(itemValue)}</dd></div>`;
+    const value = detailValue(content);
+    return value === "—" ? "" : row(label, esc(value));
   };
-  const cost = q.backend_cost === null || q.backend_cost === undefined ? "Not entered" : `${pesos(q.backend_cost)} ${niHaoSourceTag(q.backend_cost_source)}`;
+  const noCost = q.backend_cost === null || q.backend_cost === undefined;
   // Income = freight after discount + additional fee (the fee pays for Ni Hao's extra charge inside the Ni Hao cost).
   const income = quotationTotal(q);
-  const gross = q.backend_cost === null || q.backend_cost === undefined ? "Enter Ni Hao cost to calculate" : pesos(income - Number(q.backend_cost));
   const marginValue = grossMargin(income, q.backend_cost);
-  const margin = marginValue === null ? "—" : `${(marginValue * 100).toFixed(2)}%`;
   const discount = Number(q.discount_amount ?? 0), fee = Number(q.additional_fee ?? 0);
-  const priceLines = discount || fee
-    ? `<div class="quotation-detail-item"><dt>Shipping fee</dt><dd>${pesos(Number(q.final_amount) + discount)}</dd></div>` +
-      (discount ? `<div class="quotation-detail-item"><dt>${esc(discountLabel(q.discount_percent))}</dt><dd style="color:#1d6b3a">− ${pesos(discount)}</dd></div>` : "") +
-      (fee ? `<div class="quotation-detail-item"><dt>${esc(String(q.additional_fee_label || "Additional fee"))}</dt><dd>${pesos(fee)}</dd></div>` : "")
-    : "";
+  const size = [
+    detailValue(shipment.cbm) === "—" ? "" : `${shipment.cbm} CBM`,
+    detailValue(shipment.weight) === "—" ? "" : `${shipment.weight} kg`,
+  ].filter(Boolean).join(" · ");
 
-  return `${warning}<article class="quotation-print quotation-detail-view">
-    <dl class="quotation-meta">
-      <div class="quotation-detail-item"><dt>Account number</dt><dd>${esc(accountNumber) || "—"}</dd></div>
-      <div class="quotation-detail-item"><dt>Quotation date</dt><dd>${esc(detailValue(q.quotation_date))}</dd></div>
-    </dl>
-    <div class="quotation-detail-cards">
-      <section class="quotation-detail-card"><h2>Customer details</h2><dl class="quotation-detail-grid">${detail("Customer", c.name)}${detail("Company", c.company)}${detail("Mobile", c.mobile)}${detail("Email", c.email)}${detail("Address", c.address)}</dl></section>
-      <section class="quotation-detail-card"><h2>Cargo &amp; price</h2><dl class="quotation-detail-grid">${detail("Item", item)}${detail("Freight type", q.freight_type)}${detail("Declared CBM", shipment.cbm)}${detail("Declared weight", shipment.weight === undefined || shipment.weight === null || shipment.weight === "" ? "" : `${shipment.weight} kg`)}${detail("Origin warehouse", shipment.originWarehouse)}${priceLines}<div class="quotation-detail-item quotation-total"><dt>KargoDoor shipping total</dt><dd>${pesos(quotationTotal(q))}</dd></div></dl></section>
-      <section class="quotation-detail-card quotation-internal-card"><h2>Internal cost &amp; profit</h2><dl class="quotation-detail-grid"><div class="quotation-detail-item"><dt>Ni Hao cost</dt><dd>${cost}</dd></div><div class="quotation-detail-item"><dt>KargoDoor charge</dt><dd>${pesos(income)}</dd></div><div class="quotation-detail-item"><dt>Gross profit</dt><dd>${gross}</dd></div><div class="quotation-detail-item"><dt>Gross margin</dt><dd>${margin}</dd></div></dl></section>
-    </div>
-    ${bulkPackageTable(bulkPackageLines(shipment), true)}
-  </article>`;
+  return `${warning}<div class="sv-grid">
+    <section><h2>Quotation and cargo</h2><dl class="sv-list">${row("Status", `<span class="status-pill">${esc(detailValue(q.status))}</span>`)}${row("Quotation date", esc(detailValue(q.quotation_date)))}${row("Valid until", esc(detailValue(q.valid_until)))}${detail("Company", c.company)}${detail("Mobile", c.mobile)}${detail("Email", c.email)}${detail("Address", c.address)}${detail("Item", item)}${detail("Freight type", q.freight_type)}${detail("Declared CBM / weight", size)}${detail("Origin warehouse", shipment.originWarehouse)}</dl></section>
+    <section><h2>Money</h2>${discount || fee ? moneyRow("Shipping fee", pesos(Number(q.final_amount) + discount)) : ""}${discount ? moneyRow(discountLabel(q.discount_percent), `<span style="color:#1d6b3a">− ${pesos(discount)}</span>`) : ""}${fee ? moneyRow(String(q.additional_fee_label || "Additional fee"), pesos(fee)) : ""}${moneyRow("Customer pays us", pesos(income), true)}${moneyRow("We pay Ni Hao", noCost ? "Not entered" : `${pesos(q.backend_cost)} ${niHaoSourceTag(q.backend_cost_source)}`)}${noCost ? moneyRow("Our margin", "Enter Ni Hao cost to calculate") : moneyRow("Our margin", `${pesos(income - Number(q.backend_cost))}${marginValue === null ? "" : ` <small>(${(marginValue * 100).toFixed(2)}%)</small>`}`, true)}${buttons}</section>
+  </div>
+  ${bulkPackageTable(bulkPackageLines(shipment), true)}`;
 }
 export async function quotationsPage(
   request: Request,
@@ -387,8 +368,22 @@ export async function quotationsPage(
       const form = await request.formData();
       checkCsrf(env, user.id, path, String(form.get("csrf") || ""));
       const action = String(form.get("action") || "save");
-      if (!["save", "update", "duplicate", "archive"].includes(action))
+      if (!["save", "update", "duplicate", "archive", QUOTATION_EMAIL].includes(action))
         throw new AdminError("Invalid quotation action.");
+      if (action === QUOTATION_EMAIL) {
+        if (!canMutateAdmin(user)) throw new AdminError("Only an admin can email customers.", 403);
+        const quotationId = String(form.get("quotation_id") || "");
+        const contact = await db
+          .prepare("SELECT q.customer_snapshot, c.email AS customer_email FROM quotations q LEFT JOIN customers c ON c.id=q.customer_id WHERE q.id=?")
+          .bind(quotationId)
+          .first<Row>();
+        if (!contact) throw new AdminError("Quotation not found.", 404);
+        const email = validEmail(snapshot(contact.customer_snapshot).data.email) || validEmail(contact.customer_email);
+        const key = await emailQuotationMessage(db, form, email, user, resendSender(env));
+        return page("Email sent", "", user.name, 303, {
+          Location: `${path}?id=${quotationId}&emailed=${key}#quotation-messages`,
+        });
+      }
       if (action === "archive") {
         requireAdminDelete(user);
         const deleteId = String(form.get("quotation_id") || "");
@@ -964,13 +959,13 @@ export async function quotationsPage(
         cargo = snapshot(q.cargo_snapshot).data,
         pricing = snapshot(q.pricing_snapshot).data;
       if (isBulkCargo(cargo)) {
-        const v = (x: unknown) => esc(x);
-        const field = (name: string, label: string, x: unknown, type = "text") => `<label>${label}<input name="${name}" type="${type}" value="${v(x)}"></label>`;
-        const select = (name: string, label: string, x: unknown, options: string[]) => `<label>${label}<select name="${name}">${[...new Set([...options, String(x || "")].filter(Boolean))].map((o) => `<option value="${v(o)}"${String(x) === o ? " selected" : ""}>${v(o)}</option>`).join("")}</select></label>`;
         return page(
           "Edit quotation",
-          `<section><div class="actions"><a class="button" href="${path}?id=${v(q.id)}">Back</a></div><p class="notice"><strong>Bulk quotation.</strong> The package lines and their prices are fixed here. To change a line, make a new bulk quotation. You can still change the status, dates, customer, supplier, warehouse and terms.</p><form method="post" class="grid"><input type="hidden" name="csrf" value="${v(csrfToken(env, user.id, path))}"><input type="hidden" name="action" value="update"><input type="hidden" name="quotation_id" value="${v(q.id)}"><input type="hidden" name="customer_id" value="${v(q.customer_id ?? "")}"><p class="wide"><strong>Quotation No.</strong> ${v(q.quotation_number)}</p>${select("status", "Status", q.status, ["Draft", "Sent", "Approved", "Revised", "Cancelled"])}${field("quotation_date", "Quotation date", q.quotation_date, "date")}${field("valid_until", "Valid until", q.valid_until || "", "date")}${field("customer_name", "Customer name", customer.name)}${field("company", "Company", customer.company)}${field("mobile", "Contact number", customer.mobile)}${field("email", "Email", customer.email, "email")}<label class="wide">Address<textarea name="address">${v(customer.address)}</textarea></label>${field("description", "Customer cargo description", cargo.description)}${field("supplier_name", "Supplier Name", cargo.supplierName)}${field("origin", "Supplier / Origin Location", cargo.origin)}${select("origin_warehouse", "KargoDoor Warehouse", cargo.originWarehouse, [...originWarehouses])}<div class="wide">${bulkPackageTable(bulkPackageLines(cargo), !staff)}</div><label class="wide">Terms and Conditions<textarea name="notes">${v(q.notes)}</textarea></label><p class="wide actions"><button>Save changes</button></p></form></section>`,
-          user.name,
+          bulkQuotationEditForm({
+            quotation: q, customer, cargo, csrf: csrfToken(env, user.id, path), back: `${path}?id=${String(q.id)}`,
+            warehouses: originWarehouses, packageTable: bulkPackageTable(bulkPackageLines(cargo), !staff),
+          }),
+          `${String(q.quotation_number)} · ${user.name}`,
           200,
           {},
           canMutateAdmin(user),
@@ -979,41 +974,7 @@ export async function quotationsPage(
       }
       const savedCategory = String(cargo.category || "");
       const savedRates = seaRatesOn(q.created_at);
-      const savedSea = {
-        ...pricing,
-        item: cargo.item,
-        category: savedCategory,
-        cbm: cargo.cbm,
-        weight: cargo.weight,
-        cbmRate:
-          savedCategory in seaRates
-            ? savedRates[savedCategory as SeaCategory].cbmRate
-            : null,
-        densityRate:
-          savedCategory in seaRates
-            ? savedRates[savedCategory as SeaCategory].densityRate
-            : null,
-      };
-      const savedAir = {
-        ...pricing,
-        item: cargo.item,
-        airCategory: cargo.item,
-        cbm: cargo.cbm,
-        weight: cargo.weight,
-        quantity: cargo.units,
-      };
-      const value = (v: unknown) => esc(v);
-      const text = (name: string, label: string, v: unknown, type = "text") => {
-        const displayLabel = label === "Total CBM" ? "Declared CBM" : label === "Actual Weight (kg)" ? "Declared Weight (kg)" : label;
-        return `<label>${displayLabel}<input name="${name}" type="${type}" value="${value(v)}"></label>`;
-      };
-      const choices = (
-        name: string,
-        label: string,
-        v: unknown,
-        options: string[],
-      ) =>
-        `<label>${label}<select name="${name}">${(name === "freight_type" ? [...new Set([...options, "Full Container"])] : options).map((option) => `<option value="${value(option)}"${String(v) === option ? " selected" : ""}>${value(option)}</option>`).join("")}</select></label>`;
+      const savedRate = savedCategory in seaRates ? savedRates[savedCategory as SeaCategory] : null;
       const itemOptions = Array.from(
         new Set(
           [
@@ -1023,10 +984,17 @@ export async function quotationsPage(
           ].filter(Boolean),
         ),
       );
+      const percent = Number(q.discount_percent ?? 0) || 0, fee = Number(q.additional_fee ?? 0) || 0;
       return page(
         "Edit quotation",
-        `<section><div class="actions"><a class="button" href="${path}?id=${value(q.id)}">Back</a></div><p class="notice">Loaded from the saved quotation. Saving preserves the snapshot unless a pricing-relevant input changes; then it recalculates using the existing pricing engine.</p><form method="post" class="grid"><input type="hidden" name="csrf" value="${value(csrfToken(env, user.id, path))}"><input type="hidden" name="action" value="update"><input type="hidden" name="quotation_id" value="${value(q.id)}"><input type="hidden" data-pricing-date value="${value(q.created_at)}"><p class="wide"><strong>Quotation No.</strong> ${value(q.quotation_number)}</p>${choices("status", "Status", q.status, ["Draft", "Sent", "Approved", "Revised", "Cancelled"])}${text("quotation_date", "Quotation date", q.quotation_date, "date")}${text("valid_until", "Valid until", q.valid_until || "", "date")}${customerPicker(customers, String(q.customer_id ?? ""))}${text("customer_name", "Customer name", customer.name)}${text("company", "Company", customer.company)}${text("mobile", "Contact number", customer.mobile)}${text("email", "Email", customer.email, "email")}<label class="wide">Address<textarea name="address">${value(customer.address)}</textarea></label>${text("description", "Customer cargo description", cargo.description)}<section class="wide" data-cargo-details data-sea-categories="${esc(JSON.stringify(itemCategories))}" data-air-items="${esc(JSON.stringify(airItems))}"><h2>2. CARGO DETAILS</h2><div class="grid">${choices("item", "Item / Commodity", cargo.item, itemOptions)}<label>Category<input data-category-output value="${value(cargo.category)}" readonly></label>${text("supplier_name", "Supplier Name", cargo.supplierName)}${text("origin", "Supplier / Origin Location", cargo.origin)}${choices("origin_warehouse", "KargoDoor Warehouse", cargo.originWarehouse, [...originWarehouses])}<label>Declared CBM<input name="cbm" data-cbm-output type="number" min="0" step="any" value="${value(cargo.cbm)}" required><small>Editable — use the supplier's declared package CBM.</small></label>${choices("freight_type", "Freight Type", q.freight_type, ["Sea Freight", "Air Freight"])}${text("weight", "Declared Weight (kg)", cargo.weight, "number")}<label data-units-field>Units<input name="units" type="number" min="0" step="1" value="${value(cargo.units)}"><small>Applicable to Mobile Phones / Computers / Tablets.</small></label></div>${cbmConverter(cargo)}</section>${seaPricingSection("", savedSea)}${airPricingSection("")}${staff ? "" : overrideFields(q.override_amount, q.override_reason, q.backend_cost, q.backend_cost_source) + quotationExtraFields(q)}<label class="wide">Admin notes<textarea name="notes">${value(q.notes)}</textarea></label><section class="wide"><h3>Saved pricing snapshot</h3><dl><dt>Final amount</dt><dd>${pesos(q.final_amount)}</dd><dt>Calculated amount</dt><dd>${pesos(q.calculated_amount)}</dd><dt>Override amount</dt><dd>${q.override_amount === null ? "—" : pesos(q.override_amount)}</dd><dt>Override reason</dt><dd>${value(q.override_reason || "—")}</dd><dt>Snapshot</dt><dd>${value(JSON.stringify(pricing))}</dd></dl><p class="muted">This snapshot remains unchanged unless a pricing-relevant input changes; an override remains editable until you clear it.</p></section><p class="wide actions"><button type="button" data-quotation-calculate>CALCULATE</button><button>Save changes</button></p></form><script src="/admin-quotation-cargo.js" defer></script></section>`,
-        user.name,
+        quotationEditForm({
+          quotation: q, customer, cargo, pricing, csrf: csrfToken(env, user.id, path), back: `${path}?id=${String(q.id)}`, staff,
+          customerPicker: customerPicker(customers, String(q.customer_id ?? "")).replace('class="wide"', ""),
+          items: itemOptions, warehouses: originWarehouses, seaCategories: itemCategories, airItems,
+          cbmRate: savedRate?.cbmRate, densityRate: savedRate?.densityRate, pesos,
+          extras: { discount: percent ? percentNumber(percent) : "", fee: fee ? (fee / 100).toFixed(2) : "", feeLabel: fee ? String(q.additional_fee_label ?? "") : "" },
+        }),
+        `${String(q.quotation_number)} · ${user.name}`,
         200,
         {
           "Content-Security-Policy":
@@ -1060,14 +1028,36 @@ export async function quotationsPage(
       }
       const linkedCustomer = q.customer_id
         ? await db
-            .prepare("SELECT customer_code FROM customers WHERE id=?")
+            .prepare("SELECT customer_code,mobile,email FROM customers WHERE id=?")
             .bind(q.customer_id)
             .first<Row>()
         : null;
       const accountNumber = String(linkedCustomer?.customer_code ?? "");
+      const contact = snapshot(q.customer_snapshot).data;
+      const canWrite = canMutateAdmin(user);
+      const shipments = Number((await db.prepare("SELECT COUNT(*) AS n FROM shipments WHERE source_quotation_id=?").bind(id).first<Row>())?.n ?? 0);
+      const next = quotationNextStep({
+        status: String(q.status || ""), archived: Boolean(q.archived_at), validUntil: String(q.valid_until || ""),
+        niHaoCost: q.backend_cost !== null && q.backend_cost !== undefined, shipments, today: manilaToday(),
+      });
+      const customerName = esc(detailValue(contact.name));
+      const buttons = `<div class="sv-buttons"><a class="sv-btn" href="/admin/quotations/export?id=${id}">Download PDF</a>${canWrite ? `<form method="post" action="${path}"><input type="hidden" name="csrf" value="${esc(csrfToken(env, user.id, path))}"><input type="hidden" name="action" value="duplicate"><input type="hidden" name="quotation_id" value="${esc(id)}"><button class="sv-btn">Duplicate</button></form>` : ""}</div>`;
       return page(
-        "Quotation",
-        `<div class="actions"><a class="button" href="${path}?edit=${id}">Edit</a><a class="button" href="/admin/quotations/export?id=${id}">Download PDF</a><form method="post"><input type="hidden" name="csrf" value="${esc(csrfToken(env, user.id, path))}"><input type="hidden" name="action" value="duplicate"><input type="hidden" name="quotation_id" value="${esc(id)}"><button>Duplicate</button></form>${canDeleteAdmin(user) ? `<a class="button" href="${path}?id=${esc(id)}&archive=1">Archive quotation</a>` : ""}</div>${customerPreview(q, accountNumber)}${quotationCustomerMessage(q, accountNumber)}${quotationMessageCopyScript()}`,
+        String(q.quotation_number || "Quotation"),
+        `${pageTabs("Quotation", canWrite)}${shipmentViewCss}${quotationViewCss}<div class="shipment-view">
+          <div class="sv-top"><p>Customer: ${q.customer_id && !staff ? `<a href="/admin/customers?id=${esc(q.customer_id)}">${customerName}</a>` : `<b>${customerName}</b>`}</p><span class="sv-account">Account # ${esc(accountNumber) || "—"}</span></div>
+          <div class="sv-next${next.done ? " is-done" : ""}"><p><b>Next step:</b> ${esc(next.text)}</p>${canManageStaffRecords(user) ? `<a class="sv-btn sv-btn-main" href="${path}?edit=${id}">Edit quotation</a>` : ""}</div>
+          ${SHIPMENT_ACTIONS_SLOT}
+          ${customerPreview(q, buttons)}
+          ${quotationMessagesSection({
+            id, messages: quotationMessages(q, accountNumber), next: next.message, path, archived: Boolean(q.archived_at),
+            mobile: detailValue(contact.mobile) === "—" ? linkedCustomer?.mobile : contact.mobile,
+            email: validEmail(contact.email) || linkedCustomer?.email,
+            csrf: canWrite ? csrfToken(env, user.id, path) : null,
+            sent: await quotationEmailsSent(db, id), justEmailed: url.searchParams.get("emailed") ?? "",
+          })}
+          <div class="sv-foot">${canWrite ? `<a class="sv-btn" href="/admin/activity?entity_type=quotations&entity_id=${esc(id)}">View activity</a>` : ""}${canDeleteAdmin(user) && !q.archived_at ? `<a class="sv-archive" href="${path}?id=${esc(id)}&archive=1">Archive quotation</a>` : ""}</div>
+        </div>`,
         user.name,
         200,
         {},

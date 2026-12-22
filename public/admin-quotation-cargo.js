@@ -10,6 +10,8 @@
     const form = section.closest("form");
     if (!form) return;
 
+    // Edit quotation arrives already laid out in cards (Em, 2026-12-22), so nothing is moved or restyled there.
+    const compact = form.hasAttribute("data-compact-quotation");
     const item = section.querySelector('[name="item"]');
     const freight = section.querySelector('select[name="freight_type"]');
     const category = section.querySelector("[data-category-output]");
@@ -54,9 +56,11 @@
         addressLabel.style.gridColumn = window.innerWidth <= 760 ? "auto" : "span 2";
       }
     };
-    window.addEventListener("resize", reflowQuotationHeader);
-    reflowQuotationHeader();
-    if (cargoGrid) {
+    if (!compact) {
+      window.addEventListener("resize", reflowQuotationHeader);
+      reflowQuotationHeader();
+    }
+    if (cargoGrid && !compact) {
       const reflowCargoGrid = () => {
         cargoGrid.style.gridTemplateColumns = window.innerWidth <= 760
           ? "1fr"
@@ -68,7 +72,7 @@
       reflowCargoGrid();
     }
     const freightLabel = freight?.closest("label");
-    if (freightLabel && !form.querySelector("[data-freight-section]")) {
+    if (!compact && freightLabel && !form.querySelector("[data-freight-section]")) {
       const freightSection = document.createElement("section");
       freightSection.className = "wide freight-and-cbm";
       freightSection.dataset.freightSection = "";
@@ -84,7 +88,9 @@
       section.before(freightSection);
     }
     const quotationQuantityLabel = packageQuantity?.closest("label");
-    if (quotationQuantityLabel && cargoGrid && cbm?.closest("label")) {
+    if (compact) {
+      // Already in order.
+    } else if (quotationQuantityLabel && cargoGrid && cbm?.closest("label")) {
       cargoGrid.insertBefore(quotationQuantityLabel, cbm.closest("label").nextSibling);
     } else if (!packageQuantity && cargoGrid && cbm?.closest("label")) {
       const quotationQuantityLabel = document.createElement("label");
@@ -92,9 +98,9 @@
       cargoGrid.insertBefore(quotationQuantityLabel, cbm.closest("label").nextSibling);
       packageQuantity = quotationQuantityLabel.querySelector('input[name="package_quantity"]');
     }
-    if (weightLabel && packageQuantity) cargoGrid?.insertBefore(weightLabel, packageQuantity.closest("label"));
+    if (!compact && weightLabel && packageQuantity) cargoGrid?.insertBefore(weightLabel, packageQuantity.closest("label"));
     const descriptionLabel = form.querySelector('[name="description"]')?.closest("label");
-    if (descriptionLabel && cargoGrid) cargoGrid.prepend(descriptionLabel);
+    if (!compact && descriptionLabel && cargoGrid) cargoGrid.prepend(descriptionLabel);
 
     const updateCategory = () => {
       if (!item || !freight || !category) return;
@@ -253,7 +259,7 @@
         <p class="notice" data-air-formula hidden></p>
       `;
       const layout = panel.querySelector("[data-air-pricing-layout]");
-      if (layout instanceof HTMLElement) {
+      if (layout instanceof HTMLElement && !compact) {
         const reflow = () => {
           layout.style.display = "grid";
           layout.style.gap = "18px";
@@ -267,7 +273,7 @@
         });
       }
       const totalCard = panel.querySelector("[data-air-total-card]");
-      if (totalCard instanceof HTMLElement) {
+      if (totalCard instanceof HTMLElement && !compact) {
         totalCard.style.display = "flex";
         totalCard.style.justifyContent = "space-between";
         totalCard.style.alignItems = "center";
@@ -482,13 +488,19 @@
   document.querySelectorAll("form.grid").forEach((form) => {
     if (form.querySelector("[data-quotation-profit]")) return;
     const saved = form.querySelector("[data-existing-nihao-cost]")?.value || "";
-    const section = document.createElement("section");
-    section.className = "wide";
-    section.style.background = "#fff0f4";
-    section.style.borderColor = "#efb6c8";
+    const slot = form.querySelector("[data-profit-slot]");
+    const section = slot || document.createElement("section");
+    if (!slot) {
+      section.className = "wide";
+      section.style.background = "#fff0f4";
+      section.style.borderColor = "#efb6c8";
+    }
     section.dataset.quotationProfit = "";
     const savedSource = form.querySelector("[data-existing-nihao-source]")?.value || "";
-    section.innerHTML = `<h3>Internal cost & profit — Admin use only</h3><p class="muted">Ni Hao cost fills in automatically from the Ni Hao rates. If Ni Hao quotes a different amount, type it in. Clear the box to go back to the estimate. These figures never appear in the customer quotation or PDF.</p><div class="grid"><label>Ni Hao cost <span data-nihao-tag></span><input name="nihao_cost" type="number" min="0" step=".01" value="${saved}" placeholder="Auto from Ni Hao rates"><small class="muted" data-nihao-basis></small></label><dl><dt>KargoDoor charge</dt><dd data-profit-charge>—</dd><dt>Gross profit</dt><dd data-profit-gross>—</dd><dt>Gross margin</dt><dd data-profit-margin>—</dd></dl></div>`;
+    const costField = `<label>Ni Hao cost <span data-nihao-tag></span><input name="nihao_cost" type="number" min="0" step=".01" value="${saved}" placeholder="Auto from Ni Hao rates"><small class="muted" data-nihao-basis></small>`;
+    section.innerHTML = slot
+      ? `<div class="grid">${costField}<small>If Ni Hao quotes a different amount, type it in. Clear the box to go back to the estimate.</small></label></div><div class="shipment-pay-box"><h4>Our profit <small>Admin only, never on the customer quotation or PDF</small></h4><dl class="qe-profit"><div><dt>KargoDoor charge</dt><dd data-profit-charge>—</dd></div><div><dt>Gross profit</dt><dd data-profit-gross>—</dd></div><div><dt>Gross margin</dt><dd data-profit-margin>—</dd></div></dl></div>`
+      : `<h3>Internal cost & profit — Admin use only</h3><p class="muted">Ni Hao cost fills in automatically from the Ni Hao rates. If Ni Hao quotes a different amount, type it in. Clear the box to go back to the estimate. These figures never appear in the customer quotation or PDF.</p><div class="grid">${costField}</label><dl><dt>KargoDoor charge</dt><dd data-profit-charge>—</dd><dt>Gross profit</dt><dd data-profit-gross>—</dd><dt>Gross margin</dt><dd data-profit-margin>—</dd></dl></div>`;
     const niHaoInput = section.querySelector('[name="nihao_cost"]');
     const niHaoTag = section.querySelector("[data-nihao-tag]");
     const niHaoBasis = section.querySelector("[data-nihao-basis]");
@@ -523,14 +535,21 @@
     showTag();
     const seaPricing = form.querySelector("[data-sea-pricing]");
     const anchor = form.querySelector('[name="notes"]')?.closest("label");
-    if (seaPricing) seaPricing.after(section);
+    if (slot) { /* already in place */ }
+    else if (seaPricing) seaPricing.after(section);
     else if (anchor) anchor.before(section);
     else form.append(section);
+    // The price of the freight type chosen now: after a Sea <-> Air switch the other panel still holds its old price.
+    const calculatedCharge = () => {
+      const sea = number(form.querySelector("[data-sea-system]")?.textContent);
+      const air = number(form.querySelector("[data-air-system]")?.textContent);
+      return form.querySelector('select[name="freight_type"]')?.value === "Air Freight" ? air : sea || air;
+    };
     const update = () => {
       const override = form.querySelector('[name="override_amount"]');
       const customerCharge = override?.value.trim()
         ? Number(override.value)
-        : number(form.querySelector("[data-sea-system]")?.textContent) || number(form.querySelector("[data-air-system]")?.textContent);
+        : calculatedCharge();
       const supplierCost = Number(section.querySelector('[name="nihao_cost"]')?.value);
       const put = (key, value) => { const node = section.querySelector(`[data-profit-${key}]`); if (node) node.textContent = value; };
       put("charge", Number.isFinite(customerCharge) ? money(customerCharge) : "—");
@@ -585,7 +604,7 @@
   ];
   document.querySelectorAll("[data-sea-pricing]").forEach((panel) => {
     const list = panel.querySelector("dl");
-    if (!list) return;
+    if (!list || panel.closest("[data-compact-quotation]")) return;
     const pairs = new Map();
     for (const dt of list.querySelectorAll("dt")) pairs.set(dt.textContent?.trim(), [dt, dt.nextElementSibling]);
     const layout = document.createElement("div");
@@ -609,6 +628,7 @@
 
 (() => {
   document.querySelectorAll("[data-cbm-converter]").forEach((converter) => {
+    if (converter.closest("[data-compact-quotation]")) return;
     converter.style.background = "#edf9f1";
     converter.style.borderColor = "#8fc8a2";
     converter.style.padding = "12px";
@@ -652,6 +672,7 @@
 
 (() => {
   document.querySelectorAll("[data-sea-system], [data-air-system]").forEach((total) => {
+    if (total.closest("[data-compact-quotation]")) return;
     const label = total.previousElementSibling;
     if (!(label instanceof HTMLElement) || !(total instanceof HTMLElement)) return;
     const parent = total.parentElement;
@@ -730,8 +751,9 @@ Service Coverage: Origin Warehouse > Manila Customs Clearance > KargoDoor Metro 
       form.querySelector("[data-air-pricing]")?.toggleAttribute("hidden", true);
       form.querySelector("[data-cbm-converter]")?.toggleAttribute("hidden", true);
     }
-    const fields = document.createElement("section");
-    fields.className = "wide";
+    const compact = form.hasAttribute("data-compact-quotation");
+    const fields = document.createElement(compact ? "div" : "section");
+    fields.className = compact ? "shipment-card" : "wide";
     fields.dataset.fullContainerFields = "";
     fields.innerHTML = '<h3>FULL CONTAINER DETAILS</h3><div class="grid"><label>Container size<select name="container_size"><option>20 ft</option><option>40 ft</option><option>40 ft HQ</option></select></label><label>Number of containers<input name="container_quantity" type="number" min="1" step="1" value="1"></label><label>All-in rate (PHP)<input name="manual_rate" type="number" min="0" step=".01"></label></div><p class="muted">Full-container quotes use a manual all-in rate. CBM and package measurements are not required.</p>';
     const containerSize = fields.querySelector('[name="container_size"]');
