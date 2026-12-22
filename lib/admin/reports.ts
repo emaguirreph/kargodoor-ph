@@ -403,6 +403,10 @@ export async function dashboard(
         .attention-warn .attention-n{background:#c62828}
         .attention-list details .when-open,.attention-list details[open] .when-closed{display:none}
         .attention-list details[open] .when-open{display:inline}
+        .recent-shipments{margin-top:10px}
+        .recent-shipments>summary{cursor:pointer;color:#0753ad;font-weight:700;list-style:none;display:inline-block}
+        .recent-shipments>summary::-webkit-details-marker{display:none}
+        .recent-shipments:not([open]) .when-open,.recent-shipments[open] .when-closed{display:none}
         .attention-list .table{margin:0 0 12px}
         .attention-table td{padding:8px;vertical-align:middle;background:transparent!important}
         .attention-table td:last-child{text-align:right;white-space:nowrap}
@@ -514,7 +518,7 @@ export async function dashboard(
 
         ${
           recent.length
-            ? `<div class="table">
+            ? `<details class="recent-shipments"><summary><span class="when-closed">Show recently updated shipments ▾</span><span class="when-open">Hide recently updated shipments ▴</span></summary><div class="table">
                 <table>
                   <thead>
                     <tr>
@@ -540,7 +544,7 @@ export async function dashboard(
                       .join("")}
                   </tbody>
                 </table>
-              </div>`
+              </div></details>`
             : `<p class="muted">No shipments yet.</p>`
         }
       </section>
