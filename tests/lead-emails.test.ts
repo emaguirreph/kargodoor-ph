@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import type { D1Database } from "@cloudflare/workers-types";
 import type { SendEmail } from "../lib/admin/email-verification";
-import { followupEmail, inquiryEmail, leadEmailStatus, MAX_LEAD_EMAILS_PER_DAY, runLeadFollowupEmails, sendInquiryEmail, type LeadForEmail } from "../lib/leads/lead-emails";
+import { followupEmail, inquiryEmail, LEAD_ARTICLES, leadEmailStatus, MAX_LEAD_EMAILS_PER_DAY, runLeadFollowupEmails, sendInquiryEmail, type LeadForEmail } from "../lib/leads/lead-emails";
 
 const DAY = 24 * 3600_000;
 const NOON = Date.parse("2026-12-22T04:00:00Z"); // 12:00 Manila
@@ -95,4 +95,12 @@ test("text typed by the visitor can't add links or HTML", () => {
   const sourcing = inquiryEmail({ ...lead, source: "Sourcing Inquiry", notes: "SOURCING INQUIRY (no shipping size yet) · Item: Tumblers · Type: Sample first · Qty: 200" });
   assert.match(sourcing.text, /Product: Tumblers\n• Request: Sample first\n• Quantity: 200/);
   assert.doesNotMatch(sourcing.text, /₱|CBM/);
+});
+
+test("each email links one article that is really on the site", () => {
+  const source = readFileSync("lib/insights.ts", "utf8") + readFileSync("lib/insights-guides.ts", "utf8");
+  for (const { slug, title } of Object.values(LEAD_ARTICLES)) assert.ok(source.includes(`slug: "${slug}",\n    title: "${title}"`), slug);
+  const lead = { id: "a", full_name: "Maria", email: "a@x.com", service_type: "Sea Freight", cbm: 0.5, weight_kg: 60, estimated_rate: 475000, source: "Website Calculator", notes: "Item: Phone cases" } as LeadForEmail;
+  for (const l of [lead, { ...lead, service_type: "Air Freight" }, { ...lead, source: "Sourcing Inquiry" }])
+    for (const mail of [inquiryEmail(l), followupEmail(l)]) assert.equal(mail.html.match(/\/insights\//g)?.length, 1);
 });

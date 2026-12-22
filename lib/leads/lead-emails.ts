@@ -25,6 +25,15 @@ const FIRST_HOUR = 8, LAST_HOUR = 19;
 const CALCULATOR = "https://kargodoorph.com/rates-calculator";
 const SIGNUP = "https://kargodoorph.com/customer/signup";
 
+/** One published article per email, picked by the kind of inquiry (Em, 2026-12-22). */
+export const LEAD_ARTICLES = {
+  sea: { slug: "packaging-requirements-shipping-quotation", title: "Packaging Requirements at Paano Humingi ng Shipping Quotation" },
+  air: { slug: "sea-freight-vs-air-freight-philippines", title: "Sea Freight vs. Air Freight: Alin ang Mas Bagay sa Cargo Mo?" },
+  sourcing: { slug: "1688-vs-alibaba-vs-taobao", title: "1688 vs Alibaba vs Taobao: Alin ang Para sa Business Mo?" },
+  day3: { slug: "hidden-charges-sa-forwarder", title: "Hidden Charges sa Forwarder: 5 Tanong Bago Ka Mag-book" },
+  day3Sourcing: { slug: "paano-mag-order-sa-1688-ipadala-sa-pilipinas", title: "Paano Mag-order sa 1688 at Ipadala sa Pilipinas" },
+} as const;
+
 export type LeadForEmail = {
   id: string;
   full_name: string;
@@ -45,11 +54,12 @@ const firstName = (name: string) => (noLinks(name).split(" ")[0] ?? "").replace(
 const noteValue = (notes: string | null, label: string) =>
   noLinks(new RegExp(`(?:^|·)\\s*${label}:\\s*([^·\\n]+)`, "i").exec(notes ?? "")?.[1] ?? "").slice(0, 80);
 
-type Block = { p: string } | { title: string; list: string[] } | { button: string; href: string };
+type Block = { p: string } | { title: string; list: string[] } | { button: string; href: string } | { article: string; href: string };
+const article = (key: keyof typeof LEAD_ARTICLES): Block => ({ article: LEAD_ARTICLES[key].title, href: `https://kargodoorph.com/insights/${LEAD_ARTICLES[key].slug}` });
 
 function render(subject: string, blocks: Block[]) {
   const text = [
-    ...blocks.map((b) => "p" in b ? b.p : "list" in b ? [b.title, ...b.list.map((line) => `• ${line}`)].join("\n") : `${b.button}: ${b.href}`),
+    ...blocks.map((b) => "p" in b ? b.p : "list" in b ? [b.title, ...b.list.map((line) => `• ${line}`)].join("\n") : "article" in b ? `📖 Helpful guide: ${b.article}\n${b.href}` : `${b.button}: ${b.href}`),
     messageFooter,
   ].join("\n\n");
   const html = `<div style="font-family:Arial,sans-serif;font-size:16px;color:#0b1f45;line-height:1.5;max-width:520px">
@@ -57,7 +67,9 @@ ${blocks.map((b) => "p" in b
     ? `<p>${esc(b.p)}</p>`
     : "list" in b
       ? `<div style="background:#f3f7fd;border-radius:14px;padding:14px 18px;margin:16px 0"><strong style="color:#003b9d">${esc(b.title)}</strong><ul style="margin:8px 0 0;padding-left:20px">${b.list.map((line) => `<li>${esc(line)}</li>`).join("")}</ul></div>`
-      : `<p style="margin:22px 0"><a href="${esc(b.href)}" style="background:#003b9d;color:#fff;text-decoration:none;font-weight:700;padding:13px 26px;border-radius:999px;display:inline-block">${esc(b.button)}</a></p>`).join("\n")}
+      : "article" in b
+        ? `<p>📖 Helpful guide:<br><a href="${esc(b.href)}" style="color:#003b9d;font-weight:700">${esc(b.article)}</a></p>`
+        : `<p style="margin:22px 0"><a href="${esc(b.href)}" style="background:#003b9d;color:#fff;text-decoration:none;font-weight:700;padding:13px 26px;border-radius:999px;display:inline-block">${esc(b.button)}</a></p>`).join("\n")}
 <p>${messageFooter}</p>
 </div>`;
   return { subject, text, html };
@@ -76,6 +88,7 @@ export function inquiryEmail(lead: LeadForEmail) {
       { p: "Thank you for your sourcing inquiry! Our team will check it and get back to you." },
       { title: "🔎 YOUR INQUIRY", list: [item && `Product: ${item}`, need && `Request: ${need}`, qty && `Quantity: ${qty}`].filter(Boolean) as string[] },
       { p: "To help us find the right supplier, just reply to this email with a product photo or link, your quantity, and your target price." },
+      article("sourcing"),
     ]);
   }
   const sea = lead.service_type === "Sea Freight";
@@ -98,6 +111,7 @@ export function inquiryEmail(lead: LeadForEmail) {
     ] },
     { p: "Ready to ship? Create your free account:" },
     { button: "Create my account", href: SIGNUP },
+    article(sea ? "sea" : "air"),
   ]);
 }
 
@@ -110,6 +124,7 @@ export function followupEmail(lead: LeadForEmail) {
     hi,
     { p: `Just following up on your sourcing inquiry${item ? ` for ${item}` : ""}. Do you still need help finding a supplier in China?` },
     { p: "Just reply to this email with a product photo or link, your quantity, and your target price." },
+    article("day3Sourcing"),
     last,
   ]);
   const fee = `₱${Math.ceil(lead.estimated_rate / 100).toLocaleString("en-PH")}`;
@@ -119,6 +134,7 @@ export function followupEmail(lead: LeadForEmail) {
     { p: "Would you like us to prepare your official quotation? Just reply to this email with your item photo, quantity, and box size and weight." },
     { p: "Size or weight changed? Check a new estimate here:" },
     { button: "Open the calculator", href: CALCULATOR },
+    article("day3"),
     last,
   ]);
 }
