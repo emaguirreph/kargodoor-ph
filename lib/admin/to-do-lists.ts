@@ -5,14 +5,22 @@ import { niHaoExpenseCategory } from "./nihao-payment";
 // The two lists Money Today had, now where the work is done (Em, 2026-12-22):
 // Shipments to Bill on Invoices & Payments, Ni Hao to Pay on Expenses.
 
-export type NiHaoDue = { id: string; tracking_number: string | null; full_name: string; status: string; nihao_cost: string | null; nihao_cost_source: string | null };
+export type NiHaoDue = { id: string; tracking_number: string | null; full_name: string; status: string; nihao_cost: string | null; nihao_cost_source: string | null; customer_paid: number };
 
-/** Active shipments with no Ni Hao payment saved yet. */
+/**
+ * Active shipments with no Ni Hao payment saved yet. The client pays first,
+ * then KargoDoor pays Ni Hao (Em, 2026-12-22), so only rows with
+ * customer_paid are due now.
+ */
 export async function readNiHaoDue(db: D1Database) {
   return (await db
     .prepare(
       `SELECT s.id, s.tracking_number, c.full_name, s.status,
-        CAST(s.nihao_cost AS TEXT) AS nihao_cost, s.nihao_cost_source
+        CAST(s.nihao_cost AS TEXT) AS nihao_cost, s.nihao_cost_source,
+        EXISTS (
+          SELECT 1 FROM invoices i
+          WHERE i.shipment_id = s.id AND i.status = 'Paid' AND i.archived_at IS NULL
+        ) AS customer_paid
       FROM shipments s
       JOIN customers c ON c.id = s.customer_id
       WHERE s.status != 'Cancelled'
@@ -37,6 +45,10 @@ function listSection(id: string, title: string, total: string, headings: string[
 @media(max-width:620px){.table table.todo-list{min-width:0!important}.todo-list thead{display:none}.todo-list tr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:12px;border-bottom:1px solid #d5e4ed}.todo-list td{display:block;min-width:0;padding:0;border:0}.todo-list td:nth-child(2){flex:1 1 40%}.todo-list td:last-child{margin-left:auto}}</style></section>`;
 }
 
+/** Rows that need nothing yet, folded under one line. */
+const foldedList = (summary: string, rows: string[][], amountColumn: number) => `<details class="todo-later"><summary>${esc(summary)}</summary>
+    <div class="table"><table class="todo-list"><tbody>${rows.map((row) => `<tr>${row.map((cell, i) => `<td${i === amountColumn ? ' class="todo-num"' : ""}>${cell}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;
+
 const shipmentLink = (id: unknown, tracking: unknown) => `<a href="/admin/shipments?id=${encodeURIComponent(String(id))}">${esc(tracking || "No tracking yet")}</a>`;
 
 /**
@@ -51,8 +63,9 @@ export async function shipmentsToBill(db: D1Database, canWrite: boolean) {
   const ready = results.filter(readyToBill);
   const onTheWay = results.filter((row) => !readyToBill(row));
   const total = (rows: typeof results) => financePesos(rows.reduce((sum, row) => sum + BigInt(row.amount), BigInt(0)));
-  const later = onTheWay.length ? `<details class="todo-later"><summary>On the way: ${onTheWay.length} ${onTheWay.length === 1 ? "shipment" : "shipments"}, ${esc(total(onTheWay))}. Bill when at Malabon.</summary>
-    <div class="table"><table class="todo-list"><tbody>${onTheWay.map((row) => `<tr><td>${shipmentLink(row.id, row.tracking_number)}</td><td>${esc(row.full_name)}</td><td>${esc(row.status)}</td><td class="todo-num"><strong>${esc(financePesos(BigInt(row.amount)))}</strong></td></tr>`).join("")}</tbody></table></div></details>` : "";
+  const later = onTheWay.length ? foldedList(`On the way: ${onTheWay.length} ${onTheWay.length === 1 ? "shipment" : "shipments"}, ${total(onTheWay)}. Bill when at Malabon.`, onTheWay.map((row) => [
+    shipmentLink(row.id, row.tracking_number), esc(row.full_name), esc(row.status), `<strong>${esc(financePesos(BigInt(row.amount)))}</strong>`,
+  ]), 3) : "";
   const readyRows = ready.map((row) => [
     shipmentLink(row.id, row.tracking_number), esc(row.full_name), esc(row.status), row.draft_invoice_id ? "Draft (not issued)" : "None",
     `<strong>${esc(financePesos(BigInt(row.amount)))}</strong>`,
@@ -63,15 +76,24 @@ export async function shipmentsToBill(db: D1Database, canWrite: boolean) {
     ready.length ? "At Malabon, no issued invoice yet." : "Nothing at Malabon to bill right now.", later);
 }
 
-/** Active shipments whose Ni Hao cost is not paid yet; empty when there are none. */
+/**
+ * Shipments the customer has fully paid but Ni Hao is not paid yet. The rest
+ * are folded below, still with their link in case one is paid early. Empty
+ * when Ni Hao is paid for every shipment.
+ */
 export async function niHaoToPay(db: D1Database, canWrite: boolean) {
   const { financePesos } = await import("./finance-summary");
-  const due = await readNiHaoDue(db);
-  if (!due.length) return "";
-  const total = due.reduce((sum, row) => sum + BigInt(row.nihao_cost ?? "0"), BigInt(0));
-  return listSection("nihao-to-pay", "Ni Hao to Pay", financePesos(total), ["Tracking", "Customer", "Status", "Ni Hao cost", ""], due.map((row) => [
+  const unpaid = await readNiHaoDue(db);
+  if (!unpaid.length) return "";
+  const due = unpaid.filter((row) => row.customer_paid);
+  const waiting = unpaid.filter((row) => !row.customer_paid);
+  const total = (rows: NiHaoDue[]) => financePesos(rows.reduce((sum, row) => sum + BigInt(row.nihao_cost ?? "0"), BigInt(0)));
+  const cells = (row: NiHaoDue) => [
     shipmentLink(row.id, row.tracking_number), esc(row.full_name), esc(row.status),
     row.nihao_cost === null ? '<span class="muted">Not entered</span>' : `<strong>${esc(financePesos(BigInt(row.nihao_cost)))}</strong>${row.nihao_cost_source === "estimate" ? " (estimate)" : ""}`,
     canWrite ? `<a href="/admin/shipments?id=${encodeURIComponent(row.id)}&amp;edit=1#nihao-payment">Mark Ni Hao paid</a>` : "",
-  ]), "After you pay, tap Mark Ni Hao paid and add the transfer fee there.");
+  ];
+  const later = waiting.length ? foldedList(`Customer has not paid yet: ${waiting.length} ${waiting.length === 1 ? "shipment" : "shipments"}, ${total(waiting)}. Pay Ni Hao after they pay.`, waiting.map(cells), 3) : "";
+  return listSection("nihao-to-pay", "Ni Hao to Pay", total(due), ["Tracking", "Customer", "Status", "Ni Hao cost", ""], due.map(cells),
+    due.length ? "The customer has paid. After you pay, tap Mark Ni Hao paid and add the transfer fee there." : "Nothing to pay Ni Hao right now.", later);
 }

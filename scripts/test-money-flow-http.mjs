@@ -279,6 +279,9 @@ try {
   assert.equal(sqlRows(`SELECT COUNT(*) AS n FROM invoices WHERE shipment_id='${sid2}'`)[0].n, 0, "not ready to bill yet, so no Draft");
   html = await (await get("/admin/invoices")).text();
   assert.ok(html.includes("Nothing at Malabon to bill right now.") && html.includes("On the way: 1 shipment, ₱600.00"), "cargo in China is not on the to-bill list yet");
+  html = await (await get("/admin/finance/expenses")).text();
+  assert.ok(html.includes("Nothing to pay Ni Hao right now.") && html.includes("Customer has not paid yet: 1 shipment"), "Ni Hao waits until the customer pays");
+  assert.ok(!(await (await get("/admin/dashboard")).text()).includes('href="/admin/finance/expenses#nihao-to-pay"'), "nor is it on the Dashboard");
   html = await (await get(`/admin/shipments?id=${sid2}&edit=1`)).text();
   assert.ok(html.includes("Customer payment") && html.includes('form="customer-payment-form" name="amount"') && html.includes('value="600.00"'));
   response = await post("/admin/shipments", { csrf: token(html), action: "customer_paid", id: sid2, amount: "600", payment_method: "Cash", payment_date: "2026-11-02", reference_number: "", notes: "" });
@@ -293,7 +296,7 @@ try {
 
   // 8c2. That shipment's Ni Hao cost is still to pay: listed on Expenses and in the Dashboard's Today box.
   html = await (await get("/admin/finance/expenses")).text();
-  assert.ok(html.includes("Ni Hao to Pay") && html.includes(`id=${sid2}&amp;edit=1#nihao-payment`));
+  assert.ok(html.includes("Ni Hao to Pay") && html.includes("The customer has paid.") && !html.includes("Customer has not paid yet") && html.includes(`id=${sid2}&amp;edit=1#nihao-payment`));
   assert.ok(!(await (await get("/admin/finance/expenses?q=x")).text()).includes("Ni Hao to Pay"), "a search shows its results first");
   html = await (await get("/admin/dashboard")).text();
   assert.ok(html.includes("Result so far") && html.includes('href="/admin/finance/expenses#nihao-to-pay"'));
