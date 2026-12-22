@@ -8,6 +8,7 @@ import {
   type FinanceRange,
 } from "./finance-dates";
 import { readFinanceReport } from "./finance-report";
+import { compactListCss } from "./compact-list";
 import { esc, input, page } from "./ui";
 import { readCashOnHand, readManualCashSummary } from "./finance-cash";
 import { readLedger, walletBalances } from "./money-ledger";
@@ -882,17 +883,22 @@ export async function financeDashboard(
       range,
     )}`;
 
+  // Every download in one place (Em, 2026-12-22): the CPA's first, then the plain lists that were on Import / Export.
+  const csv = (label: string, href: string) => `<a class="button" href="${esc(href)}">${label}</a>`;
+  const listCsv = (label: string, name: string) => csv(label, `/admin/import-export?download=${name}`);
   const downloads = `
-    <section>
-      <h2>Downloads for your CPA</h2>
-      <p class="muted">CSV files open in Excel or Google Sheets. Finance Summary uses the dates above; the others list everything.</p>
-      ${canWrite ? `<div class="actions">
-        <a class="button" href="${esc(exportLink)}">Finance Summary (this period)</a>
-        <a class="button" href="/admin/finance/export?ledger=shipments">Shipments Ledger (KD + Ni Hao)</a>
-        <a class="button" href="/admin/import-export?download=invoices">Sales: Invoices &amp; Payments</a>
-        <a class="button" href="/admin/import-export?download=expenses">Expenses</a>
-        <a class="button" href="/admin/import-export?download=cash-and-credits">Money In (not sales)</a>
-      </div>` : '<p class="muted">Downloads are for the owner and admins.</p>'}
+    <section id="downloads">
+      <h2>Downloads</h2>
+      <p class="muted">CSV files open in Excel, Numbers or Google Sheets. Finance Summary uses the dates above; the others list everything.</p>
+      ${canWrite ? `<div class="download-row"><strong>For your CPA</strong><div class="actions">
+        ${csv("Finance Summary (this period)", exportLink)}${csv("Shipments Ledger (KD + Ni Hao)", "/admin/finance/export?ledger=shipments")}${listCsv("Sales: Invoices &amp; Payments", "invoices")}${listCsv("Expenses", "expenses")}${listCsv("Money In (not sales)", "cash-and-credits")}
+      </div></div>
+      <div class="download-row"><strong>Lists</strong><div class="actions">
+        ${listCsv("Customers", "customers")}${listCsv("Shipments", "shipments")}${listCsv("Rates &amp; Pricing", "rates-and-pricing")}${listCsv("Ni Hao Rates", "nihao-rates")}
+      </div></div>
+      <div class="download-row"><strong>Blank templates</strong><div class="actions">
+        ${listCsv("Customer template", "customer-template")}${listCsv("Shipment template", "shipment-template")}
+      </div></div>` : '<p class="muted">Downloads are for the owner and admins.</p>'}
       <p class="muted">BIR books (sales book, expense book, quarterly tax worksheet) will be added here once your CPA confirms the tax type.</p>
     </section>
   `;
@@ -922,7 +928,7 @@ export async function financeDashboard(
 
   return page(
     "Reports & BIR",
-    `
+    `${compactListCss}<div class="compact-list finance-report">
       <section>
         <form
           action="${basePath}"
@@ -985,14 +991,19 @@ export async function financeDashboard(
         )
         .join("")}
 
-      ${downloads}
-
-
       ${summaryCards}
 
-      ${shippingCards}
+      <div class="finance-pair">${shippingCards}${transferSection}</div>
 
-      ${transferSection}
+      <section>
+        <div class="actions">
+          <h2>Monthly Summary</h2>
+        </div>
+
+        ${monthly}
+      </section>
+
+      ${downloads}
 
       <section>
         <div class="actions">
@@ -1045,18 +1056,9 @@ export async function financeDashboard(
             </p>`
       }
 
-      <section>
-        <div class="actions">
-          <h2>Monthly Summary</h2>
-        </div>
-
-        ${monthly}
-      </section>
 
       <section>
-        <h2>
-          How the Numbers Are Calculated
-        </h2>
+        <details><summary>How the Numbers Are Calculated</summary>
 
         <div class="table">
           <table>
@@ -1159,6 +1161,7 @@ export async function financeDashboard(
           matches a shipment that already has its Ni Hao cost recorded. This prevents double counting.
           Any other Ni Hao expense, like a lump-sum payment, counts as Cost of Sales.
         </p>
+        </details>
       </section>
 
       <p class="muted">
@@ -1194,7 +1197,7 @@ export async function financeDashboard(
         .finance-summary-cards .card strong,
         .finance-shipping-cards .card strong {
           white-space: nowrap;
-          font-size: 1.55rem;
+          font-size: 1.2rem;
         }
 
         .finance-shipping-cards {
@@ -1205,8 +1208,53 @@ export async function financeDashboard(
           overflow-x: auto;
         }
 
+        .finance-pair {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 12px;
+        }
+
+        .finance-pair > section {
+          margin: 0;
+          padding: 12px 16px;
+        }
+
+        .finance-pair .cards {
+          grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        }
+
+        .finance-report .download-row {
+          display: grid;
+          grid-template-columns: 130px minmax(0, 1fr);
+          gap: 8px;
+          align-items: center;
+          margin-top: 8px;
+        }
+
+        .finance-report summary {
+          cursor: pointer;
+          font-weight: 700;
+          color: #0753ad;
+        }
+
+        .finance-report .search {
+          max-width: 640px;
+        }
+
+        @media(max-width:1100px) {
+          .finance-pair,
+          .finance-report .download-row {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
+
         .finance-monthly {
           min-width: 780px;
+        }
+
+        .finance-monthly th.finance-number {
+          font-family: inherit;
+          font-size: .88rem;
         }
 
         .finance-number {
@@ -1216,13 +1264,18 @@ export async function financeDashboard(
         }
 
         @media(max-width:760px) {
-          .finance-summary-cards,
-          .finance-shipping-cards {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
+          .finance-report .cards {
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: 8px;
+          }
+
+          .finance-report .cards .card {
+            margin: 0;
+            padding: 8px 10px;
           }
         }
 
-      </style>
+      </style></div>
     `,
     user,
     200,

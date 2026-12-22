@@ -2121,14 +2121,14 @@ export async function list(
                 <td class="inv-num">${esc(pesos(fee))}</td>
                 <td class="inv-num">${esc(pesos(row.delivery_charge))}</td>
                 <td class="inv-num"><strong>${esc(pesos(row.invoice_total))}</strong></td>
-                <td class="inv-tight"><span class="status-pill" data-k="${statusTones[String(row.status)] ?? "grey"}">${esc(row.status)}${balance > 0 && (row.status === "Unpaid" || row.status === "Partial") ? ` · ${esc(pesos(balance))} due` : ""}</span></td>
+                <td class="inv-tight"><span class="status-pill" data-k="${statusTones[String(row.status)] ?? "grey"}">${esc(row.status)}</span>${balance > 0 && (row.status === "Unpaid" || row.status === "Partial") ? `<small class="inv-due">${esc(pesos(balance))} due</small>` : ""}</td>
                 <td>${methods.length ? methods.map(esc).join("<br>") : '<span class="muted">Not paid yet</span>'}</td>
               </tr>`;
             }).join("")}
           </tbody>
         </table>
       </div>
-      <style>.invoice-list .inv-tight,.invoice-list .inv-num{white-space:nowrap}.invoice-list .inv-num{text-align:right;font-variant-numeric:tabular-nums}.invoice-list tr.inv-row{cursor:pointer}.invoice-list tr.inv-row:hover td{background:#f1f7ff}</style>
+      <style>.invoice-list .inv-tight,.invoice-list .inv-num{white-space:nowrap}.invoice-list .inv-num{text-align:right;font-variant-numeric:tabular-nums}.compact-list .invoice-list td:nth-child(2){white-space:normal;overflow-wrap:normal;word-break:normal;min-width:132px}.invoice-list .inv-due{display:block;margin:2px 0 0 2px}.invoice-list td{line-height:1.35}.invoice-list tr.inv-row{cursor:pointer}.invoice-list tr.inv-row:hover td{background:#f1f7ff}</style>
       <script src="/admin-row-link.js" defer></script>
     `
     : "<p>No matching invoices.</p>";

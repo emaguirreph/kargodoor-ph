@@ -264,7 +264,7 @@ try {
   html = await (await get("/admin/finance/ledger")).text();
   for (const t of ["Result so far", "Money we have now", "Owed to owners", "Move money between accounts", "Invoices &amp; Payments", "Reports &amp; BIR", "Account numbers"]) assert.ok(html.includes(t), t);
   html = await (await get("/admin/finance/reports?preset=month")).text();
-  for (const t of ["Downloads for your CPA", "Finance Overview", "Shipping Performance", "Monthly Summary"]) assert.ok(html.includes(t), t);
+  for (const t of ["For your CPA", "Finance Overview", "Shipping Performance", "Monthly Summary"]) assert.ok(html.includes(t), t);
   html = await (await get("/admin/invoices")).text();
   assert.ok(/<td>GCash<\/td>/.test(html) && html.includes("<th>Payment method</th>") && !html.includes("Payments Received"), "payment method shown on the invoice row");
   html = await (await get("/admin/finance/expenses")).text();

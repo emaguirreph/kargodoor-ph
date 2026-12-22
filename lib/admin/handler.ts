@@ -63,6 +63,7 @@ import { checkFilter, checkFilterAssets, customerShipmentFilters, customerSorts,
 import { niHaoPaymentFilters, niHaoPaymentSql, readShipmentFilters, shipmentExportQuery, shipmentPaymentStatuses, shipmentServiceTypes, shipmentSorts, shipmentWhere } from "./shipment-list";
 import { resolveNiHaoCost, shipmentNiHaoEstimate, type NiHaoEstimate } from "./nihao-estimate";
 import { lastNiHaoTransferFee, niHaoPaymentSection, readNiHaoPayment, recordNiHaoPayment } from "./nihao-payment";
+import { compactFormCss, compactListCss } from "./compact-list";
 import { arrivalWindow, arrivalWindowDone, formatArrivalWindow, shortArrivalWindow } from "./arrival-window";
 import { readShipmentStatement, shipmentStatementPdf, shipmentsLedgerCsv, statementFilename } from "./shipment-statement";
 import { autoDraftInvoice } from "./billing";
@@ -1063,7 +1064,7 @@ export async function handleAdmin(
         "customers"
       ) {
         fields =
-          `<p class="wide muted"><strong>Account Number</strong><br>${id ? esc(record.customer_code) : "Automatically generated when saved."}</p>` +
+          `<p class="full muted" style="margin:0"><strong>Account Number:</strong> ${id ? esc(record.customer_code) : "generated when saved."}</p>` +
           input(
             "full_name",
             "Full name",
@@ -1627,7 +1628,7 @@ export async function handleAdmin(
             : "shipment"
         }`,
         `
-          <section class="compact-record-form">
+          ${entity === "customers" ? `${compactFormCss}<div class="compact-form">` : ""}<section class="compact-record-form">
             <form
               method="post"
               action="${path}"
@@ -1668,7 +1669,7 @@ export async function handleAdmin(
             </form>
             ${customerSearchForm}${paymentForms}
             ${entity === "shipments" ? '<script src="/admin-shipment-pricing.js" defer></script><script src="/admin-arrival-window.js" defer></script>' : ""}
-          </section>
+          </section>${entity === "customers" ? "</div>" : ""}
         `,
         entity === "shipments" && id && record.tracking_number ? `${record.tracking_number} · ${user.name}` : user.name,
         200,
@@ -2494,15 +2495,16 @@ export async function handleAdmin(
         : [
             "customer_code",
             "full_name",
+            // Status and payments right beside the name, so they are never cut off (Em, 2026-12-22).
+            "status",
+            "payment_status",
+            "nihao_payment",
             "nihao_tracking",
             "cargo_item",
             "cargo_category",
             "list_weight",
             "list_cbm_text",
-            "status",
             "arrival_window",
-            "payment_status",
-            "nihao_payment",
           ];
     if (entity === "shipments") {
       for (const row of rows) {
@@ -2520,7 +2522,7 @@ export async function handleAdmin(
       rows.length
         ? `
           ${entity === "customers" && rows.length > 10 ? `<input id="customer-list-expand" class="customer-list-expand" type="checkbox"><style>.customer-list-expand{position:absolute;inline-size:1px;block-size:1px;opacity:0}.customer-list-expand:not(:checked)~.table tr.customer-list-extra{display:none}.customer-list-expand:checked~.customer-list-show-more .more{display:none}.customer-list-expand:not(:checked)~.customer-list-show-more .less{display:none}</style>` : ""}
-          ${entity === "shipments" ? `<style>.shipment-list td:nth-child(1),.shipment-list td:nth-child(8),.shipment-list td:nth-child(9){white-space:nowrap}.shipment-list td:nth-child(3){white-space:pre}.shipment-list tr.shipment-row{cursor:pointer}.shipment-list tr.shipment-row:hover td{background:#f1f7ff}.shipment-list tr.shipment-row:focus-visible{outline:3px solid #0099cf;outline-offset:-3px}</style><script src="/admin-row-link.js" defer></script>` : ""}
+          ${entity === "shipments" ? `<style>.shipment-list th,.shipment-list td{padding:7px 5px!important;line-height:1.35;vertical-align:middle}.shipment-list td:nth-child(1),.shipment-list td:nth-child(3),.shipment-list td:nth-child(6){white-space:nowrap}.shipment-list td:nth-child(6){white-space:pre}.shipment-list td:nth-child(9),.shipment-list td:nth-child(10){white-space:nowrap}.shipment-list td:nth-child(11){min-width:92px}.shipment-list tr.shipment-row{cursor:pointer}.shipment-list tr.shipment-row:hover td{background:#f1f7ff}.shipment-list tr.shipment-row:focus-visible{outline:3px solid #0099cf;outline-offset:-3px}</style><script src="/admin-row-link.js" defer></script>` : ""}
           <div class="table${entity === "shipments" ? " shipment-list" : ""}">
             <table>
               <thead>
@@ -2612,7 +2614,7 @@ export async function handleAdmin(
     return page(
       title,
       `
-        ${notice}
+        ${compactListCss}<div class="compact-list">${notice}
 
         <section>
           <form
@@ -2680,7 +2682,6 @@ export async function handleAdmin(
                   : "shipment"
               }
             </a>
-            ${entity === "customers" ? `<a class="button secondary" href="/admin/bookings?status=Signups">Sign-ups &amp; sign-up link</a>` : ""}
             ${entity === "shipments" ? `<a class="button secondary" href="/admin/nihao-upload">Ni Hao Upload</a>` : ""}
             ${entity === "shipments" ? `<a class="button secondary" href="/admin/import-export?${esc(shipmentExportQuery(url.searchParams))}">Export these shipments (CSV)</a>` : ""}
           </div>` : ""}
@@ -2723,7 +2724,7 @@ export async function handleAdmin(
                 : ""
             }
           </div>
-        </section>
+        </section></div>
       `,
       user.name,
       200,

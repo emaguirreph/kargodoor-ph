@@ -6,7 +6,7 @@ import { AdminError, canDeleteAdmin, isRestrictedStaff, type AdminUser } from ".
 import { page, esc, pesos, input, hidden } from "./ui";
 import { philippineToday } from "./finance-dates";
 import { proofCell, proofCss, readProofs } from "./payment-proof";
-import { compactListCss } from "./compact-list";
+import { compactFormCss, compactListCss, showMore } from "./compact-list";
 import { deliveryCategory, niHaoCategory, transferFeesCategory } from "./cost-breakdown";
 import { costBreakdown, costBreakdownCards } from "./cost-breakdown";
 import { bankAccountLabel, bankAccountSelect, kargodoorBankAccounts, nihaoBankAccounts } from "./bank-accounts";
@@ -172,7 +172,7 @@ export async function expensesPage(db: D1Database, url: URL, user: AdminUser | s
       + input("reference_number", "Reference number", record)
       + input("tracking_number", "Tracking number (Ni Hao cost for one shipment)", record)
       + `<label class="wide">Notes<textarea name="notes" maxlength="4000">${esc(record.notes)}</textarea></label>`;
-    return page(edit !== null ? "Edit Expense" : "Add Expense", `<section><p class="notice"><strong>Use this form when KargoDoor pays money out</strong> for a supplier, freight partner, package cost, or operating cost. This reduces cash. If the customer must pay it back, add it to their shipment as an Additional fee so it is on their invoice.</p>${historical}${oldMethod}<form method="post" action="${path}">
+    return page(edit !== null ? "Edit Expense" : "Add Expense", `${compactFormCss}<div class="compact-form"><section><p class="muted"><strong>Use this form when KargoDoor pays money out</strong> for a supplier, freight partner, package cost, or operating cost. If the customer must pay it back, add it to their shipment as an Additional fee instead.</p>${historical}${oldMethod}<form method="post" action="${path}">
       ${hidden("csrf", csrf)}${edit !== null ? hidden("action", "edit") + hidden("id", record.id) + hidden("revision", record.updated_at) : ""}
       <div class="grid">${form}</div><p class="muted">* Required. For a Freight / Ni Hao Cost expense, enter the shipment's tracking number if its Ni Hao cost is already saved on the shipment, so it is not counted twice. Leave it blank for lump-sum Ni Hao payments.</p>
       <div class="actions"><button type="submit">Save expense</button><a href="${path}">Cancel</a>${edit !== null && canDelete ? `<a href="${path}?delete=${esc(encodeURIComponent(String(record.id)))}">Delete expense</a>` : ""}</div>
@@ -184,7 +184,7 @@ export async function expensesPage(db: D1Database, url: URL, user: AdminUser | s
           ${url.searchParams.get("proof") === "1" ? '<p class="notice" role="status">Proof of payment uploaded.</p>' : ""}
           <p class="muted">The receipt, GCash or bank screenshot, or PDF for this expense. Drag it onto the box or click Add proof. PDF or photo, up to 1.5 MB. Uploading again replaces it.</p>
           ${cell.inline}${proofCss}</section>`;
-      })() : ""}`, actor.name, 200, {}, canWrite, staff);
+      })() : ""}</div>`, actor.name, 200, {}, canWrite, staff);
   }
   const filters = filterSchema.parse(Object.fromEntries(
     ["from", "to", "q"].map((key) => [key, url.searchParams.get(key) ?? ""]),
@@ -236,19 +236,22 @@ export async function expensesPage(db: D1Database, url: URL, user: AdminUser | s
   const money = (row: RecordData | undefined) => !row ? '<span class="muted">—</span>' : canWrite ? `<a href="${esc(editHref(row))}" title="Edit">${esc(pesos(row.amount))}</a>` : esc(pesos(row.amount));
   const accounts = (line: ExpenseLine, key: "paid_from_account" | "paid_to_account") => [...new Set(line.records.map((row) => bankAccountLabel(row[key])).filter(Boolean))]
     .map((label) => `<span title="${esc(label)}">${esc(label.replace(" of the Philippines", "").replace(" Bank of Asia", ""))}</span>`).join("<br>") || "—";
-  const notes = (line: ExpenseLine) => line.records.map((row) => String(row.notes ?? "").trim()).filter(Boolean).map(esc).join("<br>") || "—";
-  const table = results.length ? `<div class="table"><table class="expense-list"><thead><tr>
+  // Long text keeps to two lines; the full text shows when the entry is opened or hovered (Em, 2026-12-22).
+  const clamp = (text: string) => text ? `<div class="clamp-2" title="${esc(text)}">${esc(text)}</div>` : "—";
+  const notes = (line: ExpenseLine) => clamp(line.records.map((row) => String(row.notes ?? "").trim()).filter(Boolean).join(" · "));
+  const more = showMore("expenses-all", lines.length, 25, "expenses");
+  const table = results.length ? `${more.before}<div class="table"><table class="expense-list"><thead><tr>
     <th class="exp-tight">Date</th><th>Category</th><th>Payee</th><th class="exp-wide">Description</th>
     <th class="exp-num">Amount</th><th class="exp-num">Transfer fee</th><th class="exp-num">Delivery fee</th><th class="exp-num">Total</th>
     <th>Paid from</th><th>Paid to</th><th class="exp-wide">Notes</th></tr></thead><tbody>
-    ${lines.map((line) => `<tr${canWrite ? ` class="exp-row" data-href="${esc(editHref(line.main))}" tabindex="0" title="Click to edit"` : ""}>
-      <td class="exp-tight">${esc(line.main.expense_date)}</td><td>${esc(line.main.category)}</td><td class="exp-tight">${esc(line.main.payee) || "—"}</td>
-      <td class="exp-wide">${esc(line.main.description)}</td>
+    ${lines.map((line, index) => `<tr class="${canWrite ? "exp-row" : ""}${more.rowClass(index)}"${canWrite ? ` data-href="${esc(editHref(line.main))}" tabindex="0" title="Click to edit"` : ""}>
+      <td class="exp-tight">${esc(line.main.expense_date)}</td><td>${esc(line.main.category)}</td><td>${esc(line.main.payee) || "—"}</td>
+      <td class="exp-wide">${clamp(String(line.main.description ?? ""))}</td>
       <td class="exp-num">${money(line.niHao ?? line.other)}</td><td class="exp-num">${money(line.fee)}</td><td class="exp-num">${money(line.delivery)}</td>
       <td class="exp-num"><strong>${esc(pesos(line.total))}</strong></td>
-      <td class="exp-tight">${accounts(line, "paid_from_account")}</td><td class="exp-tight">${accounts(line, "paid_to_account")}</td><td class="exp-wide">${notes(line)}</td></tr>`).join("")}
-    </tbody></table></div>
-    <style>.expense-list .exp-tight,.expense-list .exp-num{white-space:nowrap;overflow-wrap:normal;word-break:normal}.expense-list .exp-num{text-align:right;font-variant-numeric:tabular-nums}.expense-list .exp-wide{min-width:200px}.expense-list .exp-split{display:block;font-size:1rem}.expense-list th,.expense-list td{overflow-wrap:break-word;word-break:normal;vertical-align:top}.expense-list tr.exp-row{cursor:pointer}.expense-list tr.exp-row:hover td{background:#f1f7ff}</style><script src="/admin-row-link.js" defer></script>` : "<p>No expenses found.</p>";
+      <td>${accounts(line, "paid_from_account")}</td><td>${accounts(line, "paid_to_account")}</td><td class="exp-wide">${notes(line)}</td></tr>`).join("")}
+    </tbody></table></div>${more.after}
+    <style>.expense-list .exp-tight,.expense-list .exp-num{white-space:nowrap;overflow-wrap:normal;word-break:normal}.expense-list .exp-num{text-align:right;font-variant-numeric:tabular-nums}.expense-list .exp-wide{min-width:130px}.expense-list .exp-split{display:block;font-size:1rem}.expense-list th,.expense-list td{overflow-wrap:break-word;word-break:normal;vertical-align:middle;line-height:1.35}.expense-list tr.exp-row{cursor:pointer}.expense-list tr.exp-row:hover td{background:#f1f7ff}</style><script src="/admin-row-link.js" defer></script>` : "<p>No expenses found.</p>";
   const notice = url.searchParams.get("deleted") === "1" ? "Expense deleted." : url.searchParams.get("updated") === "1" ? "Expense updated." : url.searchParams.get("saved") === "1" ? "Expense saved. To add its proof of payment, click Edit." : url.searchParams.get("proof") === "1" ? "Proof of payment uploaded." : "";
   const toPay = staff || [...url.searchParams.keys()].some((key) => !["saved", "updated", "deleted", "proof"].includes(key)) ? "" : await niHaoToPay(db, canWrite);
   return page("Expenses", `${compactListCss}<div class="compact-list">${notice ? `<p class="notice" role="status">${notice}</p>` : ""}${toPay}
