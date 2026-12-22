@@ -823,8 +823,8 @@ test("dashboard meetings: agenda, minutes and tasks agreed", async () => {
   let html = await (await dashboard(db, admin, "csrf", true)).text();
   assert.match(html, /Unpaid invoices/);
   assert.match(html, /No meeting set yet/);
-  assert.match(html, /No meeting set\. 2 topics waiting\. 0 tasks open\./);
-  assert.match(html, /<details class="mt-all">/, "topics, minutes and tasks start folded");
+  assert.match(html, /No meeting set\. 2 topics waiting\./);
+  assert.match(html, /<details class="mt-all">/, "topics and minutes start folded");
   assert.match(await (await dashboard(db, admin, "csrf", true, "", false, "topic")).text(), /<details class="mt-all" open>/, "opens after a save");
   await post({ action: "meeting_set", meeting_date: "2026-12-07", meeting_time: "10:00", place: "Google Meet", attendees: "Em, partner" });
   await assert.rejects(post({ action: "meeting_set", meeting_date: "2026-12-08", meeting_time: "", place: "", attendees: "" }), /already set/);
@@ -844,7 +844,9 @@ test("dashboard meetings: agenda, minutes and tasks agreed", async () => {
   assert.match(html, /<details class="mt-notes">\s*<summary><h3>Minutes · /, "meeting minutes start collapsed");
   assert.match(html, /Follow up all past due/);
   assert.match(html, /Call 4 quiet quotes/);
-  assert.match(html, /1 open/);
+  // Tasks sit in their own card beside Meetings, outside the fold.
+  assert.match(html, /<\/details>\s*<\/section>\s*<section class="dashboard-panel mt-panel" id="meeting-tasks">[\s\S]*Call 4 quiet quotes/);
+  assert.match(html, /1 open, 1 late/);
   assert.match(html, / · late/);
   const task = sql.prepare("SELECT id FROM meeting_tasks").get()! as { id: string };
   await post({ action: "meeting_task_done", id: task.id });
