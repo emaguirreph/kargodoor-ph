@@ -5,6 +5,7 @@ import { AdminError, canDeleteAdmin, isRestrictedStaff, type AdminUser } from ".
 import { page, esc, pesos, input, hidden } from "./ui";
 import { philippineToday } from "./finance-dates";
 import { proofCell, proofCss, readProofs } from "./payment-proof";
+import { compactListCss } from "./compact-list";
 import { deliveryCategory, niHaoCategory, transferFeesCategory } from "./cost-breakdown";
 import { costBreakdown, costBreakdownCards } from "./cost-breakdown";
 import { bankAccountLabel, bankAccountSelect, kargodoorBankAccounts, nihaoBankAccounts } from "./bank-accounts";
@@ -232,24 +233,23 @@ export async function expensesPage(db: D1Database, url: URL, user: AdminUser | s
   const editHref = (row: RecordData) => `${path}?edit=${encodeURIComponent(String(row.id))}`;
   // Each amount opens its own record; the rest of the row opens the main one.
   const money = (row: RecordData | undefined) => !row ? '<span class="muted">—</span>' : canWrite ? `<a href="${esc(editHref(row))}" title="Edit">${esc(pesos(row.amount))}</a>` : esc(pesos(row.amount));
-  const accounts = (line: ExpenseLine, key: "paid_from_account" | "paid_to_account") => [...new Set(line.records.map((row) => bankAccountLabel(row[key])).filter(Boolean))].map(esc).join("<br>") || "—";
+  const accounts = (line: ExpenseLine, key: "paid_from_account" | "paid_to_account") => [...new Set(line.records.map((row) => bankAccountLabel(row[key])).filter(Boolean))]
+    .map((label) => `<span title="${esc(label)}">${esc(label.replace(" of the Philippines", "").replace(" Bank of Asia", ""))}</span>`).join("<br>") || "—";
   const notes = (line: ExpenseLine) => line.records.map((row) => String(row.notes ?? "").trim()).filter(Boolean).map(esc).join("<br>") || "—";
   const table = results.length ? `<div class="table"><table class="expense-list"><thead><tr>
     <th class="exp-tight">Date</th><th>Category</th><th>Payee</th><th class="exp-wide">Description</th>
     <th class="exp-num">Amount</th><th class="exp-num">Transfer fee</th><th class="exp-num">Delivery fee</th><th class="exp-num">Total</th>
     <th>Paid from</th><th>Paid to</th><th class="exp-wide">Notes</th></tr></thead><tbody>
     ${lines.map((line) => `<tr${canWrite ? ` class="exp-row" data-href="${esc(editHref(line.main))}" tabindex="0" title="Click to edit"` : ""}>
-      <td class="exp-tight">${esc(line.main.expense_date)}</td><td>${esc(line.main.category)}</td><td>${esc(line.main.payee) || "—"}</td>
+      <td class="exp-tight">${esc(line.main.expense_date)}</td><td>${esc(line.main.category)}</td><td class="exp-tight">${esc(line.main.payee) || "—"}</td>
       <td class="exp-wide">${esc(line.main.description)}</td>
       <td class="exp-num">${money(line.niHao ?? line.other)}</td><td class="exp-num">${money(line.fee)}</td><td class="exp-num">${money(line.delivery)}</td>
       <td class="exp-num"><strong>${esc(pesos(line.total))}</strong></td>
-      <td>${accounts(line, "paid_from_account")}</td><td>${accounts(line, "paid_to_account")}</td><td class="exp-wide">${notes(line)}</td></tr>`).join("")}
+      <td class="exp-tight">${accounts(line, "paid_from_account")}</td><td class="exp-tight">${accounts(line, "paid_to_account")}</td><td class="exp-wide">${notes(line)}</td></tr>`).join("")}
     </tbody></table></div>
     <style>.expense-list .exp-tight,.expense-list .exp-num{white-space:nowrap;overflow-wrap:normal;word-break:normal}.expense-list .exp-num{text-align:right;font-variant-numeric:tabular-nums}.expense-list .exp-wide{min-width:200px}.expense-list .exp-split{display:block;font-size:1rem}.expense-list th,.expense-list td{overflow-wrap:break-word;word-break:normal;vertical-align:top}.expense-list tr.exp-row{cursor:pointer}.expense-list tr.exp-row:hover td{background:#f1f7ff}</style><script src="/admin-row-link.js" defer></script>` : "<p>No expenses found.</p>";
   const notice = url.searchParams.get("deleted") === "1" ? "Expense deleted." : url.searchParams.get("updated") === "1" ? "Expense updated." : url.searchParams.get("saved") === "1" ? "Expense saved. To add its proof of payment, click Edit." : url.searchParams.get("proof") === "1" ? "Proof of payment uploaded." : "";
-  return page("Expenses", `${notice ? `<p class="notice" role="status">${notice}</p>` : ""}
-    <section>${canWrite ? `<div class="actions"><a class="button" href="${path}?new=1">Add Expense</a></div>` : ""}
-    ${staff ? "" : `<p class="muted">Paying Ni Hao? Use Mark Ni Hao paid in Edit shipment › Ni Hao tab. Its transfer fee and the rider delivery show in the same row, each in its own column. Moving money between accounts? Use Move money on the <a href="/admin/finance/ledger#move-money">Money</a> page.</p>`}</section>
+  return page("Expenses", `${compactListCss}<div class="compact-list">${notice ? `<p class="notice" role="status">${notice}</p>` : ""}
     <section><form method="get" action="${path}" class="search">
       ${input("q", "Search", filters)}${input("from", "From Date", filters, "date")}${input("to", "To Date", filters, "date")}
       ${checkFilter("category", "Category", expenseCategories, categoryPicks)}
@@ -257,9 +257,10 @@ export async function expensesPage(db: D1Database, url: URL, user: AdminUser | s
       ${checkFilter("paid_from", "Paid from", paidFromOptions, paidFromPicks)}
       ${filteredMarker}${checkFilterAssets}
       ${sortSelect(expenseSorts, sort)}
-      <button type="submit">Apply Filters</button><a href="${path}">Clear Filters</a></form></section>
+      <button type="submit">Apply Filters</button><a href="${path}">Clear Filters</a>${canWrite ? `<a class="button list-add" href="${path}?new=1">Add Expense</a>` : ""}</form>
+      ${staff ? "" : `<p class="muted">Paying Ni Hao? Use Mark Ni Hao paid in Edit shipment. Its transfer fee and the rider delivery show in the same row. Moving money between accounts? Use Move money on the <a href="/admin/finance/ledger#move-money">Money</a> page.</p>`}</section>
     ${costBreakdownCards(costBreakdown(results))}
-    <section>${table}</section>`, actor.name, 200, {}, canWrite, staff);
+    <section>${table}</section></div>`, actor.name, 200, {}, canWrite, staff);
 }
 
 const expenseSorts: readonly SortOption[] = [

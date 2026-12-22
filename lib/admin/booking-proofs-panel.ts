@@ -15,7 +15,7 @@ export async function pendingProofsPanel(db: D1Database) {
   const link = (row: Row) => row.source === "portal" || !row.booking_id
     ? `<a href="${bookingsPath}?review_proof=${esc(row.id)}">🔐 ${esc(row.customer_code ?? "")} · ${esc(row.full_name)}</a>`
     : `<a href="${bookingsPath}?id=${esc(row.booking_id)}">${esc(row.booking_ref)} · ${esc(row.full_name)}</a>`;
-  return `<section style="border:2px solid #e5383b"><h2>Proof of payment to check <span class="nav-count">${rows.length}</span></h2>
+  return `<section class="proofs-waiting"><h2>Proof of payment to check <span class="nav-count">${rows.length}</span></h2>
     <p class="muted">Sent by customers in the website chat or their portal (🔐). Check UnionBank or GCash, then open it to record the payment.</p>
     <ul>${rows.map((row) => `<li>${link(row)}${row.tracking_number ? ` · ${esc(row.tracking_number)}` : ""} <span class="muted">(${esc(String(row.uploaded_at).replace("T", " ").slice(0, 16))})</span></li>`).join("")}</ul></section>`;
 }
