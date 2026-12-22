@@ -104,3 +104,16 @@ test("each email links one article that is really on the site", () => {
   for (const l of [lead, { ...lead, service_type: "Air Freight" }, { ...lead, source: "Sourcing Inquiry" }])
     for (const mail of [inquiryEmail(l), followupEmail(l)]) assert.equal(mail.html.match(/\/insights\//g)?.length, 1);
 });
+
+test("every email asks them to sign up and to contact us first about sensitive cargo", () => {
+  const lead = { id: "a", full_name: "Maria", email: "a@x.com", service_type: "Sea Freight", cbm: 0.5, weight_kg: 60, estimated_rate: 475000, source: "Website Calculator", notes: "Item: Phone cases" } as LeadForEmail;
+  for (const l of [lead, { ...lead, source: "Sourcing Inquiry" }])
+    for (const mail of [inquiryEmail(l), followupEmail(l)]) {
+      assert.match(mail.html, /href="https:\/\/kargodoorph\.com\/customer\/signup"/);
+      assert.match(mail.text, /contact us first/i);
+      assert.match(mail.text, /fake goods/i);
+    }
+  const flagged = (item: string) => /may need our approval first/.test(inquiryEmail({ ...lead, notes: `Item: ${item}` }).text);
+  for (const item of ["Power banks", "Cellphones", "Perfume", "Sewing machine", "Vitamins"]) assert.ok(flagged(item), item);
+  for (const item of ["Phone cases", "Shirts", "Bags"]) assert.ok(!flagged(item), item);
+});

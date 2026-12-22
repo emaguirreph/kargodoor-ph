@@ -4,6 +4,7 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import type { SendEmail } from "@/lib/admin/email-verification";
 import { messageFooter } from "@/lib/admin/customer-messages";
+import { MESSENGER_URL } from "@/lib/contact-links";
 import { phoneKey } from "@/lib/admin/lead-followups";
 
 const HOUR = 3600_000;
@@ -22,7 +23,6 @@ const MAX_PER_RUN = 10;
 /** Follow-ups only go out between these Manila hours (8:00 AM to 7:59 PM). */
 const FIRST_HOUR = 8, LAST_HOUR = 19;
 
-const CALCULATOR = "https://kargodoorph.com/rates-calculator";
 const SIGNUP = "https://kargodoorph.com/customer/signup";
 
 /** One published article per email, picked by the kind of inquiry (Em, 2026-12-22). */
@@ -54,19 +54,19 @@ const firstName = (name: string) => (noLinks(name).split(" ")[0] ?? "").replace(
 const noteValue = (notes: string | null, label: string) =>
   noLinks(new RegExp(`(?:^|·)\\s*${label}:\\s*([^·\\n]+)`, "i").exec(notes ?? "")?.[1] ?? "").slice(0, 80);
 
-type Block = { p: string } | { title: string; list: string[] } | { button: string; href: string } | { article: string; href: string };
+type Block = { p: string } | { title: string; list: string[] } | { title: string; steps: string[] } | { button: string; href: string } | { article: string; href: string };
 const article = (key: keyof typeof LEAD_ARTICLES): Block => ({ article: LEAD_ARTICLES[key].title, href: `https://kargodoorph.com/insights/${LEAD_ARTICLES[key].slug}` });
 
 function render(subject: string, blocks: Block[]) {
   const text = [
-    ...blocks.map((b) => "p" in b ? b.p : "list" in b ? [b.title, ...b.list.map((line) => `• ${line}`)].join("\n") : "article" in b ? `📖 Helpful guide: ${b.article}\n${b.href}` : `${b.button}: ${b.href}`),
+    ...blocks.map((b) => "p" in b ? b.p : "list" in b ? [b.title, ...b.list.map((line) => `• ${line}`)].join("\n") : "steps" in b ? [b.title, ...b.steps.map((line, n) => `${n + 1}. ${line}`)].join("\n") : "article" in b ? `📖 Helpful guide: ${b.article}\n${b.href}` : `${b.button}: ${b.href}`),
     messageFooter,
   ].join("\n\n");
   const html = `<div style="font-family:Arial,sans-serif;font-size:16px;color:#0b1f45;line-height:1.5;max-width:520px">
 ${blocks.map((b) => "p" in b
     ? `<p>${esc(b.p)}</p>`
-    : "list" in b
-      ? `<div style="background:#f3f7fd;border-radius:14px;padding:14px 18px;margin:16px 0"><strong style="color:#003b9d">${esc(b.title)}</strong><ul style="margin:8px 0 0;padding-left:20px">${b.list.map((line) => `<li>${esc(line)}</li>`).join("")}</ul></div>`
+    : "list" in b || "steps" in b
+      ? `<div style="background:#f3f7fd;border-radius:14px;padding:14px 18px;margin:16px 0"><strong style="color:#003b9d">${esc(b.title)}</strong>${"list" in b ? "<ul" : "<ol"} style="margin:8px 0 0;padding-left:22px">${("list" in b ? b.list : b.steps).map((line) => `<li>${esc(line)}</li>`).join("")}${"list" in b ? "</ul>" : "</ol>"}</div>`
       : "article" in b
         ? `<p>📖 Helpful guide:<br><a href="${esc(b.href)}" style="color:#003b9d;font-weight:700">${esc(b.article)}</a></p>`
         : `<p style="margin:22px 0"><a href="${esc(b.href)}" style="background:#003b9d;color:#fff;text-decoration:none;font-weight:700;padding:13px 26px;border-radius:999px;display:inline-block">${esc(b.button)}</a></p>`).join("\n")}
@@ -77,7 +77,25 @@ ${blocks.map((b) => "p" in b
 
 const isSourcing = (lead: LeadForEmail) => lead.source === "Sourcing Inquiry";
 
-/** Sent right after the inquiry. Same content as the admin "Initial Reply". */
+/** Never accepted (warehouse sign, Em 2026-12-04, plus the admin Shipping Instructions list, 2026-12-19). */
+const PROHIBITED = ["Counterfeit or fake goods", "Ukay-ukay", "Highly flammable goods and explosives", "Firearms and ammunition", "High-powered laser machines", "Vapes and cigarettes", "Dangerous drugs"];
+/** Accepted only after our team checks with the warehouse. */
+const ASK_FIRST = ["Batteries, or items with batteries", "Liquids and chemicals", "Food, medicines and cosmetics", "Phones, tablets and computers", "Machines and motorized tools"];
+const ASK_FIRST_ITEM = /batter|power ?bank|liquid|chemical|perfume|pabango|\boil|paint|glue|food|snack|medicine|gamot|vitamin|supplement|cosmetic|make ?up|lotion|skin ?care|phone(?! *(case|holder|stand|strap))|tablet|laptop|computer|machine|motor|drill|e-?bike|scooter/i;
+
+const signupButton: Block = { button: "Create my free account", href: SIGNUP };
+const cargoRules: Block[] = [
+  { title: "⚠️ CONTACT US FIRST, before you buy or ship:", list: ASK_FIRST },
+  { title: "🚫 PROHIBITED, we cannot accept:", list: PROHIBITED },
+  { p: "Not sure about your item? Send us a photo first. Reply to this email or message us:" },
+  { button: "Message us on Messenger", href: MESSENGER_URL },
+];
+/** Put at the top when what they typed looks like cargo that needs approval. */
+const askFirstNote = (item: string): Block[] => ASK_FIRST_ITEM.test(item)
+  ? [{ p: `⚠️ Your item (${item}) may need our approval first. Please message us before you buy or ship it.` }]
+  : [];
+
+/** Sent right after the inquiry. Goal (Em, 2026-12-22): sign up, follow the steps, ask first about sensitive cargo. */
 export function inquiryEmail(lead: LeadForEmail) {
   const item = noteValue(lead.notes, "Item");
   const hi = { p: `Hi ${firstName(lead.full_name)}! 😊` };
@@ -87,7 +105,11 @@ export function inquiryEmail(lead: LeadForEmail) {
       hi,
       { p: "Thank you for your sourcing inquiry! Our team will check it and get back to you." },
       { title: "🔎 YOUR INQUIRY", list: [item && `Product: ${item}`, need && `Request: ${need}`, qty && `Quantity: ${qty}`].filter(Boolean) as string[] },
-      { p: "To help us find the right supplier, just reply to this email with a product photo or link, your quantity, and your target price." },
+      ...askFirstNote(item),
+      { p: "To help us find the right supplier, reply to this email with a product photo or link, your quantity, and your target price." },
+      { p: "While you wait, create your free KargoDoor account so you're ready to ship:" },
+      signupButton,
+      ...cargoRules,
       article("sourcing"),
     ]);
   }
@@ -97,7 +119,7 @@ export function inquiryEmail(lead: LeadForEmail) {
   const fee = `₱${Math.ceil(lead.estimated_rate / 100).toLocaleString("en-PH")}`;
   return render(`Your ${sea ? "sea" : "air"} shipping estimate: ${fee} | KargoDoor PH`, [
     hi,
-    { p: "Thank you for your inquiry through the KargoDoor PH Shipping Calculator!" },
+    { p: "Thank you for your inquiry! Here is your estimate, and how to start shipping with us." },
     { title: "📦 YOUR SHIPPING ESTIMATE", list: [
       item && `Item: ${item}`,
       `Shipping: ${sea ? "Sea Freight (3–5 weeks)" : "Air Freight (5–7 days)"}`,
@@ -105,12 +127,18 @@ export function inquiryEmail(lead: LeadForEmail) {
       `Declared Weight (kg): ${lead.weight_kg}`,
       `Estimated Shipping Fee: ${fee}`,
     ].filter(Boolean) as string[] },
-    { p: "This is an estimate. The final fee is set after we measure your cargo at the China warehouse." },
-    { title: "📋 For your official quotation, reply to this email with:", list: [
-      "Item photo", "Total quantity", "Gross dimensions or total CBM", "Gross weight, including packaging", "Supplier location in China",
+    { p: "The final fee is set after we measure your cargo at the China warehouse." },
+    ...askFirstNote(item),
+    { p: "Your next step: create your free account to get your own KDOOR cargo code." },
+    signupButton,
+    { title: "✅ HOW TO SHIP", steps: [
+      "Create your account and confirm your email. You'll get your KDOOR cargo code.",
+      "Send your supplier your cargo code and our China warehouse address. Both are in your account.",
+      "Make sure your supplier writes your cargo code on EVERY box. We can't identify boxes without it.",
+      "Once your supplier ships, send us the courier tracking number.",
+      "Pay when your cargo arrives at our Malabon warehouse. No upfront fees.",
     ] },
-    { p: "Ready to ship? Create your free account:" },
-    { button: "Create my account", href: SIGNUP },
+    ...cargoRules,
     article(sea ? "sea" : "air"),
   ]);
 }
@@ -119,23 +147,26 @@ export function inquiryEmail(lead: LeadForEmail) {
 export function followupEmail(lead: LeadForEmail) {
   const item = noteValue(lead.notes, "Item");
   const hi = { p: `Hi ${firstName(lead.full_name)}! 😊` };
-  const last = { p: "This is our only follow-up email, so no worries if now is not the right time. You can reply anytime." };
+  const contact: Block[] = [
+    { p: "⚠️ Shipping batteries, liquids, chemicals, food, medicines, cosmetics, gadgets or machines? Contact us first, before you buy or ship. Fake goods, ukay-ukay, flammables, explosives, firearms, high-powered lasers, vapes, cigarettes and drugs are not accepted." },
+    { p: "Questions? Reply to this email or message us:" },
+    { button: "Message us on Messenger", href: MESSENGER_URL },
+  ];
+  const last = { p: "This is our only follow-up email, so no worries if now is not the right time. You can sign up anytime." };
   if (isSourcing(lead)) return render(`Still looking for ${item ? `your ${item}` : "a supplier"}? | KargoDoor PH`, [
     hi,
-    { p: `Just following up on your sourcing inquiry${item ? ` for ${item}` : ""}. Do you still need help finding a supplier in China?` },
-    { p: "Just reply to this email with a product photo or link, your quantity, and your target price." },
-    article("day3Sourcing"),
-    last,
+    { p: `Just following up on your sourcing inquiry${item ? ` for ${item}` : ""}. If you still need a supplier, reply with a product photo or link, your quantity, and your target price.` },
+    { p: "Already have a supplier? Create your free account to get your KDOOR cargo code and start shipping:" },
+    signupButton, ...contact, article("day3Sourcing"), last,
   ]);
   const fee = `₱${Math.ceil(lead.estimated_rate / 100).toLocaleString("en-PH")}`;
-  return render(`Still shipping ${item ? `your ${item}` : "from China"}? | KargoDoor PH`, [
+  return render(`Ready to ship ${item ? `your ${item}` : "from China"}? Get your cargo code | KargoDoor PH`, [
     hi,
-    { p: `Just following up on your ${item ? `${item} ` : ""}shipping estimate (${fee}).` },
-    { p: "Would you like us to prepare your official quotation? Just reply to this email with your item photo, quantity, and box size and weight." },
-    { p: "Size or weight changed? Check a new estimate here:" },
-    { button: "Open the calculator", href: CALCULATOR },
-    article("day3"),
-    last,
+    { p: `Are you still planning to ship ${item ? `your ${item}` : "from China"}? Your estimate was ${fee}.` },
+    { p: "You only need a free account to start. Sign up, confirm your email, and get your KDOOR cargo code and our China warehouse address for your supplier." },
+    signupButton,
+    { p: "Remember: your cargo code must be on EVERY box. No upfront fees. You pay when your cargo arrives at our Malabon warehouse." },
+    ...contact, article("day3"), last,
   ]);
 }
 
