@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { AdminEnv } from "@/lib/admin/security";
 import { sendSourcingAlert } from "@/lib/leads/notify";
+import { sendInquiryEmail } from "@/lib/leads/lead-emails";
+import { resendSender, type EmailEnv } from "@/lib/admin/email-verification";
 import { SOURCING_NEEDS } from "@/lib/sourcing";
 
 export const runtime = "nodejs";
@@ -45,8 +47,9 @@ export async function POST(request: Request) {
     ].filter(Boolean).join(" · ");
     // The leads table needs a freight type, CBM and weight above zero. A sourcing inquiry has none yet,
     // so it saves placeholders (Sea, 0.001 CBM, 0.001 kg, ₱0) and the Source + notes say what it really is.
+    const leadId = randomUUID();
     await db.prepare("INSERT INTO leads (id,lead_code,full_name,phone,email,service_type,cbm,weight_kg,density_kg_cbm,estimated_rate,source,contacted_status,sales_status,notes,consent,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-      .bind(randomUUID(), leadCode, input.fullName, input.phone, input.email.toLowerCase() || null, "Sea Freight", 0.001, 0.001, null, 0, "Sourcing Inquiry", "No", "New", notes, 1, now, now).run();
+      .bind(leadId, leadCode, input.fullName, input.phone, input.email.toLowerCase() || null, "Sea Freight", 0.001, 0.001, null, 0, "Sourcing Inquiry", "No", "New", notes, 1, now, now).run();
     ctx.waitUntil(sendSourcingAlert((cf as unknown as { LEAD_EMAIL?: Parameters<typeof sendSourcingAlert>[0] }).LEAD_EMAIL, {
       leadCode,
       fullName: input.fullName,
@@ -57,6 +60,7 @@ export async function POST(request: Request) {
       quantity: input.quantity,
       details: input.details,
     }));
+    ctx.waitUntil(sendInquiryEmail(db, leadId, resendSender(cf as unknown as EmailEnv)));
     return json({ ok: true });
   } catch (error) {
     console.error("Sourcing inquiry failed", error);
