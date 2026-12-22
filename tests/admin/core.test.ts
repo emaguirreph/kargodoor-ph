@@ -2650,6 +2650,7 @@ test("Ni Hao quote request fills from the quotation and leaves unknowns blank", 
   ]);
   assert.deepEqual(nihaoQuoteLines("Air Freight", { description: "Phone cases" }), ["Sea or Air: Air", "Item: Phone cases", "Item Picture:", "Dimensions:", "Declared Total CBM:", "Declared Weight:"]);
   assert.equal(nihaoQuoteLines("Full Container", { containerSize: "40 ft HQ" })[0], "Sea or Air: Sea (FCL, 40 ft HQ)");
+  assert.equal(nihaoQuoteLines("Full Container", { containerSize: "40 ft HQ", containerQuantity: 2 })[0], "Sea or Air: Sea (FCL, 2 × 40 ft HQ)");
 });
 
 test("Declared CBM and weight typed with a leading dot save like the Verified ones", () => {
