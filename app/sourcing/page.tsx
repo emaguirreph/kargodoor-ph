@@ -16,7 +16,7 @@ const svg = (d: string) => (
 
 const capabilities = [
   { title: "Any Product", body: "Anything you want to sell. Tell us the item and our China team finds suppliers and factories and sends you options to compare.", icon: svg("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5") },
-  { title: "Sample First", body: "We get a sample and ship it to you, so you can see and check it before you order in bulk.", icon: svg("M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9") },
+  { title: "Sample First", body: "We get a sample and ship it to you, so you can check it before you order in bulk. You pay for the sample and its shipping. The cost depends on what you agree with the supplier, and we tell you the amount before you pay.", icon: svg("M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9") },
   { title: "Custom & Branded", body: "Products with your logo: brand merch, SWAG, packaging, labels and stickers.", icon: svg("M8 3l-5 3 2 5 3-1v11h8V10l3 1 2-5-5-3a4 4 0 0 1-8 0z") },
   { title: "Gifts & Toys", body: "Corporate gifts, giveaways, gift boxes and trendy toys for stores, events and resellers.", icon: svg("M4 11h16v10H4zM2 7h20v4H2zM12 7v14M12 7c-2-4-6-4-6-1.5S10 7 12 7zM12 7c2-4 6-4 6-1.5S14 7 12 7z") },
   { title: "Design Support", body: "Packaging design, product design and 3D mockups, so you can see it before it is made.", icon: svg("M12 19l7-7 3 3-7 7zM18 13l-1.5-7.5L2 2l3.5 14.5L13 18zM2 2l7.6 7.6M11 13a2 2 0 1 0 0-4 2 2 0 0 0 0 4z") },
