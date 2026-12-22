@@ -10,8 +10,6 @@
     const form = section.closest("form");
     if (!form) return;
 
-    // Edit quotation arrives already laid out in cards (Em, 2026-12-22), so nothing is moved or restyled there.
-    const compact = form.hasAttribute("data-compact-quotation");
     const item = section.querySelector('[name="item"]');
     const freight = section.querySelector('select[name="freight_type"]');
     const category = section.querySelector("[data-category-output]");
@@ -22,12 +20,8 @@
     const measurement = section.querySelector('select[name="measurement_unit"]');
     const warehouse = section.querySelector('select[name="origin_warehouse"]');
     const weight = section.querySelector('input[name="weight"]');
-    const weightLabel = weight?.closest("label");
-    if (weightLabel?.firstChild?.nodeType === Node.TEXT_NODE) {
-      weightLabel.firstChild.textContent = "Declared Weight (kg)";
-    }
     const units = section.querySelector('input[name="units"]');
-    let packageQuantity = section.querySelector('input[name="package_quantity"]');
+    const packageQuantity = section.querySelector('input[name="package_quantity"]');
     const unitsField = section.querySelector("[data-units-field]");
     const seaPricing = form.querySelector("[data-sea-pricing]");
     const airPricing = form.querySelector("[data-air-pricing]");
@@ -42,65 +36,6 @@
     } catch {
       return;
     }
-
-    const cargoGrid = section.querySelector(":scope > .grid");
-    const addressLabel = form.querySelector('[name="address"]')?.closest("label");
-    const reflowQuotationHeader = () => {
-      form.style.gridTemplateColumns = window.innerWidth <= 760
-        ? "1fr"
-        : window.innerWidth <= 1080
-          ? "repeat(2, minmax(0, 1fr))"
-          : "repeat(3, minmax(0, 1fr))";
-      if (addressLabel instanceof HTMLElement) {
-        addressLabel.classList.remove("wide");
-        addressLabel.style.gridColumn = window.innerWidth <= 760 ? "auto" : "span 2";
-      }
-    };
-    if (!compact) {
-      window.addEventListener("resize", reflowQuotationHeader);
-      reflowQuotationHeader();
-    }
-    if (cargoGrid && !compact) {
-      const reflowCargoGrid = () => {
-        cargoGrid.style.gridTemplateColumns = window.innerWidth <= 760
-          ? "1fr"
-          : window.innerWidth <= 1080
-            ? "repeat(2, minmax(0, 1fr))"
-            : "repeat(3, minmax(0, 1fr))";
-      };
-      window.addEventListener("resize", reflowCargoGrid);
-      reflowCargoGrid();
-    }
-    const freightLabel = freight?.closest("label");
-    if (!compact && freightLabel && !form.querySelector("[data-freight-section]")) {
-      const freightSection = document.createElement("section");
-      freightSection.className = "wide freight-and-cbm";
-      freightSection.dataset.freightSection = "";
-      freightSection.innerHTML = "<h2>FREIGHT TYPE</h2>";
-      freightSection.appendChild(freightLabel);
-      freightLabel.style.maxWidth = "320px";
-      freightLabel.style.marginBottom = "16px";
-      const converter = section.querySelector("[data-cbm-converter]");
-      if (converter) {
-        converter.classList.remove("wide");
-        freightSection.appendChild(converter);
-      }
-      section.before(freightSection);
-    }
-    const quotationQuantityLabel = packageQuantity?.closest("label");
-    if (compact) {
-      // Already in order.
-    } else if (quotationQuantityLabel && cargoGrid && cbm?.closest("label")) {
-      cargoGrid.insertBefore(quotationQuantityLabel, cbm.closest("label").nextSibling);
-    } else if (!packageQuantity && cargoGrid && cbm?.closest("label")) {
-      const quotationQuantityLabel = document.createElement("label");
-      quotationQuantityLabel.innerHTML = 'Quantity of Packages *<input name="package_quantity" data-quotation-quantity type="number" min="1" step="1" required value="1"><small>Used for quotation pricing.</small>';
-      cargoGrid.insertBefore(quotationQuantityLabel, cbm.closest("label").nextSibling);
-      packageQuantity = quotationQuantityLabel.querySelector('input[name="package_quantity"]');
-    }
-    if (!compact && weightLabel && packageQuantity) cargoGrid?.insertBefore(weightLabel, packageQuantity.closest("label"));
-    const descriptionLabel = form.querySelector('[name="description"]')?.closest("label");
-    if (!compact && descriptionLabel && cargoGrid) cargoGrid.prepend(descriptionLabel);
 
     const updateCategory = () => {
       if (!item || !freight || !category) return;
@@ -258,37 +193,6 @@
         </div>
         <p class="notice" data-air-formula hidden></p>
       `;
-      const layout = panel.querySelector("[data-air-pricing-layout]");
-      if (layout instanceof HTMLElement && !compact) {
-        const reflow = () => {
-          layout.style.display = "grid";
-          layout.style.gap = "18px";
-          layout.style.gridTemplateColumns = window.innerWidth <= 760 ? "1fr" : "repeat(3, minmax(0, 1fr))";
-        };
-        window.addEventListener("resize", reflow);
-        reflow();
-        layout.querySelectorAll("dl").forEach((list) => {
-          list.style.gridTemplateColumns = "1fr";
-          list.style.margin = "0";
-        });
-      }
-      const totalCard = panel.querySelector("[data-air-total-card]");
-      if (totalCard instanceof HTMLElement && !compact) {
-        totalCard.style.display = "flex";
-        totalCard.style.justifyContent = "space-between";
-        totalCard.style.alignItems = "center";
-        totalCard.style.gap = "12px";
-        totalCard.style.background = "#dff5e6";
-        totalCard.style.border = "1px solid #8fc8a2";
-        totalCard.style.borderRadius = "7px";
-        totalCard.style.padding = "10px 12px";
-        const amount = totalCard.querySelector("[data-air-system]");
-        if (amount instanceof HTMLElement) {
-          amount.style.color = "#0b6638";
-          amount.style.fontSize = "1.4rem";
-          amount.style.fontWeight = "700";
-        }
-      }
       pricingSection.appendChild(panel);
       return panel;
     };
@@ -490,24 +394,17 @@
   document.querySelectorAll("form.grid").forEach((form) => {
     if (form.querySelector("[data-quotation-profit]")) return;
     const saved = form.querySelector("[data-existing-nihao-cost]")?.value || "";
-    const slot = form.querySelector("[data-profit-slot]");
-    const section = slot || document.createElement("section");
-    if (!slot) {
-      section.className = "wide";
-      section.style.background = "#fff0f4";
-      section.style.borderColor = "#efb6c8";
-    }
+    const section = form.querySelector("[data-profit-slot]");
+    if (!section) return;
     section.dataset.quotationProfit = "";
     const savedSource = form.querySelector("[data-existing-nihao-source]")?.value || "";
     const costField = `<label>Ni Hao cost <span data-nihao-tag></span><input name="nihao_cost" type="number" min="0" step=".01" value="${saved}" placeholder="Auto from Ni Hao rates"><small class="muted" data-nihao-basis></small>`;
     // Special discount, additional fee and what is left to pay: only shown when there is a discount or a fee.
     const extraRows = ["discount", "fee", "pays"].map((key) => {
       const row = `<dt data-profit-extra="${key}" hidden>Customer pays us</dt><dd data-profit-extra="${key}" data-profit-${key} hidden></dd>`;
-      return slot ? `<div data-profit-extra="${key}" hidden>${row}</div>` : row;
+      return `<div data-profit-extra="${key}" hidden>${row}</div>`;
     }).join("");
-    section.innerHTML = slot
-      ? `<div class="grid">${costField}<small>If Ni Hao quotes a different amount, type it in. Clear the box to go back to the estimate.</small></label></div><div class="shipment-pay-box"><h4>Our profit <small>Admin only, never on the customer quotation or PDF</small></h4><dl class="qe-profit"><div><dt>KargoDoor charge</dt><dd data-profit-charge>—</dd></div>${extraRows}<div><dt>Gross profit</dt><dd data-profit-gross>—</dd></div><div><dt>Gross margin</dt><dd data-profit-margin>—</dd></div></dl></div>`
-      : `<h3>Internal cost & profit — Admin use only</h3><p class="muted">Ni Hao cost fills in automatically from the Ni Hao rates. If Ni Hao quotes a different amount, type it in. Clear the box to go back to the estimate. These figures never appear in the customer quotation or PDF.</p><div class="grid">${costField}</label><dl><dt>KargoDoor charge</dt><dd data-profit-charge>—</dd>${extraRows}<dt>Gross profit</dt><dd data-profit-gross>—</dd><dt>Gross margin</dt><dd data-profit-margin>—</dd></dl></div>`;
+    section.innerHTML = `<div class="grid">${costField}<small>If Ni Hao quotes a different amount, type it in. Clear the box to go back to the estimate.</small></label></div><div class="shipment-pay-box"><h4>Our profit <small>Admin only, never on the customer quotation or PDF</small></h4><dl class="qe-profit"><div><dt>KargoDoor charge</dt><dd data-profit-charge>—</dd></div>${extraRows}<div><dt>Gross profit</dt><dd data-profit-gross>—</dd></div><div><dt>Gross margin</dt><dd data-profit-margin>—</dd></div></dl></div>`;
     const niHaoInput = section.querySelector('[name="nihao_cost"]');
     const niHaoTag = section.querySelector("[data-nihao-tag]");
     const niHaoBasis = section.querySelector("[data-nihao-basis]");
@@ -543,12 +440,6 @@
       showTag();
     });
     showTag();
-    const seaPricing = form.querySelector("[data-sea-pricing]");
-    const anchor = form.querySelector('[name="notes"]')?.closest("label");
-    if (slot) { /* already in place */ }
-    else if (seaPricing) seaPricing.after(section);
-    else if (anchor) anchor.before(section);
-    else form.append(section);
     // The price of the freight type chosen now: after a Sea <-> Air switch the other panel still holds its old price.
     const calculatedCharge = () => {
       const sea = number(form.querySelector("[data-sea-system]")?.textContent);
@@ -637,107 +528,6 @@
 })();
 
 (() => {
-  const groups = [
-    ["Category", "Quantity of Packages", "Package Tier", "CBM Price", "Fixed / Base Charge"],
-    ["Actual Density (kg/CBM)", "Density Rate / kg", "Density-Based Charge", "Density Rule Applies?"],
-    ["Pricing Method", "Total Unit Amount"],
-  ];
-  document.querySelectorAll("[data-sea-pricing]").forEach((panel) => {
-    const list = panel.querySelector("dl");
-    if (!list || panel.closest("[data-compact-quotation]")) return;
-    const pairs = new Map();
-    for (const dt of list.querySelectorAll("dt")) pairs.set(dt.textContent?.trim(), [dt, dt.nextElementSibling]);
-    const layout = document.createElement("div");
-    layout.style.display = "grid";
-    layout.style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
-    layout.style.gap = "18px";
-    groups.forEach((labels, index) => {
-      const group = document.createElement("dl");
-      group.style.gridTemplateColumns = "1fr";
-      group.style.margin = "0";
-      labels.forEach((label) => pairs.get(label)?.forEach((node) => node && group.appendChild(node)));
-      if (index === 0) group.dataset.seaPricingGroup = "cargo";
-      layout.appendChild(group);
-    });
-    list.replaceWith(layout);
-    const stack = () => { layout.style.gridTemplateColumns = window.innerWidth <= 760 ? "1fr" : "repeat(3, minmax(0, 1fr))"; };
-    window.addEventListener("resize", stack);
-    stack();
-  });
-})();
-
-(() => {
-  document.querySelectorAll("[data-cbm-converter]").forEach((converter) => {
-    if (converter.closest("[data-compact-quotation]")) return;
-    converter.style.background = "#edf9f1";
-    converter.style.borderColor = "#8fc8a2";
-    converter.style.padding = "12px";
-    converter.style.margin = "0";
-    const description = converter.querySelector("p.muted");
-    if (description) {
-      description.textContent = "Optional — L × W × H × package quantity.";
-      description.style.margin = "0 0 8px";
-    }
-    const heading = converter.querySelector("h3");
-    if (heading) {
-      heading.textContent = "CBM CALCULATOR";
-      heading.style.margin = "0 0 4px";
-      heading.style.fontSize = "1rem";
-    }
-    const grid = converter.querySelector(".grid");
-    if (grid) {
-      grid.style.gap = "8px";
-      const reflow = () => { grid.style.gridTemplateColumns = window.innerWidth <= 760 ? "1fr" : "repeat(5, minmax(0, 1fr))"; };
-      window.addEventListener("resize", reflow);
-      reflow();
-    }
-    const results = converter.querySelector("dl");
-    if (results) {
-      results.style.display = "flex";
-      results.style.flexWrap = "wrap";
-      results.style.gap = "6px 18px";
-      results.style.margin = "12px 0 0";
-      results.querySelector("dt").textContent = "Single CBM";
-      results.querySelector("dt + dd").style.margin = "0";
-      results.querySelector("dt + dd + dt").textContent = "Total CBM";
-      results.querySelector("dt + dd + dt + dd").style.margin = "0";
-    }
-    const checkbox = converter.querySelector(".checkbox");
-    if (checkbox) {
-      checkbox.style.marginTop = "8px";
-      checkbox.style.fontSize = ".9rem";
-    }
-  });
-})();
-
-(() => {
-  document.querySelectorAll("[data-sea-system], [data-air-system]").forEach((total) => {
-    if (total.closest("[data-compact-quotation]")) return;
-    const label = total.previousElementSibling;
-    if (!(label instanceof HTMLElement) || !(total instanceof HTMLElement)) return;
-    const parent = total.parentElement;
-    if (!parent) return;
-    const card = document.createElement("div");
-    card.style.display = "flex";
-    card.style.alignItems = "center";
-    card.style.justifyContent = "space-between";
-    card.style.gap = "12px";
-    card.style.gridColumn = "1 / -1";
-    card.style.background = "#dff5e6";
-    card.style.border = "1px solid #8fc8a2";
-    card.style.borderRadius = "7px";
-    card.style.padding = "10px 12px";
-    card.append(label, total);
-    parent.appendChild(card);
-    label.style.margin = "0";
-    total.style.margin = "0";
-    total.style.color = "#0b6638";
-    total.style.fontSize = "1.4rem";
-    total.style.fontWeight = "700";
-  });
-})();
-
-(() => {
   document.querySelectorAll('select[name="origin_warehouse"]').forEach((warehouse) => {
     const current = warehouse.value;
     const known = [...warehouse.options].some((option) => option.value === current);
@@ -771,7 +561,6 @@ Service Coverage: Origin Warehouse > Manila Customs Clearance > KargoDoor Metro 
 (() => {
   document.querySelectorAll("[data-cargo-details]").forEach((section) => {
     const form = section.closest("form");
-    // On Add quotation the freight type has already moved to its own section, so look in the whole form.
     const freight = form?.querySelector('select[name="freight_type"]');
     const item = section.querySelector('select[name="item"]');
     const cbm = section.querySelector('[name="cbm"]');
@@ -782,9 +571,9 @@ Service Coverage: Origin Warehouse > Manila Customs Clearance > KargoDoor Metro 
     const savedFullContainer = form.querySelector("[data-sea-pricing-method]")?.textContent?.trim() === "Manual full-container all-in rate";
     if (![...freight.options].some((option) => option.value === "Full Container")) freight.add(new Option("Full Container", "Full Container"));
     if (savedFullContainer) freight.value = "Full Container";
-    const compact = form.hasAttribute("data-compact-quotation");
-    const fields = document.createElement(compact ? "div" : "section");
-    fields.className = compact ? "shipment-card" : "wide";
+    const adding = form.querySelector('input[name="action"]')?.value === "save";
+    const fields = document.createElement("div");
+    fields.className = "shipment-card";
     fields.dataset.fullContainerFields = "";
     fields.innerHTML = '<h3>FULL CONTAINER DETAILS</h3><div class="grid"><label>Container size<select name="container_size"><option>20 ft</option><option>40 ft</option><option>40 ft HQ</option></select></label><label>Number of containers<input name="container_quantity" type="number" min="1" step="1" value="1"></label><label>All-in rate, total (PHP)<input name="manual_rate" type="number" min="0" step=".01"><small>For more than one container, type the total for all of them.</small></label></div><p class="muted">Full-container quotes use a manual all-in rate. CBM and package measurements are not required.</p>';
     const containerSize = fields.querySelector('[name="container_size"]');
@@ -813,7 +602,7 @@ Service Coverage: Origin Warehouse > Manila Customs Clearance > KargoDoor Metro 
       [containerSize, containerQuantity, manualRate].forEach((field) => {
         if (field) field.disabled = !full;
       });
-      if (!compact) {
+      if (adding) {
         if (manualRate) manualRate.required = full;
         setFieldVisibility(item, !full);
         const heading = form.closest("section")?.querySelector("h2");
@@ -821,7 +610,6 @@ Service Coverage: Origin Warehouse > Manila Customs Clearance > KargoDoor Metro 
       }
       const calculateButton = form.querySelector("[data-quotation-calculate]");
       setNodeVisibility(calculateButton, !full);
-      setNodeVisibility(form.querySelector("p.wide.muted"), !full);
       ["override_amount", "override_reason"].forEach((name) => setFieldVisibility(form.querySelector(`[name="${name}"]`), !full));
       if (full) {
         if (![...item.options].some((option) => option.value === "Full Container Shipment")) item.add(new Option("Full Container Shipment", "Full Container Shipment"));

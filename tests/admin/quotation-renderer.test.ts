@@ -121,8 +121,8 @@ const requiredSeaOutputs = [
   "Total Unit Amount",
 ];
 
-function assertCargoDetailsMarkup(html: string, includeSeaOutputs = true, edit = false) {
-  assert.ok(html.includes(edit ? "2. Cargo<" : "2. CARGO DETAILS"), "Cargo Details section must be rendered");
+function assertCargoDetailsMarkup(html: string, includeSeaOutputs = true) {
+  assert.ok(html.includes("2. Cargo<"), "Cargo Details section must be rendered");
   assert.ok(!html.includes("CARGO PACKAGING"), "Cargo Packaging subsection must not be rendered");
   assert.ok(!html.includes("SHIPPING MEASUREMENT"), "Shipping Measurement subsection must not be rendered");
   assert.ok(html.includes("Item / Commodity"), "Item / Commodity must be rendered");
@@ -158,18 +158,18 @@ function assertCargoDetailsMarkup(html: string, includeSeaOutputs = true, edit =
   assert.match(html, /data-category-output[^>]*readonly/, "Category must be read-only");
   assert.match(html, /name="cbm"[^>]*data-cbm-output/, "Declared CBM must be editable");
   assert.ok(html.includes("Editable — use the supplier's declared package CBM."));
-  assert.ok(html.includes(edit ? "CBM calculator" : "CBM CONVERTER"));
-  assert.ok(html.includes(edit ? "It does not change the Declared CBM." : "Calculator only — L × W × H × Calculator Quantity."));
+  assert.ok(html.includes("CBM calculator"));
+  assert.ok(html.includes("It does not change the Declared CBM."));
   assert.ok(html.includes("Quantity of Packages"));
   assert.match(html, /name="calculator_quantity"[^>]*data-converter-quantity/, "Calculator Quantity must be separate from quotation quantity");
-  assert.ok(html.includes(edit ? "Total CBM" : "Total Converted CBM"));
+  assert.ok(html.includes("Total CBM"));
   assert.equal((html.match(/data-cbm-converter/g) ?? []).length, 1, "Converter must render once");
   for (const name of ["length", "width", "height", "measurement_unit"]) {
     assert.equal((html.match(new RegExp(`name="${name}"`, "g")) ?? []).length, 1, `${name} must render once`);
   }
   const weightLabel = html.includes("Declared Weight (kg)") ? "Declared Weight (kg)" : "Actual Weight (kg)";
-  // Edit quotation follows the order of Edit shipment (Em, 2026-12-22).
-  const order = edit ? ["Freight Type", "KargoDoor Warehouse", "Customer cargo description", "Item / Commodity", "Category<", weightLabel, "Declared CBM<", "Supplier / Origin Location"] : ["Item / Commodity", "Category", "Supplier / Origin Location", "KargoDoor Warehouse", "Declared CBM", "Freight Type", weightLabel];
+  // Add and Edit quotation follow the order of Edit shipment (Em, 2026-12-22).
+  const order = ["Freight Type", "KargoDoor Warehouse", "Customer cargo description", "Item / Commodity", "Category<", weightLabel, "Declared CBM<", "Supplier / Origin Location"];
   for (let index = 1; index < order.length; index++) assert.ok(html.indexOf(order[index - 1]) < html.indexOf(order[index]), `${order[index - 1]} must precede ${order[index]}`);
 
   for (const name of ["quantity", "unit_type", "category"]) {
@@ -226,7 +226,7 @@ test("CBM converter calculates without changing the pricing CBM", () => {
   const script = readFileSync("public/admin-quotation-cargo.js", "utf8");
   assert.match(script, /const divisor = unit === "mm" \? 1e9 : unit === "cm" \? 1e6 : 1/);
   assert.match(script, /const totalCbm = singleCbm \* values\[3\]/);
-  assert.match(script, /const converter = form\?\.querySelector\("\[data-cbm-converter\]"\)/, "Calculator must still be found after it moves under Freight Type");
+  assert.match(script, /const converter = form\?\.querySelector\("\[data-cbm-converter\]"\)/, "Calculator must be found");
   assert.match(script, /data-quotation-quantity/, "Quotation quantity must remain separate from calculator quantity");
   assert.match(script, /Calculator Quantity \(\$\{calculatorCount\}\) differs/, "Quantity mismatch must be clearly warned");
   assert.doesNotMatch(script, /data-use-converted-cbm/);
@@ -377,7 +377,7 @@ test("Sea Freight Solar Panels persists exact pricing and Edit renderer stays cl
   const html = await edit.text();
 
   assert.ok(html.includes("Edit quotation"));
-  assertCargoDetailsMarkup(html, true, true);
+  assertCargoDetailsMarkup(html, true);
   assert.ok(html.includes('name="override_amount"'));
   assert.ok(html.includes('name="override_reason"'));
 
@@ -629,7 +629,7 @@ test("live profit counts the special discount and the additional fee", () => {
   assert.match(js, /\(gross \/ customerPays\)/);
 });
 
-test("the FCL Quotation tab finds the freight type after it moved out of the cargo section", () => {
+test("the FCL Quotation tab switches the whole form to a container quotation", () => {
   const js = readFileSync("public/admin-quotation-cargo.js", "utf8");
   const fcl = js.slice(js.lastIndexOf("(() => {", js.indexOf("const fclMode")), js.indexOf("const validPositive"));
   assert.match(fcl, /const freight = form\?\.querySelector\('select\[name="freight_type"\]'\)/);
