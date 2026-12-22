@@ -231,7 +231,7 @@ export async function runLeadFollowupEmails(db: D1Database, send: SendEmail, now
     const room = MAX_LEAD_EMAILS_PER_DAY - await sentSince(db, now - DAY);
     if (room <= 0) return { sent, failed, skipped: "daily limit" };
     const leads = (await db.prepare(`SELECT l.* FROM lead_emails e JOIN leads l ON l.id=e.lead_id
-      WHERE e.kind='inquiry' AND e.status='sent' AND e.created_at BETWEEN ? AND ?
+      WHERE e.kind='inquiry' AND e.status='sent' AND e.error IS NULL AND e.created_at BETWEEN ? AND ?
         AND l.archived_at IS NULL AND l.lead_status='Active' AND l.sales_status IN ('New','Contacted')
         AND l.followup_stopped_at IS NULL AND l.followup_step < 2
         AND NOT EXISTS (SELECT 1 FROM lead_emails d WHERE d.kind='day3' AND (d.lead_id=l.id OR (d.email=e.email AND d.created_at>=?)))
@@ -255,10 +255,49 @@ export async function runLeadFollowupEmails(db: D1Database, send: SendEmail, now
   return { sent, failed };
 }
 
+/**
+ * Emails sent by hand from the lead page share this table with the automatic ones, so a
+ * lead gets each email once, whoever sent it (Em, 2026-12-22): Initial Reply takes the
+ * inquiry email's row and Follow-Up takes the day 3 row. Check-In has no automatic twin,
+ * so it gets its own lead_id; as a "day3" row it also holds back the day 3 email.
+ */
+const BY_HAND = "Sent by hand";
+export type LeadMessageKey = "initial" | "follow-up" | "check-in";
+export type LeadMessageSent = { at: string; automatic: boolean };
+const messageRow = (leadId: string, key: LeadMessageKey): [string, "inquiry" | "day3"] =>
+  key === "initial" ? [leadId, "inquiry"] : key === "follow-up" ? [leadId, "day3"] : [`${leadId}#check-in`, "day3"];
+
+/** Which lead page messages already went out by email. A failed one can be sent again. */
+export async function leadMessagesSent(db: D1Database, leadId: string): Promise<Map<string, LeadMessageSent>> {
+  const sent = new Map<string, LeadMessageSent>();
+  try {
+    const rows = (await db.prepare("SELECT lead_id,kind,error,created_at FROM lead_emails WHERE lead_id IN (?,?) AND status<>'failed'")
+      .bind(leadId, `${leadId}#check-in`).all<{ lead_id: string; kind: string; error: string | null; created_at: string }>()).results;
+    for (const row of rows)
+      sent.set(row.lead_id !== leadId ? "check-in" : row.kind === "inquiry" ? "initial" : "follow-up", { at: row.created_at, automatic: row.error !== BY_HAND });
+  } catch (error) {
+    if (!missingTable(error)) throw error;
+  }
+  return sent;
+}
+
+/** Sends one message by hand, at most once per lead. Returns false when it already went out. */
+export async function sendLeadMessageOnce(db: D1Database, leadId: string, key: LeadMessageKey, email: string, send: () => Promise<void>, now: number): Promise<boolean> {
+  const [rowId, kind] = messageRow(leadId, key);
+  const claim = await db.prepare(`INSERT INTO lead_emails (lead_id,kind,email,status,error,created_at) VALUES (?,?,?,'sending',?,?)
+    ON CONFLICT(lead_id,kind) DO UPDATE SET email=excluded.email, status='sending', error=excluded.error, created_at=excluded.created_at WHERE lead_emails.status='failed'`)
+    .bind(rowId, kind, email.toLowerCase(), BY_HAND, new Date(now).toISOString()).run();
+  if (!(claim.meta?.changes ?? 0)) return false;
+  const finish = (status: "sent" | "failed") => db.prepare("UPDATE lead_emails SET status=? WHERE lead_id=? AND kind=?").bind(status, rowId, kind).run();
+  try { await send(); } catch (error) { await finish("failed"); throw error; }
+  await finish("sent");
+  return true;
+}
+
 /** One line per automatic email, for the lead's admin page. */
 export async function leadEmailStatus(db: D1Database, leadId: string): Promise<string[]> {
   try {
-    const rows = (await db.prepare("SELECT kind,status,created_at FROM lead_emails WHERE lead_id=? ORDER BY created_at").bind(leadId).all<{ kind: string; status: string; created_at: string }>()).results;
+    const rows = (await db.prepare("SELECT kind,status,created_at FROM lead_emails WHERE lead_id=? AND (error IS NULL OR error<>?) ORDER BY created_at").bind(leadId, BY_HAND).all<{ kind: string; status: string; created_at: string }>()).results;
     return rows.map((row) => `${row.kind === "inquiry" ? "Inquiry email" : "Day 3 follow-up email"}: ${row.status === "sent" ? "sent" : "not sent (failed)"} ${new Date(Date.parse(row.created_at) + 8 * HOUR).toISOString().slice(0, 10)}`);
   } catch (error) {
     if (missingTable(error)) return [];
