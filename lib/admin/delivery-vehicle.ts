@@ -1,7 +1,8 @@
 // Recommended vehicle to collect or deliver cargo from Malabon, worked out from
 // the saved measurements. Nothing is stored. To change the rules, edit the table.
 //
-// Names are from Em's Lalamove app (2026-12-22), smallest first, without the 10-hour rentals.
+// Names are from Em's Lalamove app (2026-12-22), smallest first, without the 10-hour
+// rentals and without the 3-wheel Sidecar (Em: "No 3 wheeler").
 // kg and inside sizes are Lalamove's own (lalamove.com/en-ph/all-vehicle-pricing-detail, checked
 // 2026-12-22). maxCbm is about 80% of the inside space, because boxes never pack perfectly.
 // The 7000 kg height is listed as 4 m for Manila but 2.4 m elsewhere; 2.4 m is used.
@@ -9,7 +10,6 @@ export type DeliveryVehicle = { name: string; maxCbm: number; maxKg: number; ins
 
 export const deliveryVehicles: DeliveryVehicle[] = [
   { name: "Motorcycle", maxCbm: 0.08, maxKg: 20, insideCm: [50, 50, 40] },
-  { name: "3-wheel Sidecar", maxCbm: 1, maxKg: 100, insideCm: [180, 120, 60], note: "open sides, cover from rain" },
   { name: "200 kg Sedan", maxCbm: 0.33, maxKg: 200, insideCm: [100, 70, 60] },
   { name: "300 kg Small Crossover SUV", maxCbm: 0.86, maxKg: 300, insideCm: [120, 100, 90] },
   { name: "600 kg 7-seater SUV/Minivan", maxCbm: 2.2, maxKg: 600, insideCm: [210, 120, 110] },

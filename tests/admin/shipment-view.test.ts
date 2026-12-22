@@ -44,8 +44,8 @@ const cargo = (cbm: unknown, weightKg: unknown, more = {}) =>
 test("recommended vehicle: smallest one that takes both the size and the weight", () => {
   const cases: Array<[number, number, string]> = [
     [0.08, 20, "Motorcycle"],
-    [0.08, 20.1, "3-wheel Sidecar"],
-    [0.9, 45, "3-wheel Sidecar"],
+    [0.08, 20.1, "200 kg Sedan"],
+    [0.9, 45, "600 kg 7-seater SUV/Minivan"],
     [0.3, 150, "200 kg Sedan"],
     [0.8, 150, "300 kg Small Crossover SUV"],
     [1.5, 45, "600 kg 7-seater SUV/Minivan"],
