@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { D1Database } from "@cloudflare/workers-types";
 import { runStatusNotices, semaphoreSender, setNoticeSetting, smsNumber, smsProvider, smsSender } from "../lib/notices/status-notices";
 import { statusEmail, statusSms, statusStages, type StatusNoticeInput } from "../lib/notices/status-messages";
-import { shipmentNoticesCard, statusUpdatesRequest } from "../lib/admin/status-updates";
+import { manualUpdateCard, shipmentNoticesCard, statusUpdatesRequest } from "../lib/admin/status-updates";
 import type { AdminEnv } from "../lib/admin/security";
 
 const MIN = 60_000, NOON = Date.parse("2026-12-22T04:00:00Z"); // 12:00 PM Manila
@@ -201,4 +201,24 @@ test("textbee is used until a Semaphore key is added", async () => {
   await assert.rejects(smsSender({ TEXTBEE_API_KEY: "k" }, reply('{"message":"no enabled device"}', 400))("639171234567", "hi"), /no enabled device/);
   assert.equal(smsProvider({ TEXTBEE_API_KEY: "k", SEMAPHORE_API_KEY: "s" }), "Semaphore");
   assert.equal(smsProvider({}), null);
+});
+
+test("WhatsApp and Text buttons: only at China Warehouse and Malabon, with the real balance", async () => {
+  const t = setup();
+  t.add("900001", "China Port");
+  assert.equal(await manualUpdateCard(t.db, "900001"), "");
+  t.status("900001", "China Warehouse");
+  const china = await manualUpdateCard(t.db, "900001");
+  assert.match(china, /https:\/\/wa\.me\/639171234567\?text=/);
+  assert.match(china, /sms:\+639171234567\?body=/);
+  t.status("900001", "Malabon Warehouse");
+  const held = await manualUpdateCard(t.db, "900001");
+  assert.match(held, /Waiting for the verified CBM/); assert.doesNotMatch(held, /wa\.me/);
+  t.sql.exec("UPDATE shipments SET verified_cbm=0.35, verified_weight_kg=42");
+  const ready = await manualUpdateCard(t.db, "900001");
+  assert.match(ready, /Balance: ₱4,250/); assert.match(ready, /Balance: P4,250\. Message us at/);
+  t.sql.exec("UPDATE customers SET mobile='12345'");
+  assert.match(await manualUpdateCard(t.db, "900001"), /Add the customer/);
+  t.sql.exec("UPDATE shipments SET archived_at='x'");
+  assert.equal(await manualUpdateCard(t.db, "900001"), "");
 });
