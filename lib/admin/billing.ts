@@ -1004,6 +1004,13 @@ export async function changePayment(db: D1Database, form: URLSearchParams, admin
   return invoiceId;
 }
 
+// On a phone each payment is a small card, so Edit is visible without scrolling sideways.
+const paymentHistoryCss = `<style>
+@media(max-width:620px){.payment-history table{min-width:0!important}.payment-history thead{display:none}
+.payment-history tr{display:grid;gap:10px;padding:12px;border-bottom:1px solid #d5e4ed}
+.payment-history td{display:block;min-width:0;padding:0;border:0}.payment-history td[data-label]::before{content:attr(data-label);display:block;font-size:1rem;color:#3d3d3a}}
+</style>`;
+
 /** "Edit payment" box under Payment history. */
 function editPaymentForm(csrf: string, invoice: RecordData, payment: RecordData, canRemove: boolean) {
   const base = `${hidden("csrf", csrf)}${hidden("payment_id", payment.id)}${hidden("revision", invoice.updated_at)}`;
@@ -1606,16 +1613,16 @@ async function detail(
   const paymentHistory = payments.length
     ? `
       ${canMutateAdmin(user) ? '<p class="muted proof-hint">Drag the GCash or bank screenshot (or PDF) onto a payment\'s Proof box, or click Add proof.</p>' : ""}
-      <div class="table">
+      <div class="table payment-history">
         <table>
           <thead>
             <tr>
-              ${canEditPayments ? "<th></th>" : ""}
               <th>Date</th>
               <th>Amount</th>
               <th>Proof</th>
               <th>Method</th>
               <th>Reference</th>
+              ${canEditPayments ? "<th></th>" : ""}
             </tr>
           </thead>
 
@@ -1624,16 +1631,15 @@ async function detail(
               .map(
                 (payment) => `
                   <tr>
-                    ${canEditPayments ? `<td><a class="button" href="${route}?id=${esc(id)}&amp;edit_payment=${esc(payment.id)}#edit-payment">Edit</a></td>` : ""}
-                    <td>${esc(
+                    <td data-label="Date">${esc(
                       payment.payment_date,
                     )}</td>
 
-                    <td>${esc(
+                    <td data-label="Amount">${esc(
                       pesos(payment.amount),
                     )}</td>
 
-                    <td>${proofCell({
+                    <td data-label="Proof">${proofCell({
                       kind: "payment",
                       id: String(payment.id),
                       proof: proofs.get(String(payment.id)),
@@ -1642,13 +1648,14 @@ async function detail(
                       back: `${route}?id=${id}#payment-history`,
                     }).inline}</td>
 
-                    <td>${esc(paymentMethodLabel(String(payment.payment_method)))}</td>
+                    <td data-label="Method">${esc(paymentMethodLabel(String(payment.payment_method)))}</td>
 
-                    <td>${
+                    <td data-label="Reference">${
                       esc(
                         payment.reference_number,
                       ) || "—"
                     }</td>
+                    ${canEditPayments ? `<td><a class="button" href="${route}?id=${esc(id)}&amp;edit_payment=${esc(payment.id)}#edit-payment">Edit</a></td>` : ""}
                   </tr>
                 `,
               )
@@ -1656,7 +1663,7 @@ async function detail(
           </tbody>
         </table>
       </div>
-      ${proofCss}
+      ${proofCss}${paymentHistoryCss}
     `
     : "<p>No payments recorded.</p>";
 
