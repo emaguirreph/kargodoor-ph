@@ -939,6 +939,107 @@ export async function recordPayment(
   return String(invoice.id);
 }
 
+const paymentMethodEditSchema = z
+  .object({
+    payment_id: z.string().uuid(),
+    payment_method: z.enum(paymentMethods),
+    reference_number: z
+      .string()
+      .trim()
+      .max(160)
+      .transform((value) => value || null),
+    // What the form showed when it was opened, so a stale page cannot undo another edit.
+    previous_method: z.string().max(40),
+    previous_reference: z.string().max(160),
+  })
+  .strict();
+
+/**
+ * Corrects how a recorded payment was received (method and reference number).
+ * Amount and date stay as recorded, so invoice and shipment status do not
+ * change. Account balances follow the method (GCash, UnionBank or Cash).
+ * Returns the invoice id.
+ */
+export async function updatePaymentMethod(
+  db: D1Database,
+  raw: unknown,
+  adminId: string,
+) {
+  const values = paymentMethodEditSchema.parse(raw);
+
+  const payment = await db
+    .prepare(
+      `
+      SELECT p.id, p.invoice_id, p.payment_method, p.reference_number, i.archived_at
+      FROM payments p
+      JOIN invoices i ON i.id = p.invoice_id
+      WHERE p.id = ?
+      `,
+    )
+    .bind(values.payment_id)
+    .first<RecordData>();
+
+  if (!payment) {
+    throw new AdminError("Payment not found.", 404);
+  }
+
+  if (payment.archived_at) {
+    throw new AdminError("This invoice is archived, so its payments cannot be changed.", 409);
+  }
+
+  const method = String(payment.payment_method);
+  const reference = payment.reference_number === null ? null : String(payment.reference_number);
+  const stale = "This payment changed while you were editing it. Reload the invoice and try again.";
+
+  if (values.previous_method !== method || values.previous_reference !== (reference ?? "")) {
+    throw new AdminError(stale, 409);
+  }
+
+  // An older payment may keep its Cash, Maya or Other method, but cannot be moved to one.
+  if (
+    values.payment_method !== method &&
+    !(clientPaymentMethods as readonly string[]).includes(values.payment_method)
+  ) {
+    throw new AdminError("Choose GCash or Bank Transfer (UnionBank).");
+  }
+
+  if (values.payment_method === method && values.reference_number === reference) {
+    return String(payment.invoice_id);
+  }
+
+  const unchanged = "id = ? AND payment_method = ? AND reference_number IS ?";
+  // The log row goes first: it is written only if the payment still matches.
+  const result = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO activity_log (id,admin_user_id,action,entity_type,entity_id,old_value,new_value,notes,created_at)
+         SELECT ?,?,?,?,?,?,?,NULL,? WHERE EXISTS (SELECT 1 FROM payments WHERE ${unchanged})`,
+      )
+      .bind(
+        randomUUID(),
+        adminId,
+        "edit_payment",
+        "payments",
+        payment.id,
+        JSON.stringify({ payment_method: method, reference_number: reference }),
+        JSON.stringify({ payment_method: values.payment_method, reference_number: values.reference_number }),
+        new Date().toISOString(),
+        payment.id,
+        method,
+        reference,
+      ),
+    db
+      .prepare(`UPDATE payments SET payment_method = ?, reference_number = ? WHERE ${unchanged}`)
+      .bind(values.payment_method, values.reference_number, payment.id, method, reference),
+  ]);
+
+  if (!result.at(-1)?.meta.changes) {
+    throw new AdminError(stale, 409);
+  }
+
+  return String(payment.invoice_id);
+}
+
 export async function voidInvoice(
   db: D1Database,
   id: string,
@@ -1203,6 +1304,37 @@ function paymentForm(
   `;
 }
 
+/** "Edit" under a recorded payment's method: corrects the method and reference number. */
+function paymentMethodEditor(payment: RecordData, csrf: string) {
+  const method = String(payment.payment_method);
+  const methods = (clientPaymentMethods as readonly string[]).includes(method)
+    ? clientPaymentMethods
+    : [method, ...clientPaymentMethods];
+
+  return `<details class="payment-edit">
+    <summary>Edit</summary>
+    <form method="post" action="${route}">
+      ${hidden("csrf", csrf)}${hidden("action", "edit_payment")}${hidden("payment_id", payment.id)}
+      ${hidden("previous_method", method)}${hidden("previous_reference", payment.reference_number ?? "")}
+      <label>Method *<select name="payment_method" required>${methods
+        .map((value) => `<option value="${esc(value)}"${value === method ? " selected" : ""}>${esc(paymentMethodLabel(value))}</option>`)
+        .join("")}</select></label>
+      <label>Reference number<input name="reference_number" maxlength="160" value="${esc(payment.reference_number ?? "")}"></label>
+      <button type="submit">Save</button>
+    </form>
+  </details>`;
+}
+
+const paymentEditCss = `<style>
+.payment-edit{margin-top:4px}
+.payment-edit summary{display:inline-block;cursor:pointer;font-weight:700;color:#1f4f8f;text-decoration:underline;text-underline-offset:3px}
+.payment-edit form{display:grid;gap:10px;min-width:230px;margin-top:8px}
+@media(max-width:620px){.payment-history table{min-width:0!important}.payment-history thead{display:none}
+.payment-history tr{display:grid;gap:10px;padding:12px;border-bottom:1px solid #d5e4ed}
+.payment-history td{display:block;min-width:0;padding:0;border:0}.payment-history td::before{content:attr(data-label);display:block;font-size:1rem;color:#3d3d3a}
+.payment-edit form{min-width:0}}
+</style>`;
+
 function issueForm(
   env: AdminEnv,
   userId: string,
@@ -1416,7 +1548,7 @@ async function detail(
       (Number(invoice.shipment_additional_fee ?? 0) > 0 && Number(invoice.other_charge ?? 0) !== Number(invoice.shipment_additional_fee)));
 
   const notice = (saved
-    ? `<p class="notice" role="status">${saved === "proof" ? "Proof of payment uploaded." : saved === "payment" ? 'Payment recorded. You can now drop the proof of payment on it under <a href="#payment-history">Payment history</a>.' : "Changes saved."}</p>`
+    ? `<p class="notice" role="status">${saved === "proof" ? "Proof of payment uploaded." : saved === "payment" ? 'Payment recorded. You can now drop the proof of payment on it under <a href="#payment-history">Payment history</a>.' : saved === "payment-method" ? "Payment method updated. The account balances now follow it." : "Changes saved."}</p>`
     : "") + (outdated
     ? `<p class="notice" role="status">The shipment's charges changed (shipping charge ${esc(pesos(invoice.shipment_shipping_charge))}${Number(invoice.shipment_discount_amount ?? 0) > 0 ? ` after ${esc(pesos(invoice.shipment_discount_amount))} discount` : ""}${Number(invoice.shipment_additional_fee ?? 0) > 0 ? `, additional fee ${esc(pesos(invoice.shipment_additional_fee))}` : ""}), but this invoice shows ${esc(pesos(invoice.subtotal))}${Number(invoice.discount_amount ?? 0) > 0 ? ` after ${esc(pesos(invoice.discount_amount))} discount` : ""}${Number(invoice.other_charge ?? 0) > 0 ? `, other charge ${esc(pesos(invoice.other_charge))}` : ""}. ${
         invoice.status === "Draft" || invoice.status === "Unpaid"
@@ -1514,7 +1646,7 @@ async function detail(
   const paymentHistory = payments.length
     ? `
       ${canMutateAdmin(user) ? '<p class="muted proof-hint">Drag the GCash or bank screenshot (or PDF) onto a payment\'s Proof box, or click Add proof.</p>' : ""}
-      <div class="table">
+      <div class="table payment-history">
         <table>
           <thead>
             <tr>
@@ -1531,15 +1663,15 @@ async function detail(
               .map(
                 (payment) => `
                   <tr>
-                    <td>${esc(
+                    <td data-label="Date">${esc(
                       payment.payment_date,
                     )}</td>
 
-                    <td>${esc(
+                    <td data-label="Amount">${esc(
                       pesos(payment.amount),
                     )}</td>
 
-                    <td>${proofCell({
+                    <td data-label="Proof">${proofCell({
                       kind: "payment",
                       id: String(payment.id),
                       proof: proofs.get(String(payment.id)),
@@ -1548,11 +1680,11 @@ async function detail(
                       back: `${route}?id=${id}#payment-history`,
                     }).inline}</td>
 
-                    <td>${esc(
-                      payment.payment_method,
-                    )}</td>
+                    <td data-label="Method">${esc(
+                      paymentMethodLabel(String(payment.payment_method)),
+                    )}${canMutateAdmin(user) && !invoice.archived_at ? paymentMethodEditor(payment, proofCsrf) : ""}</td>
 
-                    <td>${
+                    <td data-label="Reference">${
                       esc(
                         payment.reference_number,
                       ) || "—"
@@ -1565,7 +1697,7 @@ async function detail(
           </tbody>
         </table>
       </div>
-      ${proofCss}
+      ${proofCss}${paymentEditCss}
     `
     : "<p>No payments recorded.</p>";
 
@@ -2459,6 +2591,23 @@ export async function handleBilling(
               )}&saved=payment`,
           },
         );
+      }
+
+      if (action === "edit_payment") {
+        const fields = ["payment_id", "payment_method", "reference_number", "previous_method", "previous_reference"];
+        for (const key of form.keys()) {
+          if (!["csrf", "action", ...fields].includes(key) || form.getAll(key).length !== 1) {
+            throw new AdminError("Unexpected or repeated form field.");
+          }
+        }
+        const id = await updatePaymentMethod(
+          db,
+          Object.fromEntries(fields.map((key) => [key, form.get(key) ?? ""])),
+          user.id,
+        );
+        return page("Saved", "", user.name, 303, {
+          Location: `${route}?id=${encodeURIComponent(id)}&saved=payment-method`,
+        });
       }
 
       throw new AdminError(
