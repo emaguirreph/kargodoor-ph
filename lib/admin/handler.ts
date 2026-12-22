@@ -70,7 +70,7 @@ import { proofCell, proofCss, readProofs } from "./payment-proof";
 import { detachForm } from "./detached-form";
 import { niHaoDetailsBox, niHaoDetailsCss, niHaoTrackingField, readNiHaoDetails, saveNiHaoDetails, takeNiHaoDetails } from "./nihao-details";
 import { savedNumbers } from "./nihao-upload";
-import { emailNotification, notificationButtons } from "./notification-buttons";
+import { emailNotification, notificationButtons, switchAutomaticEmails } from "./notification-buttons";
 import { shipmentNoticesCard } from "./status-updates";
 import { clientSourceFields, clientSourceSection, readCustomerSource, recordReferralPayment, shipmentSourceLines } from "./partner-split";
 
@@ -763,6 +763,11 @@ export async function handleAdmin(
       if (entity === "shipments" && action === "email_notification") {
         await emailNotification(db, form, user, resendSender(env));
         return page("Saved", "", user.name, 303, { Location: `${path}?id=${encodeURIComponent(form.get("id") ?? "")}&emailed=1#customer-messages` });
+      }
+
+      if (entity === "shipments" && action === "automatic_emails") {
+        await switchAutomaticEmails(db, form, user);
+        return page("Saved", "", user.name, 303, { Location: `${path}?id=${encodeURIComponent(form.get("id") ?? "")}#customer-messages` });
       }
 
       if (entity === "shipments" && action === "delivery_paid") {

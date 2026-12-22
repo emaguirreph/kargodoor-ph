@@ -1,13 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import type { D1Database } from "@cloudflare/workers-types";
 import { runStatusNotices, semaphoreSender, setNoticeSetting, smsNumber, smsProvider, smsSender } from "../lib/notices/status-notices";
 import { statusEmail, statusSms, statusStages, type StatusNoticeInput } from "../lib/notices/status-messages";
-import { emailNotification, notificationButtons } from "../lib/admin/notification-buttons";
-import { shipmentNoticesCard, statusUpdatesRequest } from "../lib/admin/status-updates";
-import type { AdminEnv } from "../lib/admin/security";
+import { emailNotification, notificationButtons, switchAutomaticEmails } from "../lib/admin/notification-buttons";
+import { shipmentNoticesCard } from "../lib/admin/status-updates";
 
 const MIN = 60_000, NOON = Date.parse("2026-12-22T04:00:00Z"); // 12:00 PM Manila
 
@@ -169,28 +168,20 @@ test("Semaphore needs a message_id, and mobile numbers are normalised", async ()
   assert.equal(smsNumber("8123 4567"), null);
 });
 
-test("admin page: switches need their key, samples go only to the signed-in admin", async () => {
+test("the automatic email switch is logged and never messages current shipments", async () => {
   const t = setup();
-  t.sql.exec("INSERT INTO admin_users (id,name,email,role,created_at,updated_at) VALUES ('u','Em','em@example.test','owner','x','x')");
   t.add("800001", "China Port");
-  const url = "http://localhost:8787/admin/status-updates";
-  const env = { ADMIN_DB: t.db, ADMIN_ORIGIN: "http://localhost:8787", ADMIN_CSRF_SECRET: "x".repeat(40), ADMIN_LOCAL_DEV: "true", LOCAL_ADMIN_EMAIL: "em@example.test", RESEND_API_KEY: "k" } as unknown as AdminEnv;
-  const samples: { to: string; subject: string }[] = [];
-  const go = async (values?: Record<string, string>) => (await statusUpdatesRequest(
-    new Request(url, values ? { method: "POST", body: new URLSearchParams(values) } : {}), { env, sendEmail: async (m) => { samples.push(m); } })).text();
-  const start = await go();
-  if (process.env.PREVIEW_DIR) writeFileSync(`${process.env.PREVIEW_DIR}/page.html`, start);
-  assert.match(start, /Emails: OFF/); assert.doesNotMatch(start, /Texts: O/); // hidden until a text provider is set up
-  const csrf = start.match(/name="csrf" value="([^"]+)"/)![1];
-  assert.match(await go({ csrf, action: "sms_on" }), /not set up in Cloudflare/);
-  assert.match(await go({ csrf: "bad", action: "email_on" }), /role="alert"/);
-  await go({ csrf, action: "test_email" });
-  assert.equal(samples.length, 9);
-  assert.ok(samples.every((m) => m.to === "em@example.test" && m.subject.startsWith("[Sample] ")));
-  assert.match(await go({ csrf, action: "email_on" }), /Emails: ON/);
-  await t.run(Date.now()); await t.run(Date.now() + 60 * MIN);
-  assert.equal(t.emails.length, 0, "turning on does not message current shipments");
-  assert.equal(t.sql.prepare("SELECT COUNT(*) AS n FROM activity_log WHERE action='status_updates'").get()!.n, 1);
+  const user = { id: "admin-1", name: "Em", email: "em@example.com", role: "Owner" } as never;
+  const flip = (value: string) => switchAutomaticEmails(t.db, new URLSearchParams({ csrf: "x", action: "automatic_emails", id: "800001", value }), user, NOON);
+  const settings = async () => (await notificationButtons(t.db, "800001", { path: "/", csrf: "x" })).settings;
+  await assert.rejects(flip("maybe"), /on or off/);
+  await flip("on");
+  assert.match(await settings(), /all shipments: ON/);
+  await t.run(NOON + MIN); await t.run(NOON + 60 * MIN);
+  assert.equal(t.emails.length, 0);
+  await flip("off");
+  assert.match(await settings(), /all shipments: OFF/);
+  assert.equal(t.sql.prepare("SELECT COUNT(*) AS n FROM activity_log WHERE action='status_updates'").get()!.n, 2);
 });
 
 test("textbee is used until a Semaphore key is added", async () => {
@@ -212,7 +203,7 @@ test("notification buttons: WhatsApp and email on every customer message, with t
   const port = buttons.footer("china-port", "box", "Hi & welcome");
   assert.match(port, /https:\/\/wa\.me\/639171234567\?text=Hi%20%26%20welcome/); assert.match(port, /Send email<\/button>/);
   assert.equal(buttons.footer("rider-pickup", "box", "x"), "");
-  assert.match(buttons.settings, /Automatic emails are OFF/);
+  assert.match(buttons.settings, /all shipments: OFF/);
   // No bill leaves before it is final.
   assert.match(buttons.footer("malabon-warehouse", "box", "x"), /Waiting for the verified CBM/);
   assert.doesNotMatch(buttons.footer("payment-request", "box", "x"), /wa\.me/);

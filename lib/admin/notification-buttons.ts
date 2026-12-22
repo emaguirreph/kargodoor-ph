@@ -1,13 +1,13 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { isStatusStage, statusSubject, type StatusNoticeInput } from "../notices/status-messages";
-import { markEmailedByHand, missingNoticeTable, noticeSettings, notificationContact, STATUS_EMAIL_FROM, STATUS_EMAIL_REPLY_TO, type NotificationContact } from "../notices/status-notices";
+import { markEmailedByHand, missingNoticeTable, noticeSettings, notificationContact, setNoticeSetting, WAIT_MINUTES, STATUS_EMAIL_FROM, STATUS_EMAIL_REPLY_TO, type NotificationContact } from "../notices/status-notices";
 import type { SendEmail } from "./email-verification";
 import { AdminError, type AdminUser } from "./security";
-import { statusUpdatesPath } from "./status-updates";
 import { esc, hidden } from "./ui";
 
 /** WhatsApp and Email buttons under each status notification on the shipment page (Em, 2026-12-22). */
 const ACTION = "email_notification";
+const SWITCH = "automatic_emails";
 const MAX_MESSAGE = 5000;
 const subjects: Record<string, string> = {
   "pickup-instructions": "Pickup instructions for your shipment",
@@ -69,7 +69,9 @@ export async function notificationButtons(db: D1Database, shipmentId: string, op
       return `<div class="actions" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px">${whatsapp}${email}</div>
         <p class="muted" style="margin:8px 0 0">WhatsApp opens with the message typed in.${contact.email ? ` Send email goes straight to ${esc(contact.email)}.` : ""}${last ? ` <strong>Emailed ${esc(manila(last))}.</strong>` : ""}</p>`;
     },
-    settings: `${automatic ? `<p class="muted" style="margin-top:14px">Automatic emails are ${automatic.email ? "ON" : "OFF"}. <a href="${statusUpdatesPath}">Test or turn ${automatic.email ? "off" : "on"}</a></p>` : ""}<script src="/admin-notification-buttons.js" defer></script>`,
+    settings: `${automatic ? `<form method="post" action="${esc(options.path)}" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:16px 0 0">${hidden("csrf", options.csrf)}${hidden("action", SWITCH)}${hidden("id", shipmentId)}${hidden("value", automatic.email ? "off" : "on")}
+      <span><strong>Automatic emails for all shipments: ${automatic.email ? "ON" : "OFF"}.</strong> <span class="muted">${automatic.email ? `Customers are emailed about ${WAIT_MINUTES} minutes after a status changes.` : "Customers get only what you send here."}</span></span>
+      <button type="submit">Turn ${automatic.email ? "off" : "on"}</button></form>` : ""}<script src="/admin-notification-buttons.js" defer></script>`,
   };
 }
 
@@ -92,4 +94,15 @@ export async function emailNotification(db: D1Database, form: URLSearchParams, u
   await db.prepare(`INSERT INTO activity_log (id,admin_user_id,action,entity_type,entity_id,old_value,new_value,notes,created_at) VALUES (?,?,?,'shipments',?,NULL,?,?,?)`)
     .bind(crypto.randomUUID(), user.id, ACTION, id, JSON.stringify({ email: contact.email }), key, new Date(now).toISOString()).run();
   if (key === contact.stage) await markEmailedByHand(db, id, key, now);
+}
+
+/** The on/off switch for automatic status emails, for every shipment. */
+export async function switchAutomaticEmails(db: D1Database, form: URLSearchParams, user: AdminUser, now = Date.now()) {
+  const allowed = new Set(["csrf", "action", "id", "value"]);
+  for (const key of form.keys()) if (!allowed.has(key) || form.getAll(key).length !== 1) throw new AdminError("Unexpected or repeated form field.");
+  const value = form.get("value");
+  if (value !== "on" && value !== "off") throw new AdminError("Choose on or off.");
+  await setNoticeSetting(db, "email", value === "on", now);
+  await db.prepare("INSERT INTO activity_log (id,admin_user_id,action,entity_type,entity_id,old_value,new_value,notes,created_at) VALUES (?,?,'status_updates','settings','email',NULL,?,'Automatic status updates',?)")
+    .bind(crypto.randomUUID(), user.id, JSON.stringify({ sending: value }), new Date(now).toISOString()).run();
 }
