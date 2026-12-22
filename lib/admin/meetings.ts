@@ -142,8 +142,8 @@ export function meetingsPanel(
     </li>`;
 
   const addTopicForm = canWrite
-    ? `<details class="mt-add">
-        <summary>+ Add topic</summary>
+    ? `<details class="mt-add mt-inline">
+        <summary class="button mt-ghost">+ Add topic</summary>
         <form method="post" action="/admin/dashboard" class="mt-form mt-topic-form">
           ${hiddenFields(csrf, "meeting_topic_add")}
           <label>Topic<input name="topic" maxlength="160" required placeholder="e.g. Unpaid invoices: follow-up plan"></label>
@@ -256,6 +256,15 @@ export function meetingsPanel(
       </details>`
     : "";
 
+  // One line that says where things stand, so the rest can stay folded (Em's mockup, 2026-12-22).
+  const late = openTasks.filter(isLate).length;
+  const statusLine = [
+    next ? `Next meeting: ${meetingTitle(next)}.` : "No meeting set.",
+    last ? `Last meeting: ${longDate(last.meeting_date)}.` : "",
+    agenda.length ? `${agenda.length} ${agenda.length === 1 ? "topic" : "topics"} ${next ? "on the agenda" : "waiting"}.` : "",
+    `${openTasks.length} ${openTasks.length === 1 ? "task" : "tasks"} open${late ? `, ${late} late` : ""}.`,
+  ].filter(Boolean).join(" ");
+
   const notices: Record<string, string> = {
     meeting: "Meeting saved.",
     topic: "Topic saved.",
@@ -268,17 +277,19 @@ export function meetingsPanel(
       <div class="dashboard-panel-header">
         <div>
           <h2>Meetings</h2>
-          <p class="muted mt-sub">Set the meeting and its agenda ahead, so nothing is forgotten. After it: the minutes and the tasks agreed.</p>
+          <p class="muted mt-sub">${esc(statusLine)}</p>
         </div>
-        <div class="mt-head-actions">${setMeetingForm}${pastNotesForm}</div>
       </div>
       ${notices[saved] ? `<p class="notice" role="status">${esc(notices[saved])}</p>` : ""}
+      ${canWrite ? `<div class="mt-head-actions">${setMeetingForm}${addTopicForm}${pastNotesForm}</div>` : ""}
+
+      <details class="mt-all"${notices[saved] ? " open" : ""}>
+      <summary><span class="mt-all-show">Show topics, minutes and open tasks ▾</span><span class="mt-all-hide">Hide topics, minutes and open tasks ▴</span></summary>
 
       <div class="mt-block mt-next">
         ${nextHeader}
         ${agenda.length ? `<ol class="mt-topics">${agenda.map((t, i) => topicItem(t, i, true)).join("")}</ol>` : '<p class="muted">No topics yet.</p>'}
         ${waiting.length ? `<p class="muted">Also waiting: ${waiting.map((t) => esc(t.topic)).join(", ")}</p>` : ""}
-        ${addTopicForm}
         ${minutesForm}
       </div>
 
@@ -308,6 +319,7 @@ export function meetingsPanel(
         }
         ${addTaskForm}
       </div>
+      </details>
     </section>`;
 }
 
@@ -315,8 +327,11 @@ export const MEETINGS_CSS = `
   .mt-sub{margin:2px 0 0;font-size:.88rem}
   .mt-panel .dashboard-panel-header{align-items:flex-start;flex-wrap:wrap}
   .mt-head-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
+  .mt-all{margin-top:14px}
+  .mt-all>summary{cursor:pointer;color:#0753ad;font-weight:700;list-style:none;display:inline-block;padding:6px 0}
+  .mt-all>summary::-webkit-details-marker{display:none}
+  .mt-all[open] .mt-all-show,.mt-all:not([open]) .mt-all-hide{display:none}
   .mt-block{border-top:1px solid #e3ecf2;padding-top:14px;margin-top:14px}
-  .mt-block:first-of-type{border-top:0}
   .mt-block h3{margin:0 0 6px;font-size:1.05rem}
   .mt-next{border:1px solid #dbe5ec;border-top:4px solid #f26b1d;border-radius:10px;padding:14px 16px}
   .mt-next-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
