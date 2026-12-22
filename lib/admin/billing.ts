@@ -30,6 +30,8 @@ import { invoiceMessages } from "./customer-messages";
 import { copyButton, copyScript } from "./shipping-instructions";
 import { proofCell, proofCss, readProofs } from "./payment-proof";
 import { splitFreightCharge } from "./transfer-fees";
+import { compactListCss } from "./compact-list";
+import { invoiceDetailsCard, invoiceMessageFor, invoiceViewCss, statusTones } from "./invoice-view";
 import { discountLabel } from "./special-discount";
 
 const route = "/admin/invoices";
@@ -1227,7 +1229,7 @@ function paymentForm(
   const today = philippineToday();
 
   return `
-    <section>
+    <section class="invoice-pay">
       <h2>Record payment</h2>
       ${invoice.status === "Draft"
         ? '<p class="muted">This invoice is still a Draft. Recording a payment issues it automatically, dated on the payment date.</p>'
@@ -1311,7 +1313,7 @@ function issueForm(
   const today = philippineToday();
 
   return `
-    <section>
+    <section class="invoice-issue">
       <h2>Issue invoice</h2>
 
       <form method="post" action="${route}">
@@ -1482,7 +1484,6 @@ async function detail(
     Number(invoice.other_charge);
 
   const paid = Number(invoice.amount_paid);
-  const remaining = grand - paid;
 
   const payments = (
     await db
@@ -1522,90 +1523,6 @@ async function detail(
           : "Payments are already recorded, so it was not changed automatically. Void it and create a new invoice if the customer should pay the new amount."
       }</p>`
     : "");
-
-  const connectedRecords = `
-    <div class="table">
-      <table>
-        <tbody>
-          <tr>
-            <th>Customer</th>
-            <td>
-              <a href="/admin/customers?id=${esc(
-                invoice.customer_id,
-              )}">${esc(
-                invoice.customer_code,
-              )} — ${esc(invoice.full_name)}</a>
-            </td>
-          </tr>
-
-          <tr>
-            <th>Shipment</th>
-            <td>
-              <a href="/admin/shipments?id=${esc(
-                invoice.shipment_id,
-              )}">${esc(
-                invoice.tracking_number,
-              )}</a>
-              <br>
-              <span class="muted">${esc(
-                invoice.service_type,
-              )} · ${esc(
-                invoice.china_warehouse,
-              )}</span>
-            </td>
-          </tr>
-
-          ${Number(invoice.discount_amount ?? 0) > 0
-            ? `<tr>
-            <th>KargoDoor charge before discount</th>
-            <td>${esc(pesos(Number(invoice.subtotal) + Number(invoice.discount_amount)))}</td>
-          </tr>
-          <tr>
-            <th>${esc(invoice.discount_reason || "Special discount")}</th>
-            <td style="color:#1d6b3a">− ${esc(pesos(invoice.discount_amount))}</td>
-          </tr>
-          <tr>
-            <th>KargoDoor charge after discount</th>
-            <td>${esc(pesos(invoice.subtotal))}</td>
-          </tr>`
-            : `<tr>
-            <th>KargoDoor charge</th>
-            <td>${esc(
-              pesos(invoice.subtotal),
-            )}</td>
-          </tr>`}
-
-          <tr>
-            <th>Delivery charge</th>
-            <td>${esc(
-              pesos(invoice.delivery_charge),
-            )}</td>
-          </tr>
-
-          <tr>
-            <th>${esc(invoice.other_charge_label || "Other charge")}</th>
-            <td>${esc(
-              pesos(invoice.other_charge),
-            )}</td>
-          </tr>
-
-          <tr>
-            <th>Issued</th>
-            <td>${
-              esc(invoice.issued_at) || "Draft"
-            }</td>
-          </tr>
-
-          <tr>
-            <th>Due</th>
-            <td>${
-              esc(invoice.due_at) || "—"
-            }</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  `;
 
   const proofs = await readProofs(db, "payment", payments.map((payment) => String(payment.id)));
   const proofCsrf = canMutateAdmin(user) ? csrfToken(env, user.id, route) : "";
@@ -1671,74 +1588,17 @@ async function detail(
   return page(
     `Invoice ${invoice.invoice_number}`,
     `
+      ${invoiceViewCss}
+      <div class="invoice-page">
       ${notice}
 
-      <p class="notice">Payment must be settled and verified before KargoDoor can release the package or cargo. Thank you for doing business with KargoDoor PH. Contact: +63 919 932 3077 / +63 908 889 0664 · support@kargodoorph.com · kargodoorph.com</p>
-
-      <div class="cards">
-        <div class="card">
-          Invoice total
-          <strong>${esc(
-            pesos(grand),
-          )}</strong>
-        </div>
-
-        <div class="card">
-          Amount paid
-          <strong>${esc(
-            pesos(paid),
-          )}</strong>
-        </div>
-
-        <div class="card">
-          Balance
-          <strong>${esc(
-            pesos(remaining),
-          )}</strong>
-        </div>
-
-        <div class="card">
-          Status
-          <strong>${esc(
-            invoice.status,
-          )}</strong>
-        </div>
-      </div>
-
-      <section>
-        <h2>Connected records</h2>
-
-        ${connectedRecords}
-
-        <div class="actions">
-          <a class="button" href="/admin/invoices/export?id=${esc(invoice.id)}">Download PDF</a>
-          <a
-            href="/admin/activity?entity_type=invoices&entity_id=${esc(
-              invoice.id,
-            )}"
-          >
-            View invoice activity
-          </a>
-
-          ${canDeleteAdmin(user) && invoice.status !== "Void" && !invoice.archived_at ? `<a
-            class="button"
-            href="${route}?id=${esc(
-              invoice.id,
-            )}&void=1"
-          >
-            Void invoice
-          </a>` : ""}
-
-          ${canDeleteAdmin(user) && (invoice.status === "Draft" || invoice.status === "Void") && !invoice.archived_at ? `<a
-            class="button"
-            href="${route}?id=${esc(
-              invoice.id,
-            )}&archive=1"
-          >
-            Archive invoice
-          </a>` : ""}
-        </div>
-      </section>
+      ${invoiceDetailsCard({
+        invoice,
+        grand,
+        paid,
+        canVoid: canDeleteAdmin(user) && invoice.status !== "Void" && !invoice.archived_at,
+        canArchive: canDeleteAdmin(user) && (invoice.status === "Draft" || invoice.status === "Void") && !invoice.archived_at,
+      })}
 
       ${canMutateAdmin(user) ? issueForm(
         env,
@@ -1759,6 +1619,7 @@ async function detail(
       </section>
 
       ${canMutateAdmin(user) ? invoiceMessageSection(invoice, grand, paid) : ""}
+      </div>
 
     `,
     user.name, 200, {}, canMutateAdmin(user),
@@ -1781,12 +1642,12 @@ function invoiceMessageSection(invoice: RecordData, grand: number, paid: number)
     paid,
     dueDate: invoice.due_at,
   });
-  return `<section>
+  return `<section class="invoice-messages">
     <h2>Invoice Messages</h2>
     <p class="muted">Messages are personalized from this invoice. Review before sending. Copying a message does not change the invoice or record a payment.</p>
     ${messages.map(([key, title, body]) => {
       const messageId = `invoice-message-${String(invoice.id || "").replace(/[^\w-]/g, "")}-${key}`;
-      return `<details class="customer-notification">
+      return `<details class="customer-notification"${key === invoiceMessageFor(invoice.status) ? " open" : ""}>
         <summary>${esc(title)}</summary>
         <textarea id="${esc(messageId)}" readonly aria-label="${esc(title)} customer message" style="min-height:260px;white-space:pre-wrap">${esc(body)}</textarea>
         <div class="actions">${copyButton(messageId, `Copy ${title}`)}</div>
@@ -2243,7 +2104,7 @@ export async function list(
             <tr>
               <th>Date</th><th>Invoice no.</th><th>Name</th><th>Tracking no.</th>
               <th class="inv-num">KargoDoor charge</th><th class="inv-num">Transfer fee</th><th class="inv-num">Delivery fee</th>
-              <th class="inv-num">Total</th><th>Payment method</th>
+              <th class="inv-num">Total</th><th>Status</th><th>Payment method</th>
             </tr>
           </thead>
           <tbody>
@@ -2259,14 +2120,15 @@ export async function list(
                 <td class="inv-num">${esc(pesos(kargodoor))}</td>
                 <td class="inv-num">${esc(pesos(fee))}</td>
                 <td class="inv-num">${esc(pesos(row.delivery_charge))}</td>
-                <td class="inv-num"><strong>${esc(pesos(row.invoice_total))}</strong><small class="muted">${row.status === "Paid" ? "Paid" : `${esc(String(row.status))}${balance > 0 && row.status !== "Draft" ? ` · ${esc(pesos(balance))} due` : ""}`}</small></td>
+                <td class="inv-num"><strong>${esc(pesos(row.invoice_total))}</strong></td>
+                <td class="inv-tight"><span class="status-pill" data-k="${statusTones[String(row.status)] ?? "grey"}">${esc(row.status)}${balance > 0 && (row.status === "Unpaid" || row.status === "Partial") ? ` · ${esc(pesos(balance))} due` : ""}</span></td>
                 <td>${methods.length ? methods.map(esc).join("<br>") : '<span class="muted">Not paid yet</span>'}</td>
               </tr>`;
             }).join("")}
           </tbody>
         </table>
       </div>
-      <style>.invoice-list .inv-tight,.invoice-list .inv-num{white-space:nowrap}.invoice-list .inv-num{text-align:right;font-variant-numeric:tabular-nums}.invoice-list .inv-num small{display:block}.invoice-list td{vertical-align:top}.invoice-list tr.inv-row{cursor:pointer}.invoice-list tr.inv-row:hover td{background:#f1f7ff}</style>
+      <style>.invoice-list .inv-tight,.invoice-list .inv-num{white-space:nowrap}.invoice-list .inv-num{text-align:right;font-variant-numeric:tabular-nums}.invoice-list tr.inv-row{cursor:pointer}.invoice-list tr.inv-row:hover td{background:#f1f7ff}</style>
       <script src="/admin-row-link.js" defer></script>
     `
     : "<p>No matching invoices.</p>";
@@ -2276,7 +2138,7 @@ export async function list(
   const toBill = url.search ? "" : await shipmentsToBill(db, canMutateAdmin(user));
   return page(
     "Invoices & Payments",
-    `${proofsPanel}${toBill}
+    `${compactListCss}<div class="compact-list">${proofsPanel}${toBill}
       <section>
         <form
           method="get"
@@ -2300,16 +2162,8 @@ export async function list(
 
           <button>Search</button>
           <a href="${route}">Clear</a>
+          ${canMutateAdmin(user) ? `<a class="button list-add" href="${route}?new=1">Create invoice</a>` : ""}
         </form>
-
-        ${canMutateAdmin(user) ? `<div class="actions">
-          <a
-            class="button"
-            href="${route}?new=1"
-          >
-            Create invoice
-          </a>
-        </div>` : ""}
       </section>
 
       <section>
@@ -2336,6 +2190,7 @@ export async function list(
           }
         </div>
       </section>
+      </div>
     `,
     user.name, 200, {}, canMutateAdmin(user),
   );

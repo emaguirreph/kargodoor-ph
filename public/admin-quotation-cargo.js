@@ -433,6 +433,8 @@
           if (!response.ok) {
             throw new Error(body.error || "Unable to calculate.");
           }
+          // The freight type changed while this price was loading: it no longer applies.
+          if (freight.value !== payload.freightType) return;
 
           if (freight.value === "Sea Freight") {
             renderSea(body);
@@ -552,8 +554,9 @@
       const sea = number(form.querySelector("[data-sea-system]")?.textContent);
       const air = number(form.querySelector("[data-air-system]")?.textContent);
       const freightType = form.querySelector('select[name="freight_type"]')?.value;
+      // A container has no calculated price: until the all-in rate is typed there is nothing to show.
       const manualRate = form.querySelector('[name="manual_rate"]')?.value.trim();
-      if (freightType === "Full Container" && manualRate) return Number(manualRate);
+      if (freightType === "Full Container") return manualRate ? Number(manualRate) : NaN;
       return freightType === "Air Freight" ? air : sea || air;
     };
     // Same rule as the server (special-discount.ts): % of the fee without the ₱30 transfer fee, rounded to a whole peso.
@@ -597,6 +600,7 @@
       put("margin", customerPays ? `${((gross / customerPays) * 100).toFixed(2)}%` : "—");
     };
     form.addEventListener("input", update);
+    form.addEventListener("change", update);
     // Do not observe the whole form: update() changes the profit display,
     // which otherwise triggers the observer again and freezes the page.
     [form.querySelector("[data-sea-pricing]"), form.querySelector("[data-air-pricing]")]
@@ -767,7 +771,8 @@ Service Coverage: Origin Warehouse > Manila Customs Clearance > KargoDoor Metro 
 (() => {
   document.querySelectorAll("[data-cargo-details]").forEach((section) => {
     const form = section.closest("form");
-    const freight = section.querySelector('select[name="freight_type"]');
+    // On Add quotation the freight type has already moved to its own section, so look in the whole form.
+    const freight = form?.querySelector('select[name="freight_type"]');
     const item = section.querySelector('select[name="item"]');
     const cbm = section.querySelector('[name="cbm"]');
     const weight = section.querySelector('[name="weight"]');
@@ -775,28 +780,18 @@ Service Coverage: Origin Warehouse > Manila Customs Clearance > KargoDoor Metro 
     if (!form || !freight || !item) return;
     const fclMode = new URLSearchParams(location.search).get("fcl") === "1";
     const savedFullContainer = form.querySelector("[data-sea-pricing-method]")?.textContent?.trim() === "Manual full-container all-in rate";
-    if ((fclMode || savedFullContainer) && ![...freight.options].some((option) => option.value === "Full Container")) freight.add(new Option("Full Container", "Full Container"));
-    if (fclMode) freight.value = "Full Container";
+    if (![...freight.options].some((option) => option.value === "Full Container")) freight.add(new Option("Full Container", "Full Container"));
     if (savedFullContainer) freight.value = "Full Container";
-    if (fclMode) {
-      document.title = "FCL Quotation | KargoDoor Admin";
-      const heading = form.closest("section")?.querySelector("h2");
-      if (heading) heading.textContent = "Create FCL quotation";
-      ["item", "cbm", "weight", "units", "override_amount", "override_reason"].forEach((name) => form.querySelector(`[name="${name}"]`)?.closest("label")?.toggleAttribute("hidden", true));
-      form.querySelector("[data-sea-pricing]")?.toggleAttribute("hidden", true);
-      form.querySelector("[data-air-pricing]")?.toggleAttribute("hidden", true);
-      form.querySelector("[data-cbm-converter]")?.toggleAttribute("hidden", true);
-    }
     const compact = form.hasAttribute("data-compact-quotation");
     const fields = document.createElement(compact ? "div" : "section");
     fields.className = compact ? "shipment-card" : "wide";
     fields.dataset.fullContainerFields = "";
-    fields.innerHTML = '<h3>FULL CONTAINER DETAILS</h3><div class="grid"><label>Container size<select name="container_size"><option>20 ft</option><option>40 ft</option><option>40 ft HQ</option></select></label><label>Number of containers<input name="container_quantity" type="number" min="1" step="1" value="1"></label><label>All-in rate (PHP)<input name="manual_rate" type="number" min="0" step=".01"></label></div><p class="muted">Full-container quotes use a manual all-in rate. CBM and package measurements are not required.</p>';
+    fields.innerHTML = '<h3>FULL CONTAINER DETAILS</h3><div class="grid"><label>Container size<select name="container_size"><option>20 ft</option><option>40 ft</option><option>40 ft HQ</option></select></label><label>Number of containers<input name="container_quantity" type="number" min="1" step="1" value="1"></label><label>All-in rate, total (PHP)<input name="manual_rate" type="number" min="0" step=".01"><small>For more than one container, type the total for all of them.</small></label></div><p class="muted">Full-container quotes use a manual all-in rate. CBM and package measurements are not required.</p>';
     const containerSize = fields.querySelector('[name="container_size"]');
     const containerQuantity = fields.querySelector('[name="container_quantity"]');
     const manualRate = fields.querySelector('[name="manual_rate"]');
     if (containerSize && converter?.dataset.containerSize) containerSize.value = converter.dataset.containerSize;
-    if (containerQuantity && converter?.dataset.containerQuantity) containerQuantity.value = converter.dataset.containerQuantity;
+    if (containerQuantity && Number(converter?.dataset.containerQuantity) >= 1) containerQuantity.value = converter.dataset.containerQuantity;
     if (manualRate && savedFullContainer) manualRate.value = form.querySelector("[data-sea-system]")?.textContent?.trim() || "";
     section.after(fields);
     const setFieldVisibility = (field, visible) => {
@@ -818,6 +813,12 @@ Service Coverage: Origin Warehouse > Manila Customs Clearance > KargoDoor Metro 
       [containerSize, containerQuantity, manualRate].forEach((field) => {
         if (field) field.disabled = !full;
       });
+      if (!compact) {
+        if (manualRate) manualRate.required = full;
+        setFieldVisibility(item, !full);
+        const heading = form.closest("section")?.querySelector("h2");
+        if (heading) heading.textContent = full ? "Create FCL quotation" : "Create quotation";
+      }
       const calculateButton = form.querySelector("[data-quotation-calculate]");
       setNodeVisibility(calculateButton, !full);
       setNodeVisibility(form.querySelector("p.wide.muted"), !full);
@@ -829,17 +830,26 @@ Service Coverage: Origin Warehouse > Manila Customs Clearance > KargoDoor Metro 
         if (weight) { weight.value = "0"; weight.required = false; }
         setFieldVisibility(cbm, false);
         setFieldVisibility(weight, false);
-        section.querySelectorAll(".cbm-converter").forEach((node) => { node.hidden = true; node.style.display = "none"; });
+        setNodeVisibility(converter, false);
       } else {
         if (cbm) cbm.required = true;
         if (weight) weight.required = true;
         setFieldVisibility(cbm, true);
         setFieldVisibility(weight, true);
-        section.querySelectorAll(".cbm-converter").forEach((node) => { node.hidden = false; node.style.display = ""; });
+        setNodeVisibility(converter, true);
       }
     };
     freight.addEventListener("change", sync);
-    sync();
+    if (fclMode) {
+      // The change event lets every part of the form (items, price panels, Ni Hao cost) switch to a container quote.
+      document.title = "FCL Quotation | KargoDoor Admin";
+      freight.value = "Full Container";
+      freight.dispatchEvent(new Event("change", { bubbles: true }));
+    } else {
+      sync();
+      // The all-in rate field was just added, so the profit box has to be worked out again.
+      form.dispatchEvent(new Event("change"));
+    }
   });
 })();
 
