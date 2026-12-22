@@ -177,8 +177,10 @@ export async function readAttention(db: D1Database) {
   // Only things waiting on us to act. New leads already have their own red
   // number next to Leads, and shipments at Malabon show in the Shipments
   // pipeline below, so they are not counted here.
-  const total = simple.unbilled.results.length + collections.length + niHaoDue.length + referrals.length + followups.length;
-  return { today, summary, unpaid, collections, simple, niHaoDue, referrals, followups, total, niHaoExpenseCategory };
+  const { readyToBill } = await import("./finance-summary");
+  const toBill = simple.unbilled.results.filter(readyToBill);
+  const total = toBill.length + collections.length + niHaoDue.length + referrals.length + followups.length;
+  return { today, summary, unpaid, collections, simple, toBill, niHaoDue, referrals, followups, total, niHaoExpenseCategory };
 }
 
 export async function dashboard(
@@ -190,7 +192,7 @@ export async function dashboard(
   referralPaid = false,
   meetingSaved = "",
 ) {
-  const { today, summary, unpaid, collections, simple, niHaoDue, referrals, followups, niHaoExpenseCategory } = await readAttention(db);
+  const { today, summary, unpaid, collections, simple, toBill, niHaoDue, referrals, followups, niHaoExpenseCategory } = await readAttention(db);
   void today;
   const { financePesos } = await import("./finance-summary");
   const { referralPayForm, nth } = await import("./partner-split");
@@ -265,19 +267,19 @@ export async function dashboard(
   const niHaoTotal = niHaoDue.reduce((sum, item) => sum + BigInt(item.nihao_cost ?? "0"), BigInt(0));
   const referralTotal = referrals.reduce((sum, item) => sum + item.commission, 0);
 
-  const allDrafted = simple.unbilled.results.every((item) => item.draft_invoice_id);
+  const allDrafted = toBill.every((item) => item.draft_invoice_id);
 
   type Attention = { show: boolean; n: number; label: string; amount?: string; detail: string; href: string; warn?: boolean; rows?: string; id: string };
   const attention: Attention[] = [
     {
-      show: simple.unbilled.results.length > 0,
-      n: simple.unbilled.results.length,
+      show: toBill.length > 0,
+      n: toBill.length,
       id: "attention-bill",
-      label: `Send ${plural(simple.unbilled.results.length, "shipment bill", "shipment bills")}`,
-      amount: financePesos(simple.unbilledTotal),
-      detail: allDrafted ? "Draft invoices ready. Check and send." : "Not sent to the customer yet.",
+      label: `Send ${plural(toBill.length, "shipment bill", "shipment bills")}`,
+      amount: financePesos(toBill.reduce((sum, item) => sum + BigInt(item.amount), BigInt(0))),
+      detail: allDrafted ? "At Malabon. Draft invoices ready, check and send." : "At Malabon, not billed yet.",
       href: "/admin/invoices#to-bill",
-      rows: table(simple.unbilled.results.map((item) => row([
+      rows: table(toBill.map((item) => row([
         shipmentLink(String(item.id), item.tracking_number ? String(item.tracking_number) : null),
         esc(item.full_name),
         `<span class="finance-number">${esc(financePesos(BigInt(String(item.amount ?? "0"))))}</span>`,

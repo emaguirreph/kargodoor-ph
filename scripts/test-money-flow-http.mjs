@@ -277,6 +277,8 @@ try {
   assert.equal(response.status, 303, await response.text());
   const sid2 = new URL(response.headers.get("location"), origin).searchParams.get("id");
   assert.equal(sqlRows(`SELECT COUNT(*) AS n FROM invoices WHERE shipment_id='${sid2}'`)[0].n, 0, "not ready to bill yet, so no Draft");
+  html = await (await get("/admin/invoices")).text();
+  assert.ok(html.includes("Nothing at Malabon to bill right now.") && html.includes("On the way: 1 shipment, ₱600.00"), "cargo in China is not on the to-bill list yet");
   html = await (await get(`/admin/shipments?id=${sid2}&edit=1`)).text();
   assert.ok(html.includes("Customer payment") && html.includes('form="customer-payment-form" name="amount"') && html.includes('value="600.00"'));
   response = await post("/admin/shipments", { csrf: token(html), action: "customer_paid", id: sid2, amount: "600", payment_method: "Cash", payment_date: "2026-11-02", reference_number: "", notes: "" });

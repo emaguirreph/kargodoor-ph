@@ -28,29 +28,39 @@ export async function readNiHaoDue(db: D1Database) {
     .all<NiHaoDue>()).results;
 }
 
-function listSection(id: string, title: string, total: string, headings: string[], rows: string[][], note: string) {
+function listSection(id: string, title: string, total: string, headings: string[], rows: string[][], note: string, extra = "") {
   return `<section id="${id}"><h2>${title} <span class="todo-total">Total: ${esc(total)}</span></h2>
-    <div class="table"><table class="todo-list"><thead><tr>${headings.map((heading, i) => `<th${i === headings.length - 2 ? ' class="todo-num"' : ""}>${heading}</th>`).join("")}</tr></thead>
-    <tbody>${rows.map((row) => `<tr>${row.map((cell, i) => `<td${i === row.length - 2 ? ' class="todo-num"' : ""}>${cell}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
-    <p class="muted">${note}</p>
-    <style>.todo-total{font-size:1.06rem;margin-left:8px;color:#0b1f45}.todo-list .todo-num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+    ${rows.length ? `<div class="table"><table class="todo-list"><thead><tr>${headings.map((heading, i) => `<th${i === headings.length - 2 ? ' class="todo-num"' : ""}>${heading}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map((row) => `<tr>${row.map((cell, i) => `<td${i === row.length - 2 ? ' class="todo-num"' : ""}>${cell}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : ""}
+    <p class="muted">${note}</p>${extra}
+    <style>.todo-later{margin-top:8px}.todo-later>summary{cursor:pointer;color:#003b9f;font-weight:700;padding:6px 0}.todo-total{font-size:1.06rem;margin-left:8px;color:#0b1f45}.todo-list .todo-num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 @media(max-width:620px){.table table.todo-list{min-width:0!important}.todo-list thead{display:none}.todo-list tr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:12px;border-bottom:1px solid #d5e4ed}.todo-list td{display:block;min-width:0;padding:0;border:0}.todo-list td:nth-child(2){flex:1 1 40%}.todo-list td:last-child{margin-left:auto}}</style></section>`;
 }
 
 const shipmentLink = (id: unknown, tracking: unknown) => `<a href="/admin/shipments?id=${encodeURIComponent(String(id))}">${esc(tracking || "No tracking yet")}</a>`;
 
-/** Active shipments without an issued invoice; empty when there are none. */
+/**
+ * Shipments at Malabon without an issued invoice. Cargo still on the way is
+ * folded below, since customers are billed only once it reaches Malabon.
+ * Empty when every shipment is billed.
+ */
 export async function shipmentsToBill(db: D1Database, canWrite: boolean) {
-  const { readUnbilledShipments, financePesos } = await import("./finance-summary");
+  const { readUnbilledShipments, readyToBill, financePesos } = await import("./finance-summary");
   const { results } = await readUnbilledShipments(db);
   if (!results.length) return "";
-  const total = results.reduce((sum, row) => sum + BigInt(row.amount), BigInt(0));
-  return listSection("to-bill", "Shipments to Bill", financePesos(total), ["Tracking", "Customer", "Status", "Invoice", "Shipping + delivery", ""], results.map((row) => [
+  const ready = results.filter(readyToBill);
+  const onTheWay = results.filter((row) => !readyToBill(row));
+  const total = (rows: typeof results) => financePesos(rows.reduce((sum, row) => sum + BigInt(row.amount), BigInt(0)));
+  const later = onTheWay.length ? `<details class="todo-later"><summary>On the way: ${onTheWay.length} ${onTheWay.length === 1 ? "shipment" : "shipments"}, ${esc(total(onTheWay))}. Bill when at Malabon.</summary>
+    <div class="table"><table class="todo-list"><tbody>${onTheWay.map((row) => `<tr><td>${shipmentLink(row.id, row.tracking_number)}</td><td>${esc(row.full_name)}</td><td>${esc(row.status)}</td><td class="todo-num"><strong>${esc(financePesos(BigInt(row.amount)))}</strong></td></tr>`).join("")}</tbody></table></div></details>` : "";
+  const readyRows = ready.map((row) => [
     shipmentLink(row.id, row.tracking_number), esc(row.full_name), esc(row.status), row.draft_invoice_id ? "Draft (not issued)" : "None",
     `<strong>${esc(financePesos(BigInt(row.amount)))}</strong>`,
     row.draft_invoice_id ? `<a href="/admin/invoices?id=${encodeURIComponent(row.draft_invoice_id)}">Issue invoice</a>`
       : canWrite ? `<a href="/admin/invoices?new=1&amp;shipment_id=${encodeURIComponent(row.id)}">Create invoice</a>` : "",
-  ]), "Active shipments without an issued invoice.");
+  ]);
+  return listSection("to-bill", "Shipments to Bill", total(ready), ["Tracking", "Customer", "Status", "Invoice", "Shipping + delivery", ""], readyRows,
+    ready.length ? "At Malabon, no issued invoice yet." : "Nothing at Malabon to bill right now.", later);
 }
 
 /** Active shipments whose Ni Hao cost is not paid yet; empty when there are none. */
