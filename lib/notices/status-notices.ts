@@ -230,6 +230,21 @@ export async function runStatusNotices(db: D1Database, sendEmail: SendEmail, sen
   return result;
 }
 
+export type ManualUpdate = { stage: StatusStage; number: string | null; hold: string | null; whatsapp: string; sms: string };
+
+/** Ready-to-send WhatsApp message and text for a shipment at a texted stage, or null at any other stage. */
+export async function manualUpdate(db: D1Database, shipmentId: string): Promise<ManualUpdate | null> {
+  const row = await readShipment(db, shipmentId);
+  if (!row || row.archived_at) return null;
+  const stage = notificationKeyFor(row.status, row.service_type);
+  if (!isStatusStage(stage) || !smsStages.includes(stage)) return null;
+  const { input, hold } = await noticeInput(db, row);
+  const number = smsNumber(row.mobile);
+  if (stage === "malabon-warehouse" && hold) return { stage, number, hold, whatsapp: "", sms: "" };
+  const emailed = (await shipmentNotices(db, shipmentId))?.some((notice) => notice.stage === stage && notice.email_status === "sent") ?? false;
+  return { stage, number, hold: null, whatsapp: statusEmail(stage, input).text, sms: statusSms(stage, input, emailed) ?? "" };
+}
+
 /** Everything recorded for one shipment, in journey order. Null before migration 0058. */
 export async function shipmentNotices(db: D1Database, shipmentId: string): Promise<NoticeRow[] | null> {
   try {
