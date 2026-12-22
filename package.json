@@ -23,6 +23,7 @@
     "test:email-verification": "node scripts/test-email-verification.mjs",
     "test:fb-posts": "esbuild tests/fb-posts.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/fb-posts.test.mjs --log-level=warning && node --test .admin-local/fb-posts.test.mjs",
     "test:shipment-view": "esbuild tests/admin/shipment-view.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/shipment-view.test.mjs --log-level=warning && node --test .admin-local/shipment-view.test.mjs",
+    "test:status-notices": "esbuild tests/status-notices.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/status-notices.test.mjs --log-level=warning && node --test .admin-local/status-notices.test.mjs",
     "test:nihao-upload": "esbuild tests/admin/nihao-upload.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/nihao-upload.test.mjs --log-level=warning && node --test .admin-local/nihao-upload.test.mjs",
     "test:lead-followups": "esbuild tests/admin/lead-followups.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/lead-followups.test.mjs --log-level=warning && node --test .admin-local/lead-followups.test.mjs",
     "test:messenger": "esbuild tests/messenger-keywords.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/messenger-keywords.test.mjs --log-level=warning && node --test .admin-local/messenger-keywords.test.mjs",
