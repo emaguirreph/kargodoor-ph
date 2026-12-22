@@ -281,16 +281,19 @@ export async function dashboard(
   const niHaoTotal = niHaoDue.reduce((sum, item) => sum + BigInt(item.nihao_cost ?? "0"), BigInt(0));
   const referralTotal = referrals.reduce((sum, item) => sum + item.commission, 0);
 
-  type Attention = { show: boolean; n: number; label: string; detail: string; href: string; action: string; warn?: boolean; rows?: string; id?: string };
+  // The Draft filter shows the whole list only when every shipment to bill already has its draft.
+  const allDrafted = simple.unbilled.results.every((item) => item.draft_invoice_id);
+
+  type Attention = { show: boolean; n: number; label: string; amount?: string; detail: string; href: string; warn?: boolean; rows?: string; id: string };
   const attention: Attention[] = [
     {
       show: simple.unbilled.results.length > 0,
       n: simple.unbilled.results.length,
       id: "attention-bill",
-      label: `${plural(simple.unbilled.results.length, "shipment", "shipments")} to bill · ${financePesos(simple.unbilledTotal)}`,
-      detail: "Not sent to the customer yet. Check the draft invoice and send it.",
-      href: "/admin/invoices",
-      action: "Open",
+      label: `Send ${plural(simple.unbilled.results.length, "shipment bill", "shipment bills")}`,
+      amount: financePesos(simple.unbilledTotal),
+      detail: allDrafted ? "Draft invoices ready. Check and send." : "Not sent to the customer yet.",
+      href: allDrafted ? "/admin/invoices?status=Draft" : "/admin/invoices",
       rows: table(simple.unbilled.results.map((item) => row([
         shipmentLink(String(item.id), item.tracking_number ? String(item.tracking_number) : null),
         esc(item.full_name),
@@ -304,11 +307,11 @@ export async function dashboard(
       show: collections.length > 0,
       n: collections.length,
       id: "attention-collections",
-      label: `${plural(collections.length, "invoice", "invoices")} past due · ${financePesos(BigInt(unpaid.amount))}`,
+      label: `${plural(collections.length, "invoice", "invoices")} past due`,
+      amount: financePesos(BigInt(unpaid.amount)),
       detail: "Follow up with the customer.",
       warn: true,
       href: "/admin/invoices",
-      action: "Open",
       rows: table(collections.map((item) => row([
         `<a href="/admin/invoices?id=${encodeURIComponent(item.id)}">${esc(item.invoice_number)}</a>`,
         esc(item.full_name || "—"),
@@ -321,11 +324,11 @@ export async function dashboard(
       show: niHaoDue.length > 0,
       n: niHaoDue.length,
       id: "attention-nihao",
-      label: `Ni Hao to pay · ${financePesos(niHaoTotal)}`,
-      detail: "Pay Ni Hao, then Mark Ni Hao paid. Add the transfer fee there too.",
+      label: "Pay Ni Hao",
+      amount: financePesos(niHaoTotal),
+      detail: "Then tap Mark Ni Hao paid. Add the transfer fee there too.",
       warn: true,
-      href: "/admin/shipments",
-      action: "Open",
+      href: "/admin/shipments?nihao=Unpaid",
       rows: table(niHaoDue.map((item) => row([
         shipmentLink(item.id, item.tracking_number),
         esc(item.full_name),
@@ -337,10 +340,10 @@ export async function dashboard(
       show: referrals.length > 0,
       n: referrals.length,
       id: "attention-referrals",
-      label: `Referrals to pay · ${pesos(referralTotal)}`,
+      label: "Pay referrals",
+      amount: pesos(referralTotal),
       detail: "Customer paid in full and Ni Hao is paid. Send the friend their 10%, then tap Paid.",
       href: "/admin/finance/ledger?view=split",
-      action: "Open",
       rows: table(referrals.map((item) => row([
         `${esc(item.referrerName || item.referralCode || "Friend")}${item.referralCode && item.referrerName ? ` <span class="muted">${esc(item.referralCode)}</span>` : ""}`,
         `${shipmentLink(item.id, item.tracking)} · ${esc(nth(item.number))} of 3`,
@@ -354,31 +357,21 @@ export async function dashboard(
       show: followups.length > 0,
       n: followups.length,
       id: "attention-followups",
-      label: `${plural(followups.length, "lead follow-up", "lead follow-ups")} due today`,
+      label: followups.length === 1 ? "Lead follow-up due" : "Lead follow-ups due",
       detail: "Message ready on the Leads page. Send it from WhatsApp or Messenger, then tap Sent.",
       href: "/admin/leads#followups",
-      action: "Open",
     },
   ].filter((item) => item.show);
 
-  const pipeline = [
-    { label: "Waiting in China", statuses: ["Awaiting Supplier Dispatch", "Pending Warehouse Receipt", "China Warehouse", "Received at Warehouse", "China Port"] },
-    { label: "On the way", statuses: ["Sea Transit", "Air Transit", "In Transit"] },
-    { label: "Arrived in PH", statuses: ["Manila Port", "Gatepass", "Arrived in Philippines"] },
-    { label: "At Malabon", statuses: ["Malabon Warehouse", "Ready for Release"] },
-    { label: "Delivered", statuses: ["Delivered"] },
-  ].map((stage) => {
-    const parts = stage.statuses
-      .map((status) => ({ status, n: statusCounts.get(status) ?? 0 }))
-      .filter((part) => part.n > 0);
-    return {
-      label: stage.label,
-      total: parts.reduce((sum, part) => sum + part.n, 0),
-      parts,
-      href: statusLink(parts[0]?.status ?? stage.statuses[0]),
-    };
-  });
-
+  // Every stage always shows, even at 0 (Em, 2026-12-22). China Customs is not a
+  // status shipments can be saved with yet, so it stays 0 until it is added.
+  const stages = [
+    "Awaiting Supplier Dispatch", "China Warehouse", "China Port", "China Customs", "Sea Transit",
+    "Air Transit", "Manila Port", "Gatepass", "Malabon Warehouse", "Delivered",
+  ];
+  // Old statuses still on a shipment get their own box, so no shipment goes missing from the counts.
+  const pipeline = [...stages, ...[...statusCounts.keys()].filter((status) => !stages.includes(status))]
+    .map((status) => ({ status, n: statusCounts.get(status) ?? 0 }));
 
   return page(
     "Dashboard",
@@ -389,59 +382,60 @@ export async function dashboard(
         .dashboard-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
         .dashboard-actions .button{white-space:nowrap}
         ${MEETINGS_CSS}
-        .dashboard-panel{background:#fff;border:1px solid #dbe5ec;border-radius:12px;padding:20px;min-width:0;margin-bottom:16px}
-        .dashboard-panel-header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px}
+        html body .admin-content>section.dashboard-panel{--sec-bg:#fff;border:1px solid #dbe5ec;border-radius:14px;padding:18px 20px;min-width:0;margin-bottom:16px}
+        .dashboard-panel-header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:12px}
         .dashboard-panel-header h2{margin:0}
         .dashboard-panel .panel-link{white-space:nowrap;font-weight:600}
         .dashboard-panel .table{margin-top:14px}
         .dashboard-panel table{margin-bottom:0}
         .dashboard-panel th,.dashboard-panel td{vertical-align:middle}
         .status-pill{display:inline-block;border-radius:999px;padding:3px 8px;background:#eef4f8;font-size:.78rem;white-space:nowrap}
-        .dashboard-attention{padding:16px 20px}
-        .dashboard-attention .dashboard-panel-header{margin-bottom:10px}
-        .attention-list{list-style:none;margin:0;padding:0;display:grid;gap:4px}
-        .attention-list>li{border-radius:8px;border-left:3px solid #1356c9;background:#f8fbfd;min-width:0}
-        .attention-list>li.attention-warn{border-left-color:#c62828;background:#fff6f6}
-        .attention-list>li>a,.attention-list summary{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:8px;color:#0b1f45;text-decoration:none;min-width:0;cursor:pointer;list-style:none}
-        .attention-list summary::-webkit-details-marker{display:none}
-        .attention-list>li>a:hover,.attention-list summary:hover{background:#eef4ff}
-        .attention-list>li.attention-warn>a:hover,.attention-list li.attention-warn summary:hover{background:#ffecec}
-        .attention-n{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 7px;border-radius:999px;background:#1356c9;color:#fff;font-size:.8rem;font-weight:800}
-        .attention-warn .attention-n{background:#e5383b}
+        .attention-list{list-style:none;margin:0;padding:0}
+        .attention-list>li{position:relative;border-bottom:1px solid #e6edf4;min-width:0}
+        .attention-list>li:last-child{border-bottom:0}
+        .attention-head{display:flex;align-items:center;gap:10px;padding:12px 84px 12px 4px;color:#0b1f45;min-width:0;list-style:none}
+        summary.attention-head{cursor:pointer}
+        .attention-head::-webkit-details-marker{display:none}
+        summary.attention-head:hover{background:#f6f9ff}
+        .attention-text{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;min-width:0}
+        .attention-text .finance-number{white-space:nowrap}
+        .attention-n{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:24px;padding:0 7px;border-radius:999px;background:#1356c9;color:#fff;font-size:.8rem;font-weight:800}
+        .attention-warn .attention-n{background:#c62828}
         .attention-list details .when-open,.attention-list details[open] .when-closed{display:none}
         .attention-list details[open] .when-open{display:inline}
-        .attention-list .table{margin:0 12px 8px}
+        .attention-list .table{margin:0 0 12px}
         .attention-table td{padding:8px;vertical-align:middle;background:transparent!important}
         .attention-table td:last-child{text-align:right;white-space:nowrap}
         .attention-act{font-weight:700}
         .referral-pay{display:inline-flex;gap:6px;align-items:center;margin:0}
         .referral-pay select{width:auto;margin:0;padding:5px 8px}
         .referral-pay button{padding:6px 14px}
-        .attention-list strong{flex:0 0 auto;font-size:.95rem}
-        .attention-detail{flex:1 1 auto;min-width:0;color:#64748b;font-size:.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-        .attention-go{flex:0 0 auto;margin-left:auto;color:#1356c9;font-weight:700;font-size:.85rem;white-space:nowrap}
+        .attention-list strong{font-size:1rem}
+        .attention-detail{color:#5b6b80;font-size:.88rem}
+        .attention-toggle{color:#1356c9;font-weight:700;font-size:.85rem;white-space:nowrap}
+        .attention-go{position:absolute;top:6px;right:0;display:inline-flex;align-items:center;min-height:40px;padding:0 6px;font-weight:700;font-size:.95rem;text-decoration:none;white-space:nowrap}
+        .attention-go:hover{text-decoration:underline}
         .money-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
         .money-card{border:1px solid #dbe5ec;border-top:4px solid #1356c9;border-radius:10px;padding:14px 16px;min-width:0}
         .money-card.money-have{border-top-color:#2e7d32}
         .money-card.money-out{border-top-color:#c62828}
         .money-card span{display:block;color:#64748b;font-size:.88rem}
         .money-card strong{display:block;color:#154876;font-size:1.5rem;line-height:1.2;margin-top:4px;overflow-wrap:anywhere}
-        .dashboard-pipeline{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
-        .pipeline-stage{display:block;background:#fff;border:1px solid #dbe5ec;border-radius:12px;padding:14px;min-width:0;text-decoration:none;color:inherit}
+        .dashboard-pipeline{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+        .pipeline-stage{display:block;background:#f3f7ff;border:1px solid transparent;border-radius:10px;padding:12px 8px;min-width:0;text-align:center;text-decoration:none;color:inherit}
         .pipeline-stage:hover{border-color:#1356c9}
-        .pipeline-stage span{display:block;color:#64748b;font-size:.88rem;margin-bottom:6px}
-        .pipeline-stage strong{display:block;color:#154876;font-size:1.5rem;line-height:1.1}
-        .pipeline-stage small{display:block;color:#64748b;margin-top:6px;font-size:.78rem}
-        @media(max-width:1000px){.dashboard-pipeline{grid-template-columns:repeat(3,minmax(0,1fr))}}
+        .pipeline-stage strong{display:block;color:#0b1f45;font-size:1.5rem;line-height:1.2}
+        .pipeline-stage span{display:block;color:#5b6b80;font-size:.88rem}
+        .pipeline-stage.is-empty strong{color:#7c8aa0}
+        .pipeline-hint{margin:10px 0 0;font-size:.88rem}
         @media(max-width:760px){
           .dashboard-topbar{flex-direction:column;align-items:stretch}
           .dashboard-actions{justify-content:flex-start}
           .money-cards{grid-template-columns:1fr}
           .dashboard-pipeline{grid-template-columns:1fr 1fr}
-          .attention-detail{display:none}
-          .attention-list strong{flex:1 1 auto;white-space:normal}
+          .attention-head{align-items:flex-start}
+          .attention-detail{flex-basis:100%}
         }
-        @media(max-width:480px){.dashboard-pipeline{grid-template-columns:1fr}}
       </style>
 
       <div class="dashboard-topbar">
@@ -457,28 +451,26 @@ export async function dashboard(
       </div>
 
 
-      <section class="dashboard-panel dashboard-attention">
+      <section class="dashboard-panel" id="attention">
         <div class="dashboard-panel-header">
-          <h2>Needs Attention</h2>
+          <h2>${attention.length ? `Today: ${plural(attention.length, "thing", "things")} to do` : "Today"}</h2>
         </div>
         ${referralPaid ? '<p class="notice" role="status">Referral paid and saved to Expenses.</p>' : ""}
         ${
           attention.length
             ? `<ul class="attention-list">${attention
                 .map((item) => {
-                  const head = `<span class="attention-n">${item.n}</span><strong>${esc(item.label)}</strong><span class="attention-detail">${esc(item.detail)}</span>`;
-                  return `<li class="${item.warn ? "attention-warn" : ""}"${item.id ? ` id="${item.id}"` : ""}>${
+                  const head = `<span class="attention-n">${item.n}</span><span class="attention-text"><strong>${esc(item.label)}</strong>${item.amount ? `<span class="finance-number">${esc(item.amount)}</span>` : ""}<span class="attention-detail">${esc(item.detail)}</span>`;
+                  return `<li class="${item.warn ? "attention-warn" : ""}" id="${item.id}">${
                     item.rows
-                      ? `<details${item.id === "attention-referrals" && referralPaid ? " open" : ""}><summary title="${esc(item.detail)}">${head}<span class="attention-go"><span class="when-closed">Show ▾</span><span class="when-open">Hide ▴</span></span></summary>${item.rows}</details>`
-                      : `<a href="${esc(item.href)}" title="${esc(item.detail)}">${head}<span class="attention-go">${esc(item.action)} ›</span></a>`
-                  }</li>`;
+                      ? `<details${item.id === "attention-referrals" && referralPaid ? " open" : ""}><summary class="attention-head">${head}<span class="attention-toggle"><span class="when-closed">Show list ▾</span><span class="when-open">Hide list ▴</span></span></span></summary>${item.rows}</details>`
+                      : `<div class="attention-head">${head}</span></div>`
+                  }<a class="attention-go" href="${esc(item.href)}" aria-label="Open: ${esc(item.label)}">Open ›</a></li>`;
                 })
                 .join("")}</ul>`
             : `<p class="muted">All caught up. Nothing needs action right now.</p>`
         }
       </section>
-
-      ${meetings ? meetingsPanel(meetings, csrf, canWrite, meetingSaved) : '<section class="dashboard-panel" id="meetings"><h2>Meetings</h2><p class="muted">Meetings is almost ready: the database update (migration 0051) still needs to be applied.</p></section>'}
 
       <section class="dashboard-panel dashboard-money">
         <div class="dashboard-panel-header">
@@ -511,14 +503,14 @@ export async function dashboard(
           ${pipeline
             .map(
               (stage) => `
-                <a class="pipeline-stage" href="${esc(stage.href)}">
-                  <span>${esc(stage.label)}</span>
-                  <strong>${esc(stage.total)}</strong>
-                  <small>${stage.parts.length ? esc(stage.parts.map((part) => `${part.n} ${part.status}`).join(" · ")) : "None"}</small>
+                <a class="pipeline-stage${stage.n ? "" : " is-empty"}" href="${esc(statusLink(stage.status))}">
+                  <strong>${stage.n}</strong>
+                  <span>${esc(stage.status)}</span>
                 </a>`,
             )
             .join("")}
         </div>
+        <p class="muted pipeline-hint">Click a stage to see its shipments.</p>
 
         ${
           recent.length
@@ -552,6 +544,8 @@ export async function dashboard(
             : `<p class="muted">No shipments yet.</p>`
         }
       </section>
+
+      ${meetings ? meetingsPanel(meetings, csrf, canWrite, meetingSaved) : '<section class="dashboard-panel" id="meetings"><h2>Meetings</h2><p class="muted">Meetings is almost ready: the database update (migration 0051) still needs to be applied.</p></section>'}
     `,
     user.name,
     200,

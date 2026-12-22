@@ -751,8 +751,13 @@ test("dashboard attention and shared follow-up note preserve role boundaries", a
   assert.match(html, /\+ Set a meeting/);
   assert.doesNotMatch(html, /Team note/);
   assert.doesNotMatch(html, /\+ Create Invoice|Record Payment/);
-  assert.match(html, /Needs Attention/);
+  assert.match(html, /<h2>Today<\/h2>/);
   assert.match(html, /All caught up/);
+  // Every stage shows even at 0, each linking to the filtered Shipments list.
+  for (const stage of ["Awaiting Supplier Dispatch", "China Warehouse", "China Port", "China Customs", "Sea Transit", "Air Transit", "Manila Port", "Gatepass", "Malabon Warehouse", "Delivered"])
+    assert.match(html, new RegExp(`href="/admin/shipments\\?status=${encodeURIComponent(stage)}">\\s*<strong>0</strong>\\s*<span>${stage}</span>`));
+  // Mockup order: Today, Money, Shipments, Meetings.
+  assert.deepEqual([...html.matchAll(/<h2>(Today|Money|Shipments|Meetings)/g)].map((m) => m[1]), ["Today", "Money", "Shipments", "Meetings"]);
   assert.match(html, /href="\/admin\/quotations\?new=1"/);
   const customerId = await saveRecord(db, "customers", customer, user, "", "");
   const shipmentId = await saveRecord(db, "shipments", shipment(customerId), user, "", "");
@@ -771,7 +776,7 @@ test("dashboard attention and shared follow-up note preserve role boundaries", a
   assert.match(html, /<th>Customer paid<\/th>/);
   assert.match(html, /<th>Ni Hao paid<\/th>/);
   assert.match(html, /data-k="orange">Partly paid/);
-  assert.match(html, /1 invoice past due · ₱750\.00/);
+  assert.match(html, /1 invoice past due<\/strong><span class="finance-number">₱750\.00/);
   assert.match(html, /Follow up with the customer/);
   assert.doesNotMatch(html, /new leads? to contact|at Malabon waiting|Ni Hao.s actual cost|class="attention-count"/);
   assert.doesNotMatch(html, /Recent Invoices/);
@@ -801,7 +806,7 @@ test("dashboard still loads before the meetings migration is applied", async () 
   const { sql, db, user } = database();
   sql.exec("DROP TABLE meeting_tasks; DROP TABLE meeting_topics; DROP TABLE meetings;");
   const html = await (await dashboard(db, { id: user, name: "Admin", email: "admin@example.test", role: "admin" as const }, "csrf", true)).text();
-  assert.match(html, /Needs Attention/);
+  assert.match(html, /<h2>Today/);
   assert.match(html, /migration 0051/);
 });
 test("dashboard meetings: agenda, minutes and tasks agreed", async () => {
@@ -815,6 +820,9 @@ test("dashboard meetings: agenda, minutes and tasks agreed", async () => {
   let html = await (await dashboard(db, admin, "csrf", true)).text();
   assert.match(html, /Unpaid invoices/);
   assert.match(html, /No meeting set yet/);
+  assert.match(html, /No meeting set\. 2 topics waiting\. 0 tasks open\./);
+  assert.match(html, /<details class="mt-all">/, "topics, minutes and tasks start folded");
+  assert.match(await (await dashboard(db, admin, "csrf", true, "", false, "topic")).text(), /<details class="mt-all" open>/, "opens after a save");
   await post({ action: "meeting_set", meeting_date: "2026-12-07", meeting_time: "10:00", place: "Google Meet", attendees: "Em, partner" });
   await assert.rejects(post({ action: "meeting_set", meeting_date: "2026-12-08", meeting_time: "", place: "", attendees: "" }), /already set/);
   const meeting = sql.prepare("SELECT id FROM meetings WHERE status='Set'").get()! as { id: string };
