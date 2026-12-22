@@ -1,0 +1,140 @@
+import type { D1Database } from "@cloudflare/workers-types";
+import { LEAD_EMAIL_FROM, LEAD_EMAIL_REPLY_TO } from "@/lib/leads/lead-emails";
+import type { SendEmail } from "./email-verification";
+import { intlPhone } from "./lead-followups";
+import { htmlFor, manila } from "./notification-buttons";
+import { AdminError, type AdminUser } from "./security";
+import { copyButton, copyScript } from "./shipping-instructions";
+import { esc, hidden, pesos } from "./ui";
+
+/** The lead page on one screen, with Copy, Email and WhatsApp on each message (Em, 2026-12-22). */
+type Row = Record<string, unknown>;
+export type LeadMessage = { key: string; title: string; body: string };
+
+const EMAIL_ACTION = "email_lead";
+const MAX_MESSAGE = 5000;
+const subjects: Record<string, string> = {
+  initial: "Your KargoDoor PH shipping inquiry",
+  "follow-up": "Following up on your shipping estimate",
+  "check-in": "Still need help shipping from China?",
+};
+
+const validEmail = (value: unknown) => {
+  const email = String(value ?? "").trim();
+  return /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(email) ? email : "";
+};
+
+const CSS = `
+.lead-page section{padding:16px 18px;margin:0;animation:none}
+.lead-page h2{font-size:1.15rem!important;margin:0 0 8px}
+.lead-page .actions{gap:8px;margin-top:10px}
+.lead-page button:not(.msg-q),.lead-page .button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:7px 16px;font-size:1rem}
+.lead-page .lead-quiet{background:#fff!important;color:var(--k-blue);border:1px solid #c5d3ea;box-shadow:none}
+.lead-page .lead-danger{color:#b42318}
+.lead-page .lead-wa{background:#1a7f46!important}
+.lead-top{border-top:5px solid #1356c9!important;background:#f1f6ff!important;margin-bottom:14px!important}
+.lead-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
+.lead-head h2{font-size:1.45rem!important;margin:0}
+.lead-head .actions{margin:0}
+.lead-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px 16px;margin:14px 0 0}
+.lead-facts>div:nth-child(2){grid-column:span 2}
+.lead-page .lead-send{margin:0 0 10px}
+.lead-facts dt{font-size:.88rem;font-weight:600;color:#374151}
+.lead-facts dd{margin:0;font-size:1.04rem;font-weight:700;overflow-wrap:anywhere}
+.lead-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,400px);gap:14px;align-items:start}
+.lead-cols.lead-single{grid-template-columns:minmax(0,1fr)}
+.lead-side{display:grid;gap:14px}
+.lead-messages{border-top:5px solid #f08a24!important;background:#fff7ec!important}
+.lead-side section{border-top:5px solid #7b4bd1;background:#f6f1ff}
+.lead-side form.grid{gap:10px}
+.lead-side .wide{margin:0}
+.lead-side label{font-size:.98rem}
+.lead-side select,.lead-side textarea{padding:8px;margin-top:4px}
+.lead-side textarea{min-height:64px}
+.lead-side p{margin:0}
+.lead-page .msg-panes{display:block;margin-top:0}
+.lead-page .msg-nav{flex-direction:row;margin-bottom:10px}
+.lead-page .msg-q{flex:1 1 0;padding:8px 12px;font-size:1rem}
+.lead-page .msg-chev,.lead-page .k-copy-wrap>.k-copy-icon,.lead-page .msg-pane details.is-active>summary{display:none!important}
+.lead-page .msg-pane{padding:12px}
+.lead-page .msg-pane textarea{min-height:140px!important;font-size:1rem;line-height:1.35;field-sizing:content;max-height:420px;margin:0;padding-right:10px}
+@supports not (field-sizing:content){.lead-page .msg-pane textarea{min-height:300px!important}}
+@media(max-width:1100px){.lead-cols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:900px){.lead-page .msg-nav{display:none}.lead-page .msg-pane{padding:0}.lead-page .msg-pane details.is-active>summary{display:block!important}}
+@media(max-width:520px){.lead-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.lead-facts>div:nth-child(2){order:-1}.lead-page .lead-head .actions .button{width:auto;flex:1 1 auto}.lead-page .lead-send>*{width:auto!important;font-size:.94rem!important;flex:1 1 0;min-width:0;padding-left:8px;padding-right:8px;white-space:nowrap}.lead-page .lead-send>form{padding:0}.lead-page .lead-send form button{width:100%;padding:7px 4px;font-size:.94rem}}
+`;
+
+/** When each message was last emailed to this lead from the page. */
+export async function leadMessagesEmailed(db: D1Database, leadId: string): Promise<Map<string, string>> {
+  const rows = (await db.prepare("SELECT notes, MAX(created_at) AS at FROM activity_log WHERE entity_type='leads' AND entity_id=? AND action=? GROUP BY notes")
+    .bind(leadId, EMAIL_ACTION).all<{ notes: string; at: string }>()).results;
+  return new Map(rows.map((row) => [row.notes, row.at]));
+}
+
+export function leadPageBody(lead: Row, o: {
+  path: string; csrf: string; canWrite: boolean; item: string; messages: LeadMessage[]; emailed: Map<string, string>;
+  automaticEmails: string[]; followups: string; manage: string; saved: boolean; justEmailed: string;
+}): string {
+  const id = String(lead.id), link = `${o.path}?id=${encodeURIComponent(id)}`;
+  const phone = intlPhone(lead.phone), email = validEmail(lead.email);
+  const date = (value: unknown) => Number.isNaN(Date.parse(String(value))) ? "—" : manila(String(value));
+  const facts: [string, string][] = [
+    ["Phone", esc(lead.phone || "—")],
+    ["Email", esc(lead.email || "—")],
+    ["Item", esc(o.item || "—")],
+    ["Service", esc(lead.service_type)],
+    ["CBM", esc(lead.cbm)],
+    ["Weight", `${esc(lead.weight_kg)} kg`],
+    ["Density", lead.density_kg_cbm === null ? "—" : `${Number(lead.density_kg_cbm).toFixed(2)} kg/CBM`],
+    ["Estimated Rate", pesos(lead.estimated_rate)],
+    ["Source", esc(lead.source)],
+    ["Consent", Number(lead.consent) ? "Yes" : "No"],
+    ["Created", esc(date(lead.created_at))],
+    ["Updated", esc(date(lead.updated_at))],
+  ];
+  const sentTitle = o.messages.find((message) => message.key === o.justEmailed)?.title;
+  const notice = lead.archived_at ? `Archived ${esc(date(lead.archived_at))}`
+    : sentTitle && o.emailed.has(o.justEmailed) ? `${esc(sentTitle)} emailed to ${esc(email)}.`
+      : o.saved ? "Changes saved." : "";
+  const messageBox = (message: LeadMessage, boxId: string) => {
+    const whatsapp = phone
+      ? `<a class="button lead-wa" data-send-link="${esc(boxId)}" href="https://wa.me/${phone}?text=${encodeURIComponent(message.body)}" target="_blank" rel="noopener">WhatsApp</a>` : "";
+    const send = email && !lead.archived_at
+      ? `<form method="post" action="${esc(o.path)}" data-send-form="${esc(boxId)}" style="margin:0">${hidden("csrf", o.csrf)}${hidden("action", "email-message")}${hidden("id", id)}${hidden("stage", message.key)}${hidden("message", message.body)}<button type="submit">Send email</button></form>` : "";
+    const missing = [!email && "email address", !phone && "Philippine mobile number"].filter(Boolean);
+    const last = o.emailed.get(message.key);
+    const hint = [
+      send && `Email goes straight to ${esc(email)}.`,
+      missing.length && `This lead gave no ${missing.join(" or ")}.`,
+      last && `<strong>Emailed ${esc(manila(last))}.</strong>`,
+    ].filter(Boolean).join(" ");
+    return `<div class="actions lead-send">${copyButton(boxId, "Copy")}${send}${whatsapp}</div><textarea id="${esc(boxId)}" aria-label="${esc(message.title)} lead message" style="white-space:pre-wrap">${esc(message.body)}</textarea>${hint ? `<p class="muted" style="margin:8px 0 0">${hint}</p>` : ""}`;
+  };
+  const messages = o.messages.length ? `<section class="lead-messages"><h2>Lead Messages</h2>${o.messages.map((message, index) => {
+    const boxId = `lead-message-${id}-${message.key}`;
+    return `<details class="customer-notification"${index ? "" : " open"}><summary>${esc(message.title)}</summary>${messageBox(message, boxId)}</details>`;
+  }).join("")}${copyScript()}<script src="/admin-notification-buttons.js" defer></script></section>` : "";
+  const automatic = o.automaticEmails.length ? `<section><h2>Automatic emails</h2>${o.automaticEmails.map((line) => `<p>${esc(line)}</p>`).join("")}</section>` : "";
+  const side = `${o.manage}${o.followups}${automatic}`;
+  return `<style>${CSS}</style><div class="lead-page"><section class="lead-top"><div class="lead-head"><h2>${esc(lead.full_name)} <span class="muted" style="font-size:1rem;font-weight:600">${esc(lead.lead_code)}</span></h2><div class="actions"><a class="button lead-quiet" href="${o.path}">Back</a><a class="button" href="/admin/quotations?new=1&lead_id=${encodeURIComponent(id)}">Create Quotation</a>${o.canWrite ? `${lead.archived_at ? "" : `<a class="button lead-quiet" href="${link}&archive=1">Archive</a>`}<a class="button lead-quiet lead-danger" href="${link}&delete=1">Delete permanently</a>` : ""}</div></div>${notice ? `<p class="notice" style="margin:12px 0 0">${notice}</p>` : ""}<dl class="lead-facts">${facts.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl></section>
+<div class="lead-cols${messages && side ? "" : " lead-single"}">${messages}${side ? `<div class="lead-side">${side}</div>` : ""}</div></div>`;
+}
+
+/** Emails one lead message, as edited on the page. Returns the message key. */
+export async function emailLeadMessage(db: D1Database, form: FormData, user: AdminUser, send: SendEmail, now = Date.now()): Promise<string> {
+  const id = String(form.get("id") ?? ""), key = String(form.get("stage") ?? "");
+  const message = String(form.get("message") ?? "").replace(/\r\n/g, "\n").trim();
+  if (!Object.hasOwn(subjects, key)) throw new AdminError("Choose a lead message to send.");
+  if (!message || message.length > MAX_MESSAGE) throw new AdminError(`The message must be 1 to ${MAX_MESSAGE} characters.`);
+  const lead = await db.prepare("SELECT email FROM leads WHERE id=? AND archived_at IS NULL").bind(id).first<{ email: string | null }>();
+  if (!lead) throw new AdminError("Lead not found.", 404);
+  const email = validEmail(lead.email);
+  if (!email) throw new AdminError("This lead has no valid email address.");
+  const recent = await db.prepare("SELECT 1 FROM activity_log WHERE action=? AND entity_id=? AND notes=? AND created_at>?")
+    .bind(EMAIL_ACTION, id, key, new Date(now - 60_000).toISOString()).first();
+  if (recent) throw new AdminError("This message was emailed less than a minute ago.", 409);
+  await send({ to: email, from: LEAD_EMAIL_FROM, replyTo: LEAD_EMAIL_REPLY_TO, subject: subjects[key], text: message, html: htmlFor(message) });
+  await db.prepare("INSERT INTO activity_log (id,admin_user_id,action,entity_type,entity_id,old_value,new_value,notes,created_at) VALUES (?,?,?,'leads',?,NULL,?,?,?)")
+    .bind(crypto.randomUUID(), user.id, EMAIL_ACTION, id, JSON.stringify({ email }), key, new Date(now).toISOString()).run();
+  return key;
+}

@@ -20,7 +20,7 @@ const sendable = (key: string) => isStatusStage(key) || key in subjects;
 /** Messages that state an amount to pay. */
 const billed = (key: string) => key === "malabon-warehouse" || key === "payment-request";
 const pesos = (centavos: number) => `₱${(centavos / 100).toLocaleString("en-PH", { minimumFractionDigits: centavos % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
-const manila = (value: string) => new Date(value).toLocaleString("en-US", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+export const manila = (value: string) => new Date(value).toLocaleString("en-US", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 /** Why a message must not go out yet, or null when it can. */
 const blocked = (key: string, contact: NotificationContact) =>
@@ -34,7 +34,7 @@ function subjectFor(key: string, contact: NotificationContact, message: string):
   return statusSubject(key, { tracking: contact.tracking, balance: contact.balance, fullyPaid: contact.fullyPaid, verifiedCbm: big ? 2 : 0 } as StatusNoticeInput);
 }
 
-const htmlFor = (message: string) => `<div style="font-family:Arial,sans-serif;font-size:16px;color:#0b1f45;line-height:1.5;max-width:520px">${message.split(/\n{2,}/).map((block) =>
+export const htmlFor = (message: string) => `<div style="font-family:Arial,sans-serif;font-size:16px;color:#0b1f45;line-height:1.5;max-width:520px">${message.split(/\n{2,}/).map((block) =>
   `<p>${esc(block).replace(/https:\/\/[^\s<]+/g, (link) => `<a href="${link}">${link}</a>`).replace(/\n/g, "<br>")}</p>`).join("")}</div>`;
 
 export type NotificationButtons = {

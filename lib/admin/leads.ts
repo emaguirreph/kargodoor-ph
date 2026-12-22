@@ -2,10 +2,11 @@ import type { D1Database } from "@cloudflare/workers-types";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { randomUUID } from "node:crypto";
 import { authenticate, AdminError, canMutateAdmin, checkCsrf, csrfToken, isRestrictedStaff, type AdminEnv } from "./security";
-import { esc, page, pesos } from "./ui";
-import { copyButton, copyScript } from "./shipping-instructions";
+import { esc, hidden, page, pesos } from "./ui";
 import { finishMessage } from "./customer-messages";
 import { leadEmailStatus } from "@/lib/leads/lead-emails";
+import { resendSender } from "./email-verification";
+import { emailLeadMessage, leadPageBody, leadMessagesEmailed } from "./lead-page";
 import { CLOSE_OUT_STEP, LEAD_SAVE_WITH_FOLLOWUP_SQL, leadSaveWithFollowupBinds, dueStep, followupStatusSection, followupsSection, readDueFollowups } from "./lead-followups";
 
 type Row = Record<string, unknown>;
@@ -23,11 +24,10 @@ export function leadItem(lead: Row) {
   return match ? match[1].trim() : "";
 }
 
-function leadMessages(lead: Row) {
+export function leadMessages(lead: Row) {
   const name = String(lead.full_name || "there");
   const cbm = String(lead.cbm ?? "");
   const weight = String(lead.weight_kg ?? "");
-  const id = String(lead.id || "lead");
   const item = leadItem(lead);
   // Em's short versions (2026-12-19); every message ends with messageFooter "💚💙 KargoDoor PH".
   const first = name.trim().split(/\s+/)[0] || "there";
@@ -67,7 +67,7 @@ function leadMessages(lead: Row) {
       "Reply anytime and we'll send your quotation right away.",
     ])],
   ] as const;
-  return `<section><h2>Lead Messages</h2><p class="muted">Edit any message before copying it to Messenger, WhatsApp, Viber, or email.</p>${messages.map(([key, title, body]) => { const messageId = `lead-message-${id}-${key}`; return `<details class="customer-notification"><summary>${esc(title)}</summary><textarea id="${esc(messageId)}" aria-label="${esc(title)} lead message" style="min-height:220px;white-space:pre-wrap">${esc(body)}</textarea><div class="actions">${copyButton(messageId, `Copy ${title}`)}</div></details>`; }).join("")}${copyScript()}</section>`;
+  return messages.map(([key, title, body]) => ({ key, title, body }));
 }
 
 export async function leadsPage(request: Request, envOverride?: AdminEnv): Promise<Response> {
@@ -97,6 +97,10 @@ export async function leadsPage(request: Request, envOverride?: AdminEnv): Promi
         ]);
         if (!result.at(-1)?.meta.changes) throw new AdminError("Another admin changed this lead. Reload it before deleting.", 409);
         return page("Lead deleted", "", user.name, 303, { Location: path }, true);
+      }
+      if (action === "email-message") {
+        const key = await emailLeadMessage(db, form, user, resendSender(env));
+        return page("Email sent", "", user.name, 303, { Location: `${path}?id=${encodeURIComponent(id)}&emailed=${key}` }, true);
       }
       if (action.startsWith("followup-")) {
         if (!/^[\da-f-]{36}$/i.test(id)) throw new AdminError("Invalid lead.");
@@ -173,7 +177,6 @@ export async function leadsPage(request: Request, envOverride?: AdminEnv): Promi
       if (!/^[\da-f-]{36}$/i.test(id)) throw new AdminError("Invalid lead ID.");
       const lead = await db.prepare("SELECT * FROM leads WHERE id=?").bind(id).first<Row>();
       if (!lead) throw new AdminError("Lead not found.", 404);
-      const density = lead.density_kg_cbm === null ? "—" : `${Number(lead.density_kg_cbm).toFixed(2)} kg/CBM`;
       if (url.searchParams.get("archive") === "1") {
         if (!canMutateAdmin(user)) throw new AdminError("Viewer access is read-only.", 403);
         return page("Archive lead", `<section><h2>Archive ${esc(lead.lead_code)}</h2><p>This removes the lead from normal lists but retains it for reference.</p><div class="actions"><form method="post"><input type="hidden" name="csrf" value="${esc(csrfToken(env, user.id, path))}"><input type="hidden" name="id" value="${esc(id)}"><input type="hidden" name="revision" value="${esc(lead.updated_at)}"><input type="hidden" name="action" value="archive"><input type="hidden" name="confirm" value="yes"><button>Archive lead</button></form><a class="button" href="${path}?id=${esc(id)}">Cancel</a></div></section>`, user.name, 200, {}, true);
@@ -182,9 +185,18 @@ export async function leadsPage(request: Request, envOverride?: AdminEnv): Promi
         if (!canMutateAdmin(user)) throw new AdminError("Viewer access is read-only.", 403);
         return page("Delete lead", `<section><h2>Delete ${esc(lead.lead_code)} permanently?</h2><p>This permanently removes this lead. This cannot be undone.</p><form method="post"><input type="hidden" name="csrf" value="${esc(csrfToken(env, user.id, path))}"><input type="hidden" name="id" value="${esc(id)}"><input type="hidden" name="revision" value="${esc(lead.updated_at)}"><input type="hidden" name="action" value="delete"><label>Type DELETE to confirm<input name="confirm" required autocomplete="off"></label><div class="actions"><button>Permanently delete lead</button><a class="button" href="${path}?id=${esc(id)}">Cancel</a></div></form></section>`, user.name, 200, {}, true);
       }
-      const detailActions = canMutateAdmin(user) ? `${lead.archived_at ? "" : `<a class="button" href="${path}?id=${esc(id)}&archive=1">Archive</a>`}<a class="button" href="${path}?id=${esc(id)}&delete=1">Delete permanently</a>` : "";
-      const emails = await leadEmailStatus(db, id);
-      return page("Lead", `<section><div class="actions"><a class="button" href="${path}">Back</a><a class="button" href="/admin/quotations?new=1&lead_id=${encodeURIComponent(id)}">Create Quotation</a>${detailActions}</div>${lead.archived_at ? `<p class="notice">Archived ${esc(lead.archived_at)}</p>` : ""}${url.searchParams.get("saved") === "1" ? '<p class="notice">Changes saved.</p>' : ""}<dl><dt>Lead Code</dt><dd>${esc(lead.lead_code)}</dd><dt>Full Name</dt><dd>${esc(lead.full_name)}</dd><dt>Phone</dt><dd>${esc(lead.phone)}</dd><dt>Email</dt><dd>${esc(lead.email || "—")}</dd><dt>Item</dt><dd>${esc(leadItem(lead) || "—")}</dd><dt>Service</dt><dd>${esc(lead.service_type)}</dd><dt>CBM</dt><dd>${esc(lead.cbm)}</dd><dt>Weight</dt><dd>${esc(lead.weight_kg)} kg</dd><dt>Density</dt><dd>${esc(density)}</dd><dt>Estimated Rate</dt><dd>${pesos(lead.estimated_rate)}</dd><dt>Source</dt><dd>${esc(lead.source)}</dd><dt>Consent</dt><dd>${Number(lead.consent) ? "Yes" : "No"}</dd><dt>Created At</dt><dd>${esc(lead.created_at)}</dd><dt>Updated At</dt><dd>${esc(lead.updated_at)}</dd></dl></section>${followupStatusSection(lead, { path, csrf: csrfToken(env, user.id, path), canWrite: canMutateAdmin(user) })}${emails.length ? `<section><h2>Automatic emails</h2>${emails.map((line) => `<p>${esc(line)}</p>`).join("")}</section>` : ""}${canMutateAdmin(user) ? leadMessages(lead) : ""}${lead.archived_at ? "" : `<section><h2>Manage lead</h2><form method="post" class="grid"><input type="hidden" name="csrf" value="${esc(csrfToken(env, user.id, path))}"><input type="hidden" name="id" value="${esc(lead.id)}"><input type="hidden" name="revision" value="${esc(lead.updated_at)}"><label>Contacted${select("contacted_status", lead.contacted_status, contacted)}</label><label>Contact Method${select("contact_method", lead.contact_method, methods)}</label><label>Sales Status${select("sales_status", lead.sales_status, sales)}</label><label>Lead Status${select("lead_status", lead.lead_status, lifecycle)}</label><label class="wide">Notes<textarea name="notes" maxlength="4000">${esc(lead.notes || "")}</textarea></label><p class="wide actions"><button>Save changes</button></p></form></section>`}`, user.name, 200, {}, canMutateAdmin(user));
+      const canWrite = canMutateAdmin(user), csrf = csrfToken(env, user.id, path);
+      const manage = lead.archived_at || !canWrite ? "" : `<section><h2>Manage lead</h2><form method="post" class="grid">${hidden("csrf", csrf)}${hidden("id", lead.id)}${hidden("revision", lead.updated_at)}<label>Contacted${select("contacted_status", lead.contacted_status, contacted)}</label><label>Contact Method${select("contact_method", lead.contact_method, methods)}</label><label>Sales Status${select("sales_status", lead.sales_status, sales)}</label><label>Lead Status${select("lead_status", lead.lead_status, lifecycle)}</label><label class="wide">Notes<textarea name="notes" maxlength="4000">${esc(lead.notes || "")}</textarea></label><p class="wide actions"><button>Save changes</button></p></form></section>`;
+      return page("Lead", leadPageBody(lead, {
+        path, csrf, canWrite, manage,
+        item: leadItem(lead),
+        messages: canWrite ? leadMessages(lead) : [],
+        emailed: canWrite ? await leadMessagesEmailed(db, id) : new Map(),
+        automaticEmails: await leadEmailStatus(db, id),
+        followups: followupStatusSection(lead, { path, csrf, canWrite }),
+        saved: url.searchParams.get("saved") === "1",
+        justEmailed: url.searchParams.get("emailed") ?? "",
+      }), user.name, 200, {}, canWrite);
     }
     const q = (url.searchParams.get("q") ?? "").trim(), service = url.searchParams.get("service") ?? "", contactedStatus = url.searchParams.get("contacted_status") ?? "", salesStatus = url.searchParams.get("sales_status") ?? "", leadStatus = url.searchParams.get("lead_status") ?? "";
     if (q.length > 160 || !["", "Sea Freight", "Air Freight"].includes(service) || !["", ...contacted].includes(contactedStatus) || !["", ...sales].includes(salesStatus) || !["", ...lifecycle].includes(leadStatus)) throw new AdminError("Invalid lead filter.");
