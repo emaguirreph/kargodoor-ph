@@ -18,32 +18,32 @@ const statuses = ["Draft", "Sent", "Approved", "Revised", "Cancelled"];
 const css = `${shipmentMoneyCss}<style>
 .quotation-edit>form.grid{display:block}
 .quotation-edit .shipment-card,.quotation-edit .shipment-money-row{margin-bottom:10px}
-.quotation-edit h4 small{font-size:.9rem;font-weight:500;color:#374151}
+.quotation-edit h4 small{font-size:1rem;font-weight:500;color:#3d3d3a}
 .quotation-edit .shipment-pay-box:first-of-type{margin-top:0}
 .qe-side{display:grid;gap:10px;align-content:start}.quotation-edit .qe-side .shipment-card{margin:0}
 .quotation-edit .qe-calc .grid{grid-template-columns:repeat(5,minmax(0,1fr))}
 .qe-line{display:flex;flex-wrap:wrap;gap:6px 22px;align-items:center;margin-top:8px}
-.qe-line dl{display:flex;gap:6px 8px;margin:0;font-size:.94rem}.qe-line dt{font-weight:500}.qe-line dd{margin:0 14px 0 0;font-weight:700}
+.qe-line dl{display:flex;gap:6px 8px;margin:0;font-size:1rem}.qe-line dt{font-weight:500}.qe-line dd{margin:0 14px 0 0;font-weight:700}
 .quotation-edit .qe-line label{display:flex;gap:8px;align-items:center;margin:0}
 .quotation-edit .grid .qe-line label input{width:auto;min-height:0;margin:0;padding:0}
 .quotation-edit .qe-calc .notice{margin:8px 0 0}
 .qe-rate,.quotation-edit [data-air-pricing-layout] dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px 12px;margin:0}
 .quotation-edit [data-air-pricing-layout] dl{display:contents}
 .quotation-edit [data-air-pricing-layout]{display:grid;grid-template-columns:repeat(3,auto 1fr);gap:4px 12px}
-.qe-rate dt,.quotation-edit [data-air-pricing-layout] dt{font-size:.88rem;font-weight:500;color:#374151}
-.qe-rate dd,.quotation-edit [data-air-pricing-layout] dd{margin:0;font-weight:600;font-size:.96rem;overflow-wrap:anywhere}
+.qe-rate dt,.quotation-edit [data-air-pricing-layout] dt{font-size:1rem;font-weight:500;color:#3d3d3a}
+.qe-rate dd,.quotation-edit [data-air-pricing-layout] dd{margin:0;font-weight:600;font-size:1rem;overflow-wrap:anywhere}
 .qe-total,.quotation-edit [data-air-total-card]{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:8px 0 0;padding-top:8px;border-top:1px solid #a9d8b4;font-weight:700;grid-column:1/-1}
 .qe-total [data-sea-system],.quotation-edit [data-air-system]{margin:0;font-size:1.25rem;font-weight:700;color:#17643a}
 .quotation-edit [data-air-pricing-layout]{grid-template-columns:auto minmax(0,1fr)}
-.quotation-edit .shipment-pay-box .notice{margin:8px 0 0;font-size:.9rem}
+.quotation-edit .shipment-pay-box .notice{margin:8px 0 0;font-size:1rem}
 .quotation-edit .qe-price .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .quotation-edit .qe-profit{display:block;margin:0}.qe-profit div{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #f6d5d2}.qe-profit div:last-child{border:0}
 .quotation-edit [data-profit-slot]>.grid{grid-template-columns:minmax(0,1fr)}.quotation-edit [data-profit-slot] small{display:block}.quotation-edit [data-profit-slot] h4 small{display:inline}
 .qe-profit dt{font-weight:500}.qe-profit dd{margin:0;font-weight:700}
 .qe-fold>summary{cursor:pointer;font-weight:700;color:#0753ad}.qe-fold[open]>summary{margin-bottom:8px}
 .quotation-edit .grid .qe-fold textarea{width:100%;height:240px;margin:0}
-.qe-saved{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:0;font-size:.94rem}.qe-saved dd{margin:0;overflow-wrap:anywhere}
-.quotation-edit .qe-fold p{margin:8px 0 0;font-size:.9rem}
+.qe-saved{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:0;font-size:1rem}.qe-saved dd{margin:0;overflow-wrap:anywhere}
+.quotation-edit .qe-fold p{margin:8px 0 0;font-size:1rem}
 .quotation-edit .bulk-lines-card{margin:0 0 10px}
 @media(max-width:760px){.quotation-edit .qe-calc .grid,.quotation-edit .qe-price .grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
 </style>`;

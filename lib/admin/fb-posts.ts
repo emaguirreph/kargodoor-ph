@@ -176,7 +176,7 @@ const CSS = `<style>
 .fbp-badge{display:inline-block;font-size:.88rem;font-weight:700;padding:2px 10px;border-radius:999px;background:#e7f4fc;color:#0649A8}
 .fbp-badge.s-scheduled,.fbp-badge.s-posted{background:#e3f5ea;color:#1d6b3a}.fbp-badge.s-failed{background:#fde8e6;color:#a1261d}.fbp-badge.s-skipped{background:#eee;color:#555}.fbp-badge.own{background:#69BE28;color:#fff}.fbp-badge.reel{background:#7b3fe4;color:#fff}
 .fbp-title{font-weight:800;margin:2px 0 4px}
-.fbp-caption{white-space:pre-wrap;color:#374151;font-size:1rem;max-height:6.2em;overflow:hidden}
+.fbp-caption{white-space:pre-wrap;color:#3d3d3a;font-size:1rem;max-height:6.2em;overflow:hidden}
 .fbp-err{color:#a1261d;font-size:1rem;margin:6px 0 0}
 .fbp-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.fbp-actions form{margin:0}
 .fbp-actions button,.fbp-actions summary{font-size:1rem;padding:7px 14px;border-radius:7px}

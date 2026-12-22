@@ -391,7 +391,7 @@ export async function dashboard(
     `
       <style>
         .dashboard-topbar{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:16px}
-        .dashboard-date{margin:0;color:#374151}
+        .dashboard-date{margin:0;color:#3d3d3a}
         .dashboard-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
         .dashboard-actions .button{white-space:nowrap}
         ${MEETINGS_CSS}
@@ -429,24 +429,24 @@ export async function dashboard(
         .referral-pay select{width:auto;margin:0;padding:5px 8px}
         .referral-pay button{padding:6px 14px}
         .attention-list strong{font-size:1.06rem}
-        .attention-detail{color:#374151;font-size:.94rem}
-        .attention-toggle{color:#1356c9;font-weight:700;font-size:.94rem;white-space:nowrap}
+        .attention-detail{color:#3d3d3a;font-size:1rem}
+        .attention-toggle{color:#1356c9;font-weight:700;font-size:1rem;white-space:nowrap}
         .attention-go{position:absolute;top:6px;right:0;display:inline-flex;align-items:center;min-height:40px;padding:0 6px;font-weight:700;font-size:1.04rem;text-decoration:none;white-space:nowrap}
         .attention-go:hover{text-decoration:underline}
         .money-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
         .money-card{border:1px solid #dbe5ec;border-top:4px solid #1356c9;border-radius:10px;padding:14px 16px;min-width:0}
         .money-card.money-have{border-top-color:#2e7d32}
         .money-card.money-out{border-top-color:#c62828}
-        .money-card span{display:block;color:#374151;font-size:.94rem}
+        .money-card span{display:block;color:#3d3d3a;font-size:1rem}
         .money-card strong{display:block;color:#154876;font-size:1.5rem;line-height:1.2;margin-top:4px;overflow-wrap:anywhere}
         .dashboard-pipeline{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
         @media(min-width:1600px){.dashboard-pipeline{grid-template-columns:repeat(8,minmax(0,1fr))}}
         .pipeline-stage{display:flex;flex-direction:column;align-items:center;background:var(--st-bg,#f8fafc);border:1px solid var(--st-line,#cbd5e1);border-radius:10px;padding:14px 8px;min-width:0;text-align:center;text-decoration:none;color:inherit}
         .pipeline-stage:hover,.pipeline-stage:focus-visible{border-color:var(--st-icon,#64748b)}
         .pipeline-stage svg{flex:none;width:28px;height:28px;margin-bottom:8px;color:var(--st-icon,#64748b);fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-        .pipeline-stage span{color:#374151;font-size:1rem;font-weight:600;line-height:1.25}
+        .pipeline-stage span{color:#3d3d3a;font-size:1rem;font-weight:600;line-height:1.25}
         .pipeline-stage strong{margin-top:auto;padding-top:4px;color:#0b1f45;font-size:1.7rem;line-height:1.2}
-        html body .pipeline-stage small{color:#374151;font-size:.88rem}
+        html body .pipeline-stage small{color:#3d3d3a;font-size:1rem}
         .stage-wait{--st-bg:#f8fafc;--st-line:#cbd5e1;--st-icon:#64748b}
         .stage-cnwh{--st-bg:#fff7ed;--st-line:#fed7aa;--st-icon:#ea580c}
         .stage-cnport{--st-bg:#faf5ff;--st-line:#e9d5ff;--st-icon:#9333ea}
@@ -455,7 +455,7 @@ export async function dashboard(
         .stage-gate{--st-bg:#eff6ff;--st-line:#bfdbfe;--st-icon:#2563eb}
         .stage-malabon{--st-bg:#fefce8;--st-line:#fde047;--st-icon:#a16207}
         .stage-done{--st-bg:#f0fdf4;--st-line:#bbf7d0;--st-icon:#16a34a}
-        .pipeline-hint{margin:10px 0 0;font-size:.94rem}
+        .pipeline-hint{margin:10px 0 0;font-size:1rem}
         @media(max-width:760px){
           .dashboard-topbar{flex-direction:column;align-items:stretch}
           .dashboard-actions{justify-content:flex-start}

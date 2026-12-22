@@ -330,7 +330,7 @@ export function meetingsPanel(
 export const MEETINGS_CSS = `
   .mt-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;margin-bottom:16px}
   .mt-pair .mt-form{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .mt-sub{margin:2px 0 0;font-size:.94rem}
+  .mt-sub{margin:2px 0 0;font-size:1rem}
   .mt-panel .dashboard-panel-header{align-items:flex-start;flex-wrap:wrap}
   .mt-head-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
   .mt-all{margin-top:14px}
@@ -341,17 +341,17 @@ export const MEETINGS_CSS = `
   .mt-block h3{margin:0 0 6px;font-size:1.12rem}
   .mt-next{border:1px solid #dbe5ec;border-top:4px solid #f26b1d;border-radius:10px;padding:14px 16px}
   .mt-next-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
-  .mt-next-head .muted{margin:0 0 8px;font-size:.94rem}
+  .mt-next-head .muted{margin:0 0 8px;font-size:1rem}
   .mt-status{display:inline-block;background:#e3f5ea;color:#1d6b3a;border-radius:999px;padding:1px 8px;font-weight:700;font-size:.88rem}
   .mt-topics{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
   .mt-topic{display:flex;gap:10px;align-items:flex-start;border:1px solid #e3ecf2;border-radius:8px;padding:8px 12px;background:#fff}
-  .mt-num{font-weight:700;color:#374151}
+  .mt-num{font-weight:700;color:#3d3d3a}
   .mt-topic-body{flex:1 1 0;min-width:0}
   .mt-topic-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
   .mt-dept{display:inline-block;background:#eef4f8;color:#154876;border-radius:4px;padding:1px 7px;font-size:.88rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
-  .mt-done{color:#1d6b3a;font-size:.9rem;font-weight:600}
-  .mt-desc{margin:2px 0 0;font-size:.94rem;white-space:pre-wrap}
-  .mt-by{margin:2px 0 0;font-size:.88rem;color:#374151}
+  .mt-done{color:#1d6b3a;font-size:1rem;font-weight:600}
+  .mt-desc{margin:2px 0 0;font-size:1rem;white-space:pre-wrap}
+  .mt-by{margin:2px 0 0;font-size:1rem;color:#3d3d3a}
   .mt-topic-actions{display:flex;gap:6px;flex:0 0 auto}
   .mt-topic-actions form,.mt-tasks form,.mt-next-head form{margin:0}
   .mt-small{padding:5px 10px;font-size:.9rem;border-radius:6px}
@@ -363,19 +363,19 @@ export const MEETINGS_CSS = `
   .mt-inline>summary.mt-ghost{color:#0753ad}
   .mt-inline[open]{flex:1 1 100%}
   .mt-form{display:grid;gap:10px;margin-top:10px;border:1px solid #dbe5ec;border-radius:10px;padding:12px;background:#fff}
-  .mt-form label{font-size:.94rem}
+  .mt-form label{font-size:1rem}
   .mt-form input,.mt-form select,.mt-form textarea{margin-top:4px;padding:8px}
   .mt-wide,.mt-form-actions{grid-column:1/-1}
   .mt-form-actions button{padding:8px 18px}
   .mt-notes>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;list-style:none}
   .mt-notes>summary::-webkit-details-marker{display:none}
   .mt-notes>summary h3{margin:0}
-  .mt-notes-hint{flex:0 0 auto;font-size:.94rem;font-weight:700;color:#0753ad}
+  .mt-notes-hint{flex:0 0 auto;font-size:1rem;font-weight:700;color:#0753ad}
   .mt-notes-hint::after{content:" ▾"}
   .mt-notes[open]>summary{margin-bottom:6px}
   .mt-notes[open] .mt-notes-hint{font-size:0}
-  .mt-notes[open] .mt-notes-hint::before{content:"Hide notes";font-size:.94rem}
-  .mt-notes[open] .mt-notes-hint::after{content:" ▴";font-size:.94rem}
+  .mt-notes[open] .mt-notes-hint::before{content:"Hide notes";font-size:1rem}
+  .mt-notes[open] .mt-notes-hint::after{content:" ▴";font-size:1rem}
   .mt-minutes{white-space:pre-wrap;background:#fff;border:1px solid #e3ecf2;border-radius:8px;padding:10px 12px;font-size:1rem}
   .mt-past{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
   .mt-past summary{cursor:pointer}
@@ -384,7 +384,7 @@ export const MEETINGS_CSS = `
   .mt-tasks{list-style:none;margin:0;padding:0}
   .mt-task{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid #e3ecf2}
   .mt-task-body{flex:1 1 0;min-width:0;overflow-wrap:anywhere}
-  .mt-task-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin:6px 0 0;font-size:.94rem}
+  .mt-task-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin:6px 0 0;font-size:1rem}
   .mt-box{width:22px;height:22px;padding:0;border-radius:5px;background:#fff!important;border:2px solid #94b3c7!important;color:#1d6b3a!important;font-weight:800;line-height:1;font-size:.94rem}
   .mt-box-on{background:#e3f5ea!important;border-color:#1d6b3a!important}
   .mt-row-done{color:#6b7280}
