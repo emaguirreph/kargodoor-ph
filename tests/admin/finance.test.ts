@@ -373,6 +373,7 @@ test("simple summary answers cash now, money coming in and expected profit witho
   f.invoice(BigInt(50000), "2026-09-08", "Unpaid");
   const html = await (await financeDashboard(f.db, new URL("https://test/admin/finance?preset=last-month"), "Admin", now)).text();
   assert.match(html, /<h2>Money Today<\/h2>/);
+  assert.match(html, /href="\/admin\/finance">Money Today<\/a><a[^>]*href="\/admin\/finance\/ledger">/, "Money Today sits just above Money In & Out in the menu");
   const simple = html.slice(html.indexOf("<h2>Money Today</h2>"), html.indexOf("finance-todo-heading"));
   assert.ok(simple.includes(financePesos(BigInt(342000 + 2840500 + 50000))), "coming in = unbilled + receivable as of today");
   assert.ok(simple.includes(financePesos(BigInt(342000 - 280500))), "expected profit uses known costs only");
