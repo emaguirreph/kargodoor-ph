@@ -272,7 +272,7 @@ html body .shipment-money-nh .shipment-pay-box button{background:linear-gradient
 @media(max-width:760px){.compact-record-form .grid{grid-template-columns:minmax(0,1fr)!important}.compact-record-form .grid>*{min-width:0}
 .shipment-payments-received .table table{min-width:0!important}.shipment-payments-received thead{display:none}
 .shipment-payments-received tr{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;padding:10px 0;border-bottom:1px solid #d5e4ed}
-.shipment-payments-received td{display:contents}.shipment-payments-received td::before{content:attr(data-label);font-size:.88rem;color:#374151;align-self:center}
+.shipment-payments-received td{display:contents}.shipment-payments-received td::before{content:attr(data-label);font-size:1rem;color:#3d3d3a;align-self:center}
 .nihao-file-pick input{max-width:100%}}
 /* Cards: customer, shipment (where and when, measurements), then money in and money out side by side. */
 .shipment-card{position:relative;padding:16px 18px;border:1px solid #d5e4ed;border-radius:14px;background:#fff}
@@ -280,12 +280,12 @@ html body .shipment-money-nh .shipment-pay-box button{background:linear-gradient
 .shipment-card-part{margin-top:16px;padding:14px 16px;border:1px solid #dfe8f3;border-radius:12px;background:#fafcff}
 .shipment-card-part>h4{margin:0 0 10px;font-size:1.06rem}
 .shipment-card .shipment-cargo-note{margin:0 0 12px}
-.shipment-customer-name{margin:0;font-size:1.1rem;font-weight:700;color:#1f2937;padding-right:140px;overflow-wrap:anywhere}
+.shipment-customer-name{margin:0;font-size:1.1rem;font-weight:700;color:#141413;padding-right:140px;overflow-wrap:anywhere}
 .shipment-customer-find[open]{margin-top:12px}
 /* Dropdowns drawn the same in every browser: Safari's own style is short, grey and glossy. */
 html body .admin-content section.compact-record-form select{appearance:none;-webkit-appearance:none;min-height:36px;padding-right:32px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:right 17px center,right 12px center;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
 .compact-record-form .grid input:not([type=checkbox]):not([type=file]){min-height:36px}
-.compact-record-form .special-discount-row :is(select,input){margin-top:3px;padding:6px 10px;font-size:1rem;font-weight:500;color:#1f2937}.compact-record-form .special-discount-row select{padding-right:28px}
+.compact-record-form .special-discount-row :is(select,input){margin-top:3px;padding:6px 10px;font-size:1rem;font-weight:500;color:#141413}.compact-record-form .special-discount-row select{padding-right:28px}
 .special-discount>small{font-size:.88rem;font-weight:500}
 /* Compact: short fields share a row, small gaps, small help text. */
 .compact-record-form .shipment-card .grid,.compact-record-form .shipment-money .grid{gap:8px 12px}
@@ -301,25 +301,25 @@ html body .admin-content section.compact-record-form select{appearance:none;-web
 .shipment-customer-line>.shipment-customer-find>summary{top:12px;right:14px}
 .shipment-money{padding:12px 14px}.shipment-money>h3{margin-bottom:8px;font-size:1.06rem;gap:8px}
 .shipment-pay-box{margin-top:10px;padding:10px 12px}.shipment-pay-box h4{margin:0 0 2px;font-size:1rem}
-.shipment-pay-box p,.shipment-pay-box ul,.shipment-note{margin:0 0 6px;font-size:.9rem;line-height:1.4}.shipment-pay-box h5{margin:8px 0 2px}
+.shipment-pay-box p,.shipment-pay-box ul,.shipment-note{margin:0 0 6px;font-size:1rem;line-height:1.4}.shipment-pay-box h5{margin:8px 0 2px}
 .compact-record-form .shipment-note{margin:-2px 0 0}
-.compact-record-form .grid small{font-size:.88rem;line-height:1.35;font-weight:500}
+.compact-record-form .grid small{font-size:1rem;line-height:1.35;font-weight:500}
 .compact-record-form :is(.shipment-card,.shipment-money) textarea{min-height:40px;height:40px}
 .compact-record-form .shipment-money .actions{margin-top:8px}
 html body .shipment-money .shipment-pay-box .actions button,html body .shipment-money .nihao-file-upload,html body .shipment-customer-find button{padding:7px 16px;min-height:36px;font-size:.94rem}
-.shipment-money .nihao-file-row{margin-top:8px;padding:8px 10px;gap:6px 10px;font-size:.9rem}.shipment-money .nihao-file-row .detached-form{gap:6px 10px}
+.shipment-money .nihao-file-row{margin-top:8px;padding:8px 10px;gap:6px 10px;font-size:1rem}.shipment-money .nihao-file-row .detached-form{gap:6px 10px}
 .shipment-money-nh>.grid>:only-child{grid-column:1/-1}
 .shipment-card .arrival-estimate>:is(span,small){display:block}.shipment-card .arrival-estimate>span{line-height:1.5}
-.compact-record-form>form>p.muted{margin:10px 0 0;font-size:.9rem}
+.compact-record-form>form>p.muted{margin:10px 0 0;font-size:1rem}
 .shipment-save-bar{margin-top:8px;padding-top:8px;padding-bottom:8px}
 html body .actions.shipment-save-bar>*{min-height:40px;padding-top:7px;padding-bottom:7px}
 /* Light labels and boxes, like the approved mockup. */
-.compact-record-form .shipment-card label:not(.k-status-red),.compact-record-form .shipment-money .grid label,.shipment-box-field>span,.shipment-card .arrival-estimate-label{font-size:.9rem;font-weight:500;color:#374151}
-.compact-record-form .grid label input,.compact-record-form .grid label select,.compact-record-form .grid label textarea{padding:6px 10px;margin-top:3px;font-size:1rem;font-weight:500;color:#1f2937}
-.compact-record-form .grid label.k-status-red{font-size:.9rem}.compact-record-form .grid label select{padding-right:32px}
+.compact-record-form .shipment-card label:not(.k-status-red),.compact-record-form .shipment-money .grid label,.shipment-box-field>span,.shipment-card .arrival-estimate-label{font-size:1rem;font-weight:500;color:#3d3d3a}
+.compact-record-form .grid label input,.compact-record-form .grid label select,.compact-record-form .grid label textarea{padding:6px 10px;margin-top:3px;font-size:1rem;font-weight:500;color:#141413}
+.compact-record-form .grid label.k-status-red{font-size:1rem}.compact-record-form .grid label select{padding-right:32px}
 html body .admin-content section.compact-record-form .shipment-card :is(input,select,textarea){background-color:#fafbfe}
 .shipment-box-field{min-width:0}.shipment-box-field>span{display:block}
-.shipment-box-field>output,.shipment-card .arrival-estimate output{display:block;margin-top:3px;padding:6px 10px;min-height:36px;border:1px solid #d7deee;border-radius:12px;background:#fafbfe;font-size:1rem;font-weight:500;color:#1f2937;overflow-wrap:anywhere}
+.shipment-box-field>output,.shipment-card .arrival-estimate output{display:block;margin-top:3px;padding:6px 10px;min-height:36px;border:1px solid #d7deee;border-radius:12px;background:#fafbfe;font-size:1rem;font-weight:500;color:#141413;overflow-wrap:anywhere}
 .shipment-card .arrival-estimate{display:block;padding:0;border:0;background:none}.shipment-card .arrival-estimate[hidden]{display:none}
 .shipment-customer-find>summary{position:absolute;top:16px;right:18px;cursor:pointer;list-style:none;font-weight:600;font-size:1rem;color:#0753ad;text-decoration:underline;text-underline-offset:3px}
 .shipment-customer-find>summary::-webkit-details-marker{display:none}
@@ -334,7 +334,7 @@ html body .admin-content section.compact-record-form .shipment-card :is(input,se
 .shipment-payments-received{container-type:inline-size}
 @container(max-width:620px){.shipment-payments-received .table table{min-width:0!important}.shipment-payments-received thead{display:none}
 .shipment-payments-received tr{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;padding:10px 0;border-bottom:1px solid #d5e4ed}
-.shipment-payments-received td{display:contents}.shipment-payments-received td::before{content:attr(data-label);font-size:.88rem;color:#374151;align-self:center}}
+.shipment-payments-received td{display:contents}.shipment-payments-received td::before{content:attr(data-label);font-size:1rem;color:#3d3d3a;align-self:center}}
 /* Cancel and Save shipment stay pinned at the bottom of the screen. */
 .shipment-save-bar{position:sticky;bottom:0;z-index:5;justify-content:flex-end;margin:14px -18px -18px;padding:12px 18px;background:#fff;border-top:1px solid #d5e4ed;border-radius:0 0 12px 12px}
 html body .actions.shipment-save-bar>a:not(.button){background:#fff;color:#1d4ed8;border:1px solid #c7d2ee;box-shadow:none}

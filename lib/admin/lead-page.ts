@@ -40,7 +40,7 @@ const CSS = `
 .lead-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px 16px;margin:14px 0 0}
 .lead-facts>div:nth-child(2){grid-column:span 2}
 .lead-page .lead-send{margin:0 0 10px}
-.lead-facts dt{font-size:.88rem;font-weight:600;color:#374151}
+.lead-facts dt{font-size:1rem;font-weight:600;color:#3d3d3a}
 .lead-facts dd{margin:0;font-size:1.04rem;font-weight:700;overflow-wrap:anywhere}
 .lead-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,400px);gap:14px;align-items:start}
 .lead-cols.lead-single{grid-template-columns:minmax(0,1fr)}
@@ -49,7 +49,7 @@ const CSS = `
 .lead-side section{border-top:5px solid #7b4bd1;background:#f6f1ff}
 .lead-side form.grid{gap:10px}
 .lead-side .wide{margin:0}
-.lead-side label{font-size:.98rem}
+.lead-side label{font-size:1rem}
 .lead-side select,.lead-side textarea{padding:8px;margin-top:4px}
 .lead-side textarea{min-height:64px}
 .lead-side p{margin:0}
