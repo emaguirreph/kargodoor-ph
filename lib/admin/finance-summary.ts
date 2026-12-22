@@ -386,6 +386,9 @@ export async function readFinanceSummary(
 type SimpleSummary = Awaited<ReturnType<typeof readSimpleSummary>>;
 
 /** Active shipments without an issued invoice, biggest first. */
+/** Customers are billed only once the cargo is at the Malabon warehouse (Em, 2026-12-22). */
+export const readyToBill = (shipment: { status: string }) => ["Malabon Warehouse", "Ready for Release", "Delivered"].includes(shipment.status);
+
 export function readUnbilledShipments(db: D1Database) {
   return db
     .prepare(
@@ -523,7 +526,7 @@ export function resultSection(simple: SimpleSummary) {
     <div class="result-cards">
       ${card("Result so far", signed(allTimeProfit), `${esc(financePesos(allTimeProfit + allTimeExpenses))} earned on billed shipments − ${esc(financePesos(allTimeExpenses))} expenses, including startup costs.`)}
       ${card("After current shipments", signed(overallProfit), `Adds ${esc(financePesos(expectedProfit))} expected: ${esc(financePesos(expectedCharges))} charges − ${esc(financePesos(expectedCosts))} Ni Hao cost on shipments not yet billed.${uncosted}`)}
-      ${card("Money coming in", plain(comingIn), `<a href="/admin/invoices#to-bill">${esc(financePesos(unbilledTotal))} still to bill</a> + ${esc(financePesos(toCollect))} billed but not yet paid.`)}
+      ${card("Money coming in", plain(comingIn), `<a href="/admin/invoices#to-bill">${esc(financePesos(unbilledTotal))} not billed yet</a>, billed when it reaches Malabon + ${esc(financePesos(toCollect))} billed but not yet paid.`)}
       ${card("Money going out", plain(goingOut), `<a href="/admin/finance/expenses#nihao-to-pay">Ni Hao still to pay</a> on active shipments.${estimate}${unknown}`)}
     </div>
     <p class="muted">Always as of now, all dates.</p>
