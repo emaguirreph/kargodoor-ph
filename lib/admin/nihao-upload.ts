@@ -269,9 +269,9 @@ const css = `<style>
 .nu-drop input{display:block;max-width:360px;margin:10px auto;background:#fff}
 .nu-drop button{margin-top:6px}
 .nu-sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:20px}
-.nu-sum a{display:block;padding:14px 16px;border:1px solid #d5e4ed;border-radius:12px;background:#fff;color:#374151;text-decoration:none;font-weight:600}
-.nu-sum b{display:block;font-size:1.7rem;line-height:1.2;color:#1f2937}
-.nu-table td small{display:block;color:#374151;font-size:.9rem}
+.nu-sum a{display:block;padding:14px 16px;border:1px solid #d5e4ed;border-radius:12px;background:#fff;color:#3d3d3a;text-decoration:none;font-weight:600}
+.nu-sum b{display:block;font-size:1.7rem;line-height:1.2;color:#141413}
+.nu-table td small{display:block;color:#3d3d3a;font-size:1rem}
 .nu-table input[type=checkbox]{width:20px;height:20px;margin:0}
 .nu-table select{display:block;margin:6px 0 0;min-width:0;max-width:460px}
 .nu-table tbody td:nth-last-child(n+3){min-width:92px}
@@ -280,7 +280,7 @@ const css = `<style>
 .nu-table table,.nu-table tbody{display:block}.nu-table thead{display:none}
 .nu-table tr{display:block;padding:12px 0;border-bottom:1px solid #d5e4ed}
 .nu-table td{display:block;padding:4px 0;border:0}
-.nu-table td[data-label]::before{content:attr(data-label);display:block;font-size:.88rem;color:#56627d}
+.nu-table td[data-label]::before{content:attr(data-label);display:block;font-size:1rem;color:#3d3d3a}
 .nu-table select{max-width:100%}}
 </style><script src="/admin-nihao-upload.js" defer></script>`;
 

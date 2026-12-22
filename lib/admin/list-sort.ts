@@ -71,7 +71,7 @@ section:has(.filter-checks),form:has(.filter-checks){overflow:visible}
 section:has(.filter-checks){position:relative;z-index:5}
 .filter-checks>summary{cursor:pointer;list-style:none;border:1px solid #c9d3e0;border-radius:8px;padding:8px 12px;background:#fff;white-space:nowrap}
 .filter-checks>summary::-webkit-details-marker{display:none}
-.filter-checks>summary::after{content:" ▾";color:#374151}
+.filter-checks>summary::after{content:" ▾";color:#3d3d3a}
 .filter-checks[open]>summary{border-color:#1f6feb}
 .filter-checks-box{position:absolute;z-index:20;top:calc(100% + 4px);left:0;min-width:240px;max-height:340px;overflow:auto;background:#fff;border:1px solid #c9d3e0;border-radius:8px;padding:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);display:grid;gap:6px}
 .filter-checks-box label{display:flex;gap:8px;align-items:center;font-weight:400;margin:0}

@@ -55,7 +55,7 @@ export const moneyRow = (label: string, value: string, total = false) =>
   `<div class="sv-row"><span>${esc(label)}</span><span${total ? ' class="sv-total"' : ""}>${value}</span></div>`;
 
 export const shipmentViewCss = `<style>
-.shipment-view{color:#1b2a4a;font-size:.95rem}
+.shipment-view{color:#141413;font-size:1rem}
 .sv-top{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-bottom:12px}
 .sv-top p{margin:0}
 .sv-account{padding:6px 12px;border-radius:8px;background:#e8f5e9;color:#1b5e20;font-weight:700;font-size:.9rem}
@@ -72,7 +72,7 @@ html body .shipment-view section{margin:0 0 14px;padding:16px 18px;border:1px so
 html body .shipment-view section h2{margin:0 0 10px;font-size:1.1rem}
 .sv-list{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:9px 18px;margin:0}
 .sv-list .shipment-detail-item{display:contents}
-.sv-list .status-pill{white-space:nowrap}.sv-list dt{color:#56627d;font-weight:500}.sv-list dd{margin:0;overflow-wrap:anywhere}
+.sv-list .status-pill{white-space:nowrap}.sv-list dt{color:#3d3d3a;font-weight:500}.sv-list dd{margin:0;overflow-wrap:anywhere}
 .sv-row{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid #eef1f8}
 .sv-row:last-child,.sv-row:last-of-type{border-bottom:0}.sv-row>span:last-child{margin-left:auto;text-align:right}
 .sv-total{font-size:1.2rem;font-weight:700}
