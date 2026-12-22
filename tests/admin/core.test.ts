@@ -28,7 +28,7 @@ import { createShipmentFromApprovedQuotation } from "../../lib/admin/quotation-s
 import { shipmentNiHaoEstimate } from "../../lib/admin/nihao-estimate";
 import { resolveManualShipmentCharge, resolveQuotationShipmentCharge, syncVerifiedFreightToInvoice, verifiedShipmentFreight } from "../../lib/admin/shipment-verified-pricing";
 import { shipmentCargo } from "../../lib/admin/shipment-cargo";
-import { archiveInvoice, createInvoice, createView, issueInvoice, recordPayment, voidInvoice } from "../../lib/admin/billing";
+import { archiveInvoice, createInvoice, createView, issueInvoice, recordPayment, updatePaymentMethod, voidInvoice } from "../../lib/admin/billing";
 import {
   validateJwt,
   csrfToken,
@@ -1418,6 +1418,38 @@ test("recording a payment on a Draft invoice issues it and marks it paid", async
   assert.equal(sql.prepare("SELECT payment_status FROM shipments WHERE id=?").get(shipmentId)!.payment_status, "Paid");
   assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM activity_log WHERE entity_id=? AND action='issue_invoice'").get(invoiceId)!.n, 1);
   await assert.rejects(recordPayment(db, { invoice_id: invoiceId, amount: "1", payment_method: "Cash", reference_number: "", payment_date: "2026-11-02", notes: "" }, user), /fully paid/);
+});
+
+test("a recorded payment's method and reference can be corrected without touching the money", async () => {
+  const { sql, db, user } = database();
+  const customerId = await saveRecord(db, "customers", customer, user, "", "");
+  const shipmentId = await saveRecord(db, "shipments", { ...shipment(customerId), shipping_charge: 100000 }, user, "", "");
+  const invoiceId = await createInvoice(db, { shipment_id: shipmentId, delivery_charge: "0", other_charge: "0", status: "Draft", issued_at: "", due_at: "" }, user);
+  await recordPayment(db, { invoice_id: invoiceId, amount: "1000", payment_method: "GCash", reference_number: "", payment_date: "2026-11-02", notes: "" }, user);
+  const read = () => ({ ...sql.prepare("SELECT * FROM payments WHERE invoice_id=?").get(invoiceId)! });
+  const edits = () => sql.prepare("SELECT old_value, new_value FROM activity_log WHERE entity_type='payments' AND action='edit_payment'").all();
+  const before = read();
+  const edit = { payment_id: String(before.id), payment_method: "Bank Transfer", reference_number: "UB-9", previous_method: "GCash", previous_reference: "" };
+  assert.equal(await updatePaymentMethod(db, edit, user), invoiceId);
+  assert.deepEqual(read(), { ...before, payment_method: "Bank Transfer", reference_number: "UB-9" }, "only method and reference change");
+  assert.equal(sql.prepare("SELECT status FROM invoices WHERE id=?").get(invoiceId)!.status, "Paid");
+  assert.deepEqual(edits().map((row) => JSON.parse(String(row.new_value))), [{ payment_method: "Bank Transfer", reference_number: "UB-9" }]);
+
+  await assert.rejects(updatePaymentMethod(db, edit, user), /changed while you were editing/, "a stale page cannot overwrite it");
+  const current = { ...edit, previous_method: "Bank Transfer", previous_reference: "UB-9" };
+  await updatePaymentMethod(db, current, user);
+  assert.equal(edits().length, 1, "saving with no change logs nothing");
+  await assert.rejects(updatePaymentMethod(db, { ...current, payment_method: "Cash" }, user), /Choose GCash or Bank Transfer/);
+
+  // An old Cash payment keeps its method while its reference is corrected.
+  sql.prepare("UPDATE payments SET payment_method='Cash' WHERE invoice_id=?").run(invoiceId);
+  await updatePaymentMethod(db, { ...current, payment_method: "Cash", reference_number: "", previous_method: "Cash" }, user);
+  assert.equal(read().payment_method, "Cash");
+  assert.equal(read().reference_number, null);
+
+  sql.prepare("UPDATE invoices SET archived_at='2026-11-03' WHERE id=?").run(invoiceId);
+  await assert.rejects(updatePaymentMethod(db, { ...edit, previous_method: "Cash" }, user), /archived/);
+  await assert.rejects(updatePaymentMethod(db, { ...edit, payment_id: crypto.randomUUID() }, user), /not found/);
 });
 
 test("create-or-view invoice link opens the shipment's existing invoice", async () => {

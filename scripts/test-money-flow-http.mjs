@@ -10,7 +10,7 @@ mkdirSync(dir, { recursive: true, mode: 0o700 });
 const config = resolve(dir, "wrangler.json"),
   state = resolve(dir, "state");
 const origin = "http://localhost:8788";
-const source = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
+const source = JSON.parse(readFileSync("wrangler.jsonc", "utf8").replace(/^\s*\/\/.*$/gm, ""));
 source.main = resolve(".open-next/worker.js");
 source.assets.directory = resolve(".open-next/assets");
 source.d1_databases = source.d1_databases.map((d) => ({
@@ -194,6 +194,22 @@ try {
   assert.equal(money(html, "Money coming in"), "₱0.00");
   assert.equal(money(html, "Money going out"), "₱2,805.00");
   step("₱3,420 GCash payment: invoice auto-issued and Paid, shipment Paid, cash ₱28,420, coming in ₱0");
+
+  // 5b. Correct the payment method on the fully paid invoice, then put it back.
+  const setMethod = async (from, to) => {
+    html = await (await get(invoiceUrl)).text();
+    const paymentId = html.match(/name="payment_id" value="([^"]+)"/)?.[1];
+    assert.ok(paymentId, "paid invoice still offers Edit on its payment");
+    response = await post("/admin/invoices", { csrf: token(html), action: "edit_payment", payment_id: paymentId, payment_method: to, reference_number: "GC-123", previous_method: from, previous_reference: "GC-123" });
+    assert.equal(response.status, 303, await response.text());
+    html = await (await get(response.headers.get("location"))).text();
+    assert.ok(html.includes("Payment method updated."));
+    html = await (await get("/admin/finance")).text();
+    return ["UnionBank", "GCash"].map((label) => html.match(new RegExp(`<span class="k-pill">${label}</span><strong>(-?₱[\\d,.]+)`))?.[1]);
+  };
+  assert.deepEqual(await setMethod("GCash", "Bank Transfer"), ["₱3,420.00", "₱0.00"]);
+  assert.deepEqual(await setMethod("Bank Transfer", "GCash"), ["₱0.00", "₱3,420.00"]);
+  step("Payment method edited on the paid invoice: ₱3,420 moves from GCash to UnionBank and back");
 
   // 6. Pay Ni Hao from the Edit shipment form (orange Money out box).
   html = await (await get(`/admin/shipments?id=${sid}`)).text();
