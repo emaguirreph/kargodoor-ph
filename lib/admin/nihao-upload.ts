@@ -1,0 +1,366 @@
+import type { D1Database } from "@cloudflare/workers-types";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import {
+  AdminError, adminOriginAllowed, authenticate, canMutateAdmin, checkCsrf, csrfToken, isRestrictedStaff, type AdminEnv,
+} from "./security";
+import { cargoItemSql } from "./shipment-cargo";
+import { esc, hidden, page } from "./ui";
+
+/**
+ * Upload Ni Hao's "All Orders" export (Em, 2026-12-22): links each Ni Hao
+ * tracking number to a KargoDoor shipment. It only fills
+ * shipment_nihao_details.nihao_tracking. Shipment statuses, sizes and money are
+ * never changed here; Ni Hao's status is shown for reference only.
+ *
+ * Matching order: the Ni Hao tracking number already saved on a shipment, then
+ * the KDOOR code in the Box Label. The customer name is never used.
+ */
+export const niHaoUploadPath = "/admin/nihao-upload";
+export const niHaoCsvMaxBytes = 2 * 1024 * 1024;
+const maxRows = 2000;
+const maxSaved = 80; // same limit as the box on Edit shipment
+const trackingPattern = /^[A-Za-z0-9][A-Za-z0-9-]{3,39}$/;
+const title = "Upload Ni Hao export";
+
+export type NiHaoRow = {
+  line: number; tracking: string; label: string; courier: string; weight: string; cbm: string;
+  description: string; received: string; status: string;
+};
+export type LinkShipment = {
+  id: string; tracking_number: string | null; customer_code: string; item: string | null; status: string;
+  cbm: number | null; weight: number | null; courier: string | null; archived: boolean; saved: string;
+};
+type Linked = { row: NiHaoRow; shipment: LinkShipment };
+type Needs = { row: NiHaoRow; reason: string; options: LinkShipment[]; courierMatch: LinkShipment | null };
+export type NiHaoPlan = {
+  save: Linked[]; linked: Linked[]; needs: Needs[];
+  conflicts: { row: NiHaoRow; reason: string; shipments: LinkShipment[] }[];
+};
+
+/** Reads CSV text: quoted fields, doubled quotes, commas and line breaks inside quotes. */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let quoted = false;
+  const source = text.replace(/^\uFEFF/, "");
+  for (let i = 0; i < source.length; i++) {
+    const char = source[i];
+    if (quoted) {
+      if (char !== '"') field += char;
+      else if (source[i + 1] === '"') { field += '"'; i++; }
+      else quoted = false;
+    } else if (char === '"') quoted = true;
+    else if (char === ",") { row.push(field); field = ""; }
+    else if (char === "\n" || char === "\r") {
+      if (char === "\r" && source[i + 1] === "\n") i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else field += char;
+  }
+  if (quoted) throw new AdminError("The file looks cut off. Export it from Ni Hao again.");
+  if (field || row.length) rows.push([...row, field]);
+  return rows.filter((cells) => cells.some((cell) => cell.trim()));
+}
+
+export function readNiHaoExport(text: string): NiHaoRow[] {
+  const [head, ...body] = parseCsv(text);
+  const columns = new Map((head ?? []).map((name, index) => [name.trim().toLowerCase(), index]));
+  for (const needed of ["Tracking Number", "Box Label"])
+    if (!columns.has(needed.toLowerCase()))
+      throw new AdminError(`This is not Ni Hao's All Orders export: the "${needed}" column is missing.`);
+  if (!body.length) throw new AdminError("The file has no orders in it.");
+  if (body.length > maxRows) throw new AdminError(`The file has more than ${maxRows.toLocaleString("en-US")} orders. Filter it in Ni Hao first.`);
+  return body.map((cells, index) => {
+    const cell = (name: string) => (cells[columns.get(name) ?? -1] ?? "").trim().slice(0, 200);
+    return {
+      line: index + 2, tracking: cell("tracking number"), label: cell("box label"), courier: cell("courier number"),
+      weight: cell("weight (kg)"), cbm: cell("cbm"), description: cell("description"),
+      received: cell("china received date"), status: cell("status"),
+    };
+  });
+}
+
+/** "KDOOR0007", "TD KDOOR-0007" and "kdoor 0007" are all KDOOR-0007. A code without exactly 4 digits is not a code. */
+export function kdoorCode(label: string): string | null {
+  const codes = new Set([...label.toUpperCase().matchAll(/KDOOR[\s-]*(\d+)/g)].map((match) => match[1]));
+  if (codes.size !== 1) return null;
+  const [digits] = codes;
+  return digits.length === 4 ? `KDOOR-${digits}` : null;
+}
+
+/** A shipment with several Ni Hao packages keeps all their numbers in the one box, separated by commas. */
+export const savedNumbers = (saved: string | null | undefined) => String(saved ?? "").split(/[\s,;/]+/).filter(Boolean);
+const key = (tracking: string) => tracking.toUpperCase();
+/** 2610040014-1 is package 1 of 2610040014. */
+const orderNumber = (tracking: string) => key(tracking).replace(/-\d{1,3}$/, "");
+
+/** Size and weight both more than 2x apart: probably another order of the same customer. */
+const sizeFarOff = (row: NiHaoRow, shipment: LinkShipment) => {
+  const far = (theirs: unknown, ours: unknown) => {
+    const [a, b] = [Number(theirs), Number(ours)];
+    return a > 0 && b > 0 && Math.max(a, b) / Math.min(a, b) > 2;
+  };
+  return far(row.cbm, shipment.cbm) && far(row.weight, shipment.weight);
+};
+
+/** Sorts every row into save / already linked / needs a match / conflict. Saves nothing. */
+export function planNiHaoUpload(rows: NiHaoRow[], shipments: LinkShipment[]): NiHaoPlan {
+  const plan: NiHaoPlan = { save: [], linked: [], needs: [], conflicts: [] };
+  const byNumber = new Map<string, LinkShipment[]>();
+  const byOrder = new Map<string, LinkShipment[]>();
+  const add = (map: Map<string, LinkShipment[]>, name: string, shipment: LinkShipment) => {
+    const list = map.get(name) ?? [];
+    if (!list.includes(shipment)) map.set(name, [...list, shipment]);
+  };
+  for (const shipment of shipments) for (const number of savedNumbers(shipment.saved)) {
+    add(byNumber, key(number), shipment);
+    add(byOrder, orderNumber(number), shipment);
+  }
+  const open = shipments.filter((shipment) => !shipment.archived && shipment.status !== "Cancelled");
+
+  // The same number twice in the file is one order, unless the box labels disagree.
+  const unique = new Map<string, NiHaoRow[]>();
+  for (const row of rows) unique.set(key(row.tracking), [...(unique.get(key(row.tracking)) ?? []), row]);
+  const ordersInFile = new Map<string, number>();
+  for (const tracking of unique.keys()) ordersInFile.set(orderNumber(tracking), (ordersInFile.get(orderNumber(tracking)) ?? 0) + 1);
+
+  const unlinked: NiHaoRow[] = [];
+  for (const group of unique.values()) {
+    const row = group[0];
+    if (!trackingPattern.test(row.tracking)) {
+      for (const bad of group) plan.conflicts.push({ row: bad, reason: bad.tracking ? "The tracking number is not readable. If the file was opened and saved in Excel, export it from Ni Hao again." : "This row has no Ni Hao tracking number.", shipments: [] });
+      continue;
+    }
+    if (new Set(group.map((item) => kdoorCode(item.label))).size > 1) {
+      plan.conflicts.push({ row, reason: `This number is in the file ${group.length} times with different box labels: ${group.map((item) => item.label || "blank").join(", ")}.`, shipments: [] });
+      continue;
+    }
+    let saved = byNumber.get(key(row.tracking)) ?? [];
+    // 2610040014 in the file and 2610040014-1 on the shipment (or the other way around): the same order when nothing else shares it.
+    if (!saved.length && ordersInFile.get(orderNumber(row.tracking)) === 1) {
+      const sameOrder = byOrder.get(orderNumber(row.tracking)) ?? [];
+      const isPlain = key(row.tracking) === orderNumber(row.tracking);
+      if (sameOrder.length === 1 && savedNumbers(sameOrder[0].saved).some((number) =>
+        orderNumber(number) === orderNumber(row.tracking) && (isPlain || key(number) === orderNumber(number)))) saved = sameOrder;
+    }
+    const code = kdoorCode(row.label);
+    if (saved.length > 1)
+      plan.conflicts.push({ row, reason: "This Ni Hao number is saved on more than one shipment. Remove it from the wrong one.", shipments: saved });
+    else if (saved.length && code && kdoorCode(saved[0].customer_code) !== code)
+      plan.conflicts.push({ row, reason: `The number is saved on a ${saved[0].customer_code} shipment, but Ni Hao's box label says ${code}.`, shipments: saved });
+    else if (saved.length) plan.linked.push({ row, shipment: saved[0] });
+    else unlinked.push(row);
+  }
+
+  const rowsPerCode = new Map<string, number>();
+  for (const row of unlinked) {
+    const code = kdoorCode(row.label);
+    if (code) rowsPerCode.set(code, (rowsPerCode.get(code) ?? 0) + 1);
+  }
+  for (const row of unlinked) {
+    const code = kdoorCode(row.label);
+    const theirs = code ? open.filter((shipment) => kdoorCode(shipment.customer_code) === code) : [];
+    const free = theirs.filter((shipment) => !shipment.saved);
+    const single = free.length === 1 && rowsPerCode.get(code!) === 1;
+    if (single && !sizeFarOff(row, free[0])) {
+      plan.save.push({ row, shipment: free[0] });
+      continue;
+    }
+    const reason = !row.label ? "The box label is blank."
+      : !code ? `The box label "${row.label}" has no full KDOOR code (KDOOR and 4 digits).`
+        : !theirs.length ? `No open shipment for ${code} in the admin.`
+          : !free.length ? `Every ${code} shipment already has a Ni Hao number.`
+            : single ? `${code} has one shipment without a Ni Hao number, but the size and weight are very different.`
+              : free.length > 1 ? `${code} has ${free.length} shipments without a Ni Hao number.`
+                : `${rowsPerCode.get(code!)} Ni Hao orders for ${code}, but only 1 shipment without a number.`;
+    // A readable code limits the list to that customer. Otherwise: shipments still without a number.
+    const pool = theirs.length ? theirs : open.filter((shipment) => !shipment.saved);
+    const courierMatch = row.courier ? pool.filter((shipment) => key(shipment.courier ?? "") === key(row.courier)) : [];
+    const suggested = courierMatch.length === 1 ? courierMatch[0] : null;
+    const rank = (shipment: LinkShipment) => (shipment === suggested ? 0 : shipment.saved ? 2 : 1);
+    plan.needs.push({ row, reason, options: [...pool].sort((a, b) => rank(a) - rank(b)), courierMatch: suggested });
+  }
+  return plan;
+}
+
+export async function readLinkShipments(db: D1Database): Promise<LinkShipment[]> {
+  const rows = (await db.prepare(`SELECT s.id, s.tracking_number, c.customer_code, ${cargoItemSql} AS item, s.status,
+      COALESCE(s.verified_cbm, s.cbm) AS cbm, COALESCE(s.verified_weight_kg, s.weight_kg) AS weight,
+      s.supplier_waybill_number AS courier, s.archived_at, n.nihao_tracking AS saved
+    FROM shipments s JOIN customers c ON c.id = s.customer_id
+    LEFT JOIN quotations q ON q.id = s.source_quotation_id
+    LEFT JOIN shipment_nihao_details n ON n.shipment_id = s.id
+    ORDER BY s.created_at DESC, s.id`).all<Omit<LinkShipment, "archived" | "saved"> & { archived_at: string | null; saved: string | null }>()).results;
+  return rows.map(({ archived_at, saved, ...row }) => ({ ...row, archived: Boolean(archived_at), saved: (saved ?? "").trim() }));
+}
+
+export type SaveResult = { saved: { tracking: string; shipment: LinkShipment }[]; skipped: { tracking: string; reason: string }[] };
+
+/**
+ * Saves the confirmed links. Each one is "shipmentId|Ni Hao number|what the shipment had at preview".
+ * A shipment that already has a number keeps it and gets the new one added after a comma.
+ */
+export async function saveNiHaoLinks(db: D1Database, links: string[], userId: string): Promise<SaveResult> {
+  const result: SaveResult = { saved: [], skipped: [] };
+  const shipments = await readLinkShipments(db);
+  const byId = new Map(shipments.map((shipment) => [shipment.id, shipment]));
+  const owner = new Map<string, LinkShipment>();
+  for (const shipment of shipments) for (const number of savedNumbers(shipment.saved)) owner.set(key(number), shipment);
+  const next = new Map<string, string[]>();
+  for (const link of links) {
+    const [id, tracking = "", ...rest] = link.split("|");
+    if (!trackingPattern.test(tracking)) throw new AdminError("A Ni Hao tracking number in this form is not valid. Upload the file again.");
+    const skip = (reason: string) => result.skipped.push({ tracking, reason });
+    const shipment = byId.get(id);
+    const holder = owner.get(key(tracking));
+    if (!shipment || shipment.archived || shipment.status === "Cancelled") skip("The shipment is no longer open.");
+    else if (holder) skip(`Already saved on ${holder.tracking_number ?? "another shipment"}.`);
+    else if (shipment.saved !== rest.join("|")) skip(`${shipment.tracking_number ?? "The shipment"} was changed after the preview. Upload the file again.`);
+    else {
+      const numbers = [...(next.get(id) ?? (shipment.saved ? [shipment.saved] : [])), tracking];
+      if (numbers.join(", ").length > maxSaved) { skip(`${shipment.tracking_number ?? "The shipment"} has no room for another Ni Hao number.`); continue; }
+      next.set(id, numbers);
+      owner.set(key(tracking), shipment);
+      result.saved.push({ tracking, shipment });
+    }
+  }
+  if (!next.size) return result;
+  const now = new Date().toISOString();
+  await db.batch([...next].flatMap(([id, numbers]) => {
+    const before = byId.get(id)!.saved || null;
+    const value = numbers.join(", ");
+    return [
+      db.prepare(`INSERT INTO shipment_nihao_details (shipment_id, nihao_tracking, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(shipment_id) DO UPDATE SET nihao_tracking = excluded.nihao_tracking, updated_at = excluded.updated_at`).bind(id, value, now),
+      db.prepare(`INSERT INTO activity_log (id,admin_user_id,action,entity_type,entity_id,old_value,new_value,notes,created_at) VALUES (?,?,?,?,?,?,?,?,?)`)
+        .bind(crypto.randomUUID(), userId, "nihao_details", "shipments", id, JSON.stringify({ nihao_tracking: before }), JSON.stringify({ nihao_tracking: value }), "Ni Hao CSV upload", now),
+    ];
+  }));
+  return result;
+}
+
+const statusLabel = (status: string) =>
+  status.split(",").map((part) => part.trim().replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase())).filter(Boolean).join(", ") || "—";
+const size = (cbm: unknown, weight: unknown) => {
+  const show = (value: unknown, unit: string) => (value === null || value === undefined || value === "" ? "" : `${Number(value).toLocaleString("en-US", { maximumFractionDigits: 3 })} ${unit}`);
+  return [show(cbm, "CBM"), show(weight, "kg")].filter(Boolean).join(" / ") || "—";
+};
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const shipmentLink = (shipment: LinkShipment) =>
+  `<a class="record-identifier" href="/admin/shipments?id=${esc(encodeURIComponent(shipment.id))}" target="_blank" rel="noopener">${esc(shipment.tracking_number ?? "Shipment")}</a>`;
+const rowCells = (row: NiHaoRow) =>
+  `<td data-label="Ni Hao order"><strong>${esc(row.tracking || `Row ${row.line}`)}</strong><small>${esc([row.label || "No box label", row.description].filter(Boolean).join(" · "))}</small>${row.courier ? `<small>Courier ${esc(row.courier)}</small>` : ""}</td>
+   <td data-label="Ni Hao size">${esc(size(row.cbm, row.weight))}</td>
+   <td data-label="Ni Hao says">${esc(statusLabel(row.status))}</td>`;
+const shipmentCells = (shipment: LinkShipment) =>
+  `<td data-label="KargoDoor shipment">${shipmentLink(shipment)}<small>${esc([shipment.customer_code, shipment.item].filter(Boolean).join(" · "))}${shipment.archived ? " · Archived" : ""}</small></td>
+   <td data-label="Our size">${esc(size(shipment.cbm, shipment.weight))}</td>
+   <td data-label="Our status">${esc(shipment.status)}</td>`;
+const linkValue = (shipment: LinkShipment, row: NiHaoRow) => esc(`${shipment.id}|${row.tracking}|${shipment.saved}`);
+const table = (heads: string[], body: string) =>
+  `<div class="nu-table"><table><thead><tr>${heads.map((head) => `<th>${esc(head)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`;
+
+const css = `<style>
+.nu-drop{border:2px dashed #9fb3e6;border-radius:12px;padding:22px;background:#f8faff;text-align:center}
+.nu-drop.is-dragover{border-style:solid;border-color:#0753ad;background:#e7f0ff}
+.nu-drop input{display:block;max-width:360px;margin:10px auto;background:#fff}
+.nu-drop button{margin-top:6px}
+.nu-sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:20px}
+.nu-sum a{display:block;padding:14px 16px;border:1px solid #d5e4ed;border-radius:12px;background:#fff;color:#374151;text-decoration:none;font-weight:600}
+.nu-sum b{display:block;font-size:1.7rem;line-height:1.2;color:#1f2937}
+.nu-table td small{display:block;color:#374151;font-size:.9rem}
+.nu-table input[type=checkbox]{width:20px;height:20px;margin:0}
+.nu-table select{display:block;margin:6px 0 0;min-width:0;max-width:460px}
+.nu-table tbody td:nth-last-child(n+3){min-width:92px}
+.nu-save{position:sticky;bottom:0;z-index:2;margin:0 0 20px;padding:12px 16px;border:1px solid #c6dce9;border-radius:12px;background:#fff}
+@media(max-width:760px){.nu-sum{grid-template-columns:repeat(2,minmax(0,1fr))}
+.nu-table table,.nu-table tbody{display:block}.nu-table thead{display:none}
+.nu-table tr{display:block;padding:12px 0;border-bottom:1px solid #d5e4ed}
+.nu-table td{display:block;padding:4px 0;border:0}
+.nu-table td[data-label]::before{content:attr(data-label);display:block;font-size:.88rem;color:#56627d}
+.nu-table select{max-width:100%}}
+</style><script src="/admin-nihao-upload.js" defer></script>`;
+
+function uploadForm(csrf: string, again = false) {
+  return `<section><h2>${again ? "Upload another file" : "Choose the file"}</h2>
+    <p class="muted">In Ni Hao, open All Orders and press <strong>Export to Excel</strong>. Upload that file here as it is. Nothing is saved until you check the preview and confirm.</p>
+    <form method="post" action="${niHaoUploadPath}" enctype="multipart/form-data" class="nu-drop" data-nihao-upload>${hidden("csrf", csrf)}
+      <label>Ni Hao CSV file (up to 2 MB)<input type="file" name="file" accept=".csv,text/csv" required></label>
+      <button type="submit">Show preview</button><p class="muted" role="status" data-nihao-upload-status>or drop the file here</p></form></section>`;
+}
+
+export function niHaoPreview(plan: NiHaoPlan, csrf: string) {
+  const option = (item: Needs, shipment: LinkShipment) =>
+    `<option value="${linkValue(shipment, item.row)}">${esc([
+      shipment.tracking_number ?? "No tracking no.", shipment.customer_code, shipment.item, size(shipment.cbm, shipment.weight), shipment.status,
+      shipment === item.courierMatch ? "same courier no." : "", shipment.saved ? `has ${shipment.saved}, adds this one` : "",
+    ].filter(Boolean).join(" · "))}</option>`;
+  const save = plan.save.length ? `<section id="nu-save"><h2>Will link (${plan.save.length})</h2>
+    <p class="muted">Matched by the KDOOR code on the box label: the customer has one shipment without a Ni Hao number and Ni Hao has one new order. Compare the sizes, and untick any that look wrong.</p>
+    ${table(["Link", "Ni Hao order", "Ni Hao size", "Ni Hao says", "KargoDoor shipment", "Our size", "Our status"], plan.save.map(({ row, shipment }) =>
+      `<tr><td><input type="checkbox" name="link" value="${linkValue(shipment, row)}" checked aria-label="Link ${esc(row.tracking)} to ${esc(shipment.tracking_number ?? "shipment")}"></td>${rowCells(row)}${shipmentCells(shipment)}</tr>`).join(""))}</section>` : "";
+  const needs = plan.needs.length ? `<section id="nu-needs"><h2>Needs a match (${plan.needs.length})</h2>
+    <p class="muted">Pick the shipment once and the next upload will know it. Leave it blank to decide later.</p>
+    ${table(["Ni Hao order", "Ni Hao size", "Ni Hao says", "Which shipment is this?"], plan.needs.map((item) =>
+      `<tr>${rowCells(item.row)}<td data-label="Which shipment is this?">${esc(item.reason)}${item.courierMatch ? `<small>The courier number matches ${esc(item.courierMatch.tracking_number ?? "one shipment")}.</small>` : ""}${item.options.length
+        ? `<select name="link" aria-label="Shipment for ${esc(item.row.tracking)}"><option value="">Choose shipment…</option>${item.options.map((shipment) => option(item, shipment)).join("")}</select>`
+        : `<small>Add the shipment first, then upload again.</small>`}</td></tr>`).join(""))}</section>` : "";
+  const conflicts = plan.conflicts.length ? `<section id="nu-conflicts"><h2>Conflicts (${plan.conflicts.length})</h2>
+    <p class="muted">These are never saved from here. Fix them on the shipment, then upload again.</p>
+    ${table(["Ni Hao order", "Ni Hao size", "Ni Hao says", "Problem"], plan.conflicts.map(({ row, reason, shipments }) =>
+      `<tr>${rowCells(row)}<td data-label="Problem">${esc(reason)}${shipments.length ? `<small>${shipments.map(shipmentLink).join(", ")}</small>` : ""}</td></tr>`).join(""))}</section>` : "";
+  const linked = plan.linked.length ? `<details class="admin-collapsible" id="nu-linked"><summary>Already linked (${plan.linked.length})</summary><section>
+    ${table(["Ni Hao order", "Ni Hao size", "Ni Hao says", "KargoDoor shipment", "Our size", "Our status"], plan.linked.map(({ row, shipment }) =>
+      `<tr>${rowCells(row)}${shipmentCells(shipment)}</tr>`).join(""))}</section></details>` : "";
+  const canSave = plan.save.length > 0 || plan.needs.some((item) => item.options.length);
+  const box = (id: string, n: number, label: string) => `<a href="#${id}"><b>${n}</b>${label}</a>`;
+  return `${css}<p class="notice"><strong>Preview only. Nothing is saved yet.</strong> Confirming saves the Ni Hao tracking numbers. It does not change shipment statuses, sizes or prices.</p>
+    <div class="nu-sum">${box("nu-save", plan.save.length, "Will link")}${box("nu-needs", plan.needs.length, "Needs a match")}${box("nu-conflicts", plan.conflicts.length, plan.conflicts.length === 1 ? "Conflict" : "Conflicts")}${box("nu-linked", plan.linked.length, "Already linked")}</div>
+    <form method="post" action="${niHaoUploadPath}" data-nihao-confirm>${hidden("csrf", csrf)}${hidden("action", "confirm")}${save}${needs}
+      ${canSave ? `<div class="actions nu-save"><button type="submit">Confirm and save</button><a href="${niHaoUploadPath}">Cancel</a></div>` : ""}</form>
+    ${conflicts}${linked}${canSave ? "" : `<p class="actions"><a class="button" href="${niHaoUploadPath}">Upload another file</a></p>`}`;
+}
+
+function resultPage(result: SaveResult, csrf: string) {
+  return `${css}<p class="notice" role="status"><strong>${result.saved.length ? `${count(result.saved.length, "Ni Hao number")} saved.` : "Nothing was saved."}</strong>${result.saved.length || result.skipped.length ? "" : " No shipment was ticked or chosen."}</p>
+    ${result.saved.length ? `<section><h2>Saved</h2><ul>${result.saved.map(({ tracking, shipment }) => `<li>${esc(tracking)} is now on ${shipmentLink(shipment)} (${esc(shipment.customer_code)})</li>`).join("")}</ul></section>` : ""}
+    ${result.skipped.length ? `<section><h2>Not saved</h2><ul>${result.skipped.map(({ tracking, reason }) => `<li><strong>${esc(tracking)}</strong>: ${esc(reason)}</li>`).join("")}</ul></section>` : ""}
+    ${uploadForm(csrf, true)}`;
+}
+
+export async function niHaoUploadRequest(request: Request, envOverride?: AdminEnv): Promise<Response> {
+  let userName = "";
+  try {
+    const env = envOverride ?? ((await getCloudflareContext()).env as unknown as AdminEnv);
+    const user = await authenticate(request, env);
+    userName = user.name;
+    if (!adminOriginAllowed(env, new URL(request.url).origin)) throw new AdminError("Admin request origin is invalid.", 403);
+    if (isRestrictedStaff(user)) throw new AdminError("This account can access only Quotations and Expenses.", 403);
+    if (!canMutateAdmin(user)) throw new AdminError("Viewer access is read-only.", 403);
+    const csrf = csrfToken(env, user.id, niHaoUploadPath);
+    if (request.method !== "POST") return page(title, css + uploadForm(csrf), user.name);
+
+    const tooBig = "The file is over 2 MB. Filter the orders in Ni Hao first, then export again.";
+    if (Number(request.headers.get("content-length") ?? 0) > niHaoCsvMaxBytes + 64 * 1024) throw new AdminError(tooBig, 413);
+    const form = await request.formData();
+    checkCsrf(env, user.id, niHaoUploadPath, String(form.get("csrf") ?? ""));
+    if (form.get("action") === "confirm") {
+      const links = form.getAll("link").map(String).filter(Boolean);
+      return page(title, resultPage(await saveNiHaoLinks(env.ADMIN_DB, links, user.id), csrf), user.name);
+    }
+    const file = form.get("file");
+    if (!(file instanceof File) || !file.size) throw new AdminError("Choose Ni Hao's CSV file first.");
+    if (file.size > niHaoCsvMaxBytes) throw new AdminError(tooBig, 413);
+    const text = await file.text();
+    if (text.startsWith("PK")) throw new AdminError("This is an Excel workbook (.xlsx). Upload the CSV file exactly as Ni Hao exports it.");
+    const plan = planNiHaoUpload(readNiHaoExport(text), await readLinkShipments(env.ADMIN_DB));
+    return page(title, niHaoPreview(plan, csrf), user.name);
+  } catch (error) {
+    const err = error instanceof AdminError ? error : new AdminError("The Ni Hao file could not be read. Nothing was saved. Please try again.", 500);
+    if (!(error instanceof AdminError)) console.error("KargoDoor Ni Hao upload failed", error instanceof Error ? error.message : "Unknown error");
+    return page(title, `<p class="notice" role="alert">${esc(err.message)}</p><p class="actions"><a class="button" href="${niHaoUploadPath}">Try again</a></p>`, userName, err.status);
+  }
+}
