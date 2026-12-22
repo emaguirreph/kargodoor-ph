@@ -2493,18 +2493,20 @@ export async function handleAdmin(
             "email",
           ]
         : [
+            // Em's order (2026-12-22): the two numbers, the name, then status and payments last.
+            // The nth-child widths in the .shipment-list styles below follow this order.
+            // On laptops the status label wraps so the payment columns stay on screen.
             "customer_code",
-            "full_name",
-            // Status and payments right beside the name, so they are never cut off (Em, 2026-12-22).
-            "status",
-            "payment_status",
-            "nihao_payment",
             "nihao_tracking",
+            "full_name",
             "cargo_item",
             "cargo_category",
             "list_weight",
             "list_cbm_text",
             "arrival_window",
+            "status",
+            "payment_status",
+            "nihao_payment",
           ];
     if (entity === "shipments") {
       for (const row of rows) {
@@ -2522,7 +2524,7 @@ export async function handleAdmin(
       rows.length
         ? `
           ${entity === "customers" && rows.length > 10 ? `<input id="customer-list-expand" class="customer-list-expand" type="checkbox"><style>.customer-list-expand{position:absolute;inline-size:1px;block-size:1px;opacity:0}.customer-list-expand:not(:checked)~.table tr.customer-list-extra{display:none}.customer-list-expand:checked~.customer-list-show-more .more{display:none}.customer-list-expand:not(:checked)~.customer-list-show-more .less{display:none}</style>` : ""}
-          ${entity === "shipments" ? `<style>.shipment-list th,.shipment-list td{padding:7px 5px!important;line-height:1.35;vertical-align:middle}.shipment-list td:nth-child(1),.shipment-list td:nth-child(3),.shipment-list td:nth-child(6){white-space:nowrap}.shipment-list td:nth-child(6){white-space:pre}.shipment-list td:nth-child(9),.shipment-list td:nth-child(10){white-space:nowrap}.shipment-list td:nth-child(11){min-width:92px}.shipment-list tr.shipment-row{cursor:pointer}.shipment-list tr.shipment-row:hover td{background:#f1f7ff}.shipment-list tr.shipment-row:focus-visible{outline:3px solid #0099cf;outline-offset:-3px}</style><script src="/admin-row-link.js" defer></script>` : ""}
+          ${entity === "shipments" ? `<style>.shipment-list th,.shipment-list td{padding:7px 5px!important;line-height:1.35;vertical-align:middle}.shipment-list td:nth-child(1),.shipment-list td:nth-child(6),.shipment-list td:nth-child(7),.shipment-list td:nth-child(9){white-space:nowrap}.shipment-list td:nth-child(2){white-space:pre}.shipment-list td:nth-child(8){min-width:92px}@media(min-width:761px) and (max-width:1500px){.shipment-list th,.shipment-list td{padding:7px 4px!important}.shipment-list th{letter-spacing:0!important}.shipment-list td:nth-child(8){min-width:0}.shipment-list td:nth-child(n+9) .k-pill{padding-left:8px;padding-right:8px}.shipment-list td:nth-child(9) .k-pill{white-space:normal;border-radius:12px;line-height:1.25}.shipment-list td:nth-child(9) .k-pill::before{flex:none}}.shipment-list tr.shipment-row{cursor:pointer}.shipment-list tr.shipment-row:hover td{background:#f1f7ff}.shipment-list tr.shipment-row:focus-visible{outline:3px solid #0099cf;outline-offset:-3px}</style><script src="/admin-row-link.js" defer></script>` : ""}
           <div class="table${entity === "shipments" ? " shipment-list" : ""}">
             <table>
               <thead>
