@@ -9,7 +9,7 @@ import { deliveryCategory, niHaoCategory, transferFeesCategory } from "./cost-br
  * Partner split and referral commission (Em's policy, 2026-11-04).
  *
  * Profit of a shipment = customer payments − Ni Hao cost − transfer fees −
- * delivery paid to riders (same as the Money In & Out profit card).
+ * delivery paid to riders (same as the the Money page profit card).
  *
  * Who brought the client is set once on the customer:
  *   Archie & Em 60/40 · Patrick & Keah 40/60 · Company 50/50

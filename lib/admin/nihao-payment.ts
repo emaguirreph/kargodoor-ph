@@ -21,7 +21,7 @@ export const transferFeeCategory = "Bank / Payment Fees";
 /** Where KargoDoor sent the money from, and the payment method it is saved as. */
 export const paidFromAccounts = { UnionBank: "Bank Transfer", GCash: "GCash", Cash: "Cash", Other: "Other" } as const;
 type PaidFrom = keyof typeof paidFromAccounts;
-/** The Bank Accounts page tags the expense with these KargoDoor accounts. */
+/** Expenses are tagged with these KargoDoor accounts. */
 const paidFromBankAccount: Partial<Record<PaidFrom, string>> = { UnionBank: "kd-unionbank", GCash: "kd-gcash" };
 
 export type NiHaoPayment = {
@@ -175,7 +175,7 @@ export function niHaoPaymentSection(options: {
       ${heading}
       ${options.justPaid ? `<p class="notice" role="status">Ni Hao payment saved to Expenses.</p>` : ""}
       <p><strong>Paid</strong> · ${esc(pesos(payment.amount))} on ${esc(payment.lastDate)}${payment.count > 1 ? ` (${payment.count} expense records)` : ""}${payment.fees ? ` + ${esc(pesos(payment.fees))} transfer fee` : ""}.
-      Counted in Expenses and Cash on Hand. <a href="${esc(expensesLink)}">View in Expenses</a></p>
+      Counted in Expenses and Money. <a href="${esc(expensesLink)}">View in Expenses</a></p>
     ${close}`;
   }
   const cost = options.nihaoCost === null || options.nihaoCost === undefined || options.nihaoCost === "" ? null : Number(options.nihaoCost);

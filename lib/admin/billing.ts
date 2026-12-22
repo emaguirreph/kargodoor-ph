@@ -939,105 +939,99 @@ export async function recordPayment(
   return String(invoice.id);
 }
 
-const paymentMethodEditSchema = z
-  .object({
-    payment_id: z.string().uuid(),
-    payment_method: z.enum(paymentMethods),
-    reference_number: z
-      .string()
-      .trim()
-      .max(160)
-      .transform((value) => value || null),
-    // What the form showed when it was opened, so a stale page cannot undo another edit.
-    previous_method: z.string().max(40),
-    previous_reference: z.string().max(160),
-  })
-  .strict();
+const paymentEditSchema = z.object({
+  payment_id: z.string().uuid(),
+  revision: z.string().min(1).max(40),
+});
 
 /**
- * Corrects how a recorded payment was received (method and reference number).
- * Amount and date stay as recorded, so invoice and shipment status do not
- * change. Account balances follow the method (GCash, UnionBank or Cash).
- * Returns the invoice id.
+ * Corrects or removes a recorded payment on its invoice (Em, 2026-12-22: the
+ * payment method could not be fixed once saved). The invoice and shipment
+ * payment status follow the new total. The activity log keeps the old values.
  */
-export async function updatePaymentMethod(
-  db: D1Database,
-  raw: unknown,
-  adminId: string,
-) {
-  const values = paymentMethodEditSchema.parse(raw);
-
-  const payment = await db
-    .prepare(
-      `
-      SELECT p.id, p.invoice_id, p.payment_method, p.reference_number, i.archived_at
-      FROM payments p
-      JOIN invoices i ON i.id = p.invoice_id
-      WHERE p.id = ?
-      `,
-    )
-    .bind(values.payment_id)
-    .first<RecordData>();
-
-  if (!payment) {
-    throw new AdminError("Payment not found.", 404);
+export async function changePayment(db: D1Database, form: URLSearchParams, adminId: string) {
+  const removing = form.get("action") === "remove_payment";
+  const fields = removing
+    ? ["payment_id", "revision", "confirm"]
+    : ["payment_id", "revision", ...paymentKeys.filter((key) => key !== "invoice_id")];
+  for (const key of form.keys()) {
+    if (!["csrf", "action", ...fields].includes(key) || form.getAll(key).length !== 1)
+      throw new AdminError("Unexpected or repeated form field.");
   }
+  const { payment_id: paymentId, revision } = paymentEditSchema.parse({ payment_id: form.get("payment_id"), revision: form.get("revision") });
+  if (removing && form.get("confirm") !== "yes") throw new AdminError("Tick the box to confirm removing this payment.");
+  const old = await db.prepare(`SELECT id, invoice_id, customer_id, amount, payment_method, reference_number, payment_date, notes, created_at
+    FROM payments WHERE id = ?`).bind(paymentId).first<RecordData>();
+  if (!old) throw new AdminError("Payment not found.", 404);
+  const invoiceId = String(old.invoice_id);
+  const invoice = await db.prepare(`SELECT status, shipment_id, archived_at, updated_at, total + other_charge AS grand,
+      (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE invoice_id = i.id AND id != ?) AS others
+    FROM invoices i WHERE i.id = ?`).bind(paymentId, invoiceId).first<RecordData>();
+  if (!invoice) throw new AdminError("Invoice not found.", 404);
+  if (invoice.status === "Void" || invoice.archived_at) throw new AdminError("This invoice is voided or archived, so its payments cannot be changed.", 409);
+  if (invoice.updated_at !== revision) throw new AdminError("This invoice changed since you opened it. Reload it and try again.", 409);
 
-  if (payment.archived_at) {
-    throw new AdminError("This invoice is archived, so its payments cannot be changed.", 409);
-  }
-
-  const method = String(payment.payment_method);
-  const reference = payment.reference_number === null ? null : String(payment.reference_number);
-  const stale = "This payment changed while you were editing it. Reload the invoice and try again.";
-
-  if (values.previous_method !== method || values.previous_reference !== (reference ?? "")) {
-    throw new AdminError(stale, 409);
-  }
-
-  // An older payment may keep its Cash, Maya or Other method, but cannot be moved to one.
-  if (
-    values.payment_method !== method &&
-    !(clientPaymentMethods as readonly string[]).includes(values.payment_method)
-  ) {
-    throw new AdminError("Choose GCash or Bank Transfer (UnionBank).");
-  }
-
-  if (values.payment_method === method && values.reference_number === reference) {
-    return String(payment.invoice_id);
-  }
-
-  const unchanged = "id = ? AND payment_method = ? AND reference_number IS ?";
-  // The log row goes first: it is written only if the payment still matches.
-  const result = await db.batch([
-    db
-      .prepare(
-        `INSERT INTO activity_log (id,admin_user_id,action,entity_type,entity_id,old_value,new_value,notes,created_at)
-         SELECT ?,?,?,?,?,?,?,NULL,? WHERE EXISTS (SELECT 1 FROM payments WHERE ${unchanged})`,
-      )
-      .bind(
-        randomUUID(),
-        adminId,
-        "edit_payment",
-        "payments",
-        payment.id,
-        JSON.stringify({ payment_method: method, reference_number: reference }),
-        JSON.stringify({ payment_method: values.payment_method, reference_number: values.reference_number }),
-        new Date().toISOString(),
-        payment.id,
-        method,
-        reference,
-      ),
-    db
-      .prepare(`UPDATE payments SET payment_method = ?, reference_number = ? WHERE ${unchanged}`)
-      .bind(values.payment_method, values.reference_number, payment.id, method, reference),
+  const values = removing ? null : paymentSchema.parse(Object.fromEntries(
+    paymentKeys.map((key) => [key, key === "invoice_id" ? invoiceId : form.get(key) ?? ""]),
+  ));
+  const others = Number(invoice.others);
+  const paid = others + (values?.amount ?? 0);
+  if (values && paid > Number(invoice.grand)) throw new AdminError("The payments cannot be more than the invoice total.", 409);
+  const status = paid >= Number(invoice.grand) ? "Paid" : paid > 0 ? "Partial" : "Unpaid";
+  const previousTime = Date.parse(revision);
+  const now = new Date(Math.max(Date.now(), Number.isFinite(previousTime) ? previousTime + 1 : 0)).toISOString();
+  // Every statement checks the revision, so a save from another tab in between changes nothing.
+  const unchanged = "EXISTS (SELECT 1 FROM invoices WHERE id = ? AND updated_at = ?)";
+  const log = (action: string, entity: string, entityId: string, before: unknown, after: unknown) => db.prepare(`INSERT INTO activity_log
+      (id,admin_user_id,action,entity_type,entity_id,old_value,new_value,notes,created_at)
+      SELECT ?,?,?,?,?,?,?,NULL,? WHERE ${unchanged}`)
+    .bind(randomUUID(), adminId, action, entity, entityId, JSON.stringify(before), after === null ? null : JSON.stringify(after), now, invoiceId, revision);
+  const results = await db.batch([
+    log(removing ? "remove_payment" : "edit_payment", "payments", paymentId, old, values),
+    ...(status !== invoice.status ? [log("change_invoice_status", "invoices", invoiceId, { status: invoice.status }, { status })] : []),
+    ...(values
+      ? [db.prepare(`UPDATE payments SET amount = ?, payment_method = ?, reference_number = ?, payment_date = ?, notes = ? WHERE id = ? AND ${unchanged}`)
+        .bind(values.amount, values.payment_method, values.reference_number, values.payment_date, values.notes, paymentId, invoiceId, revision)]
+      : [
+        db.prepare(`DELETE FROM payment_proofs WHERE entity_type = 'payment' AND entity_id = ? AND ${unchanged}`).bind(paymentId, invoiceId, revision),
+        db.prepare(`DELETE FROM payments WHERE id = ? AND ${unchanged}`).bind(paymentId, invoiceId, revision),
+      ]),
+    db.prepare(`UPDATE shipments SET payment_status = ?, updated_at = ? WHERE id = ? AND ${unchanged}`)
+      .bind(status, now, invoice.shipment_id, invoiceId, revision),
+    db.prepare("UPDATE invoices SET status = ?, updated_at = ? WHERE id = ? AND updated_at = ?").bind(status, now, invoiceId, revision),
   ]);
+  if (results.at(-1)?.meta.changes !== 1) throw new AdminError("This invoice changed while saving. Reload it and try again.", 409);
+  return invoiceId;
+}
 
-  if (!result.at(-1)?.meta.changes) {
-    throw new AdminError(stale, 409);
-  }
+// On a phone each payment is a small card, so Edit is visible without scrolling sideways.
+const paymentHistoryCss = `<style>
+@media(max-width:620px){.payment-history table{min-width:0!important}.payment-history thead{display:none}
+.payment-history tr{display:grid;gap:10px;padding:12px;border-bottom:1px solid #d5e4ed}
+.payment-history td{display:block;min-width:0;padding:0;border:0}.payment-history td[data-label]::before{content:attr(data-label);display:block;font-size:1rem;color:#3d3d3a}}
+</style>`;
 
-  return String(payment.invoice_id);
+/** "Edit payment" box under Payment history. */
+function editPaymentForm(csrf: string, invoice: RecordData, payment: RecordData, canRemove: boolean) {
+  const base = `${hidden("csrf", csrf)}${hidden("payment_id", payment.id)}${hidden("revision", invoice.updated_at)}`;
+  return `<div class="card" id="edit-payment"><h3>Edit payment</h3>
+    <form method="post" action="${route}">${base}${hidden("action", "edit_payment")}
+      <div class="grid">
+        <label>Payment date *<input type="date" name="payment_date" value="${esc(payment.payment_date)}" required></label>
+        <label>Amount (PHP) *<input name="amount" inputmode="decimal" value="${(Number(payment.amount) / 100).toFixed(2)}" required></label>
+        <label>Method *<select name="payment_method">${paymentMethods.map((method) => `<option value="${esc(method)}"${method === payment.payment_method ? " selected" : ""}>${esc(method === "Cash" ? "Cash (owners)" : paymentMethodLabel(method))}</option>`).join("")}</select></label>
+        <label>Reference number<input name="reference_number" maxlength="160" value="${esc(payment.reference_number)}"></label>
+        <label class="wide">Notes<textarea name="notes" maxlength="1000">${esc(payment.notes)}</textarea></label>
+      </div>
+      <div class="actions"><button>Save payment</button><a href="${route}?id=${esc(invoice.id)}#payment-history">Cancel</a></div>
+    </form>
+    ${canRemove ? `<details><summary>Remove this payment</summary>
+      <form method="post" action="${route}">${base}${hidden("action", "remove_payment")}
+        <p>Use this only if the payment never happened. The invoice goes back to unpaid for this amount, and its proof file is deleted.</p>
+        <label class="payment-confirm"><input type="checkbox" name="confirm" value="yes" required> Yes, remove ${esc(pesos(payment.amount))}</label>
+        <div class="actions"><button>Remove payment</button></div>
+      </form></details><style>.payment-confirm{display:flex;align-items:center;gap:8px}.payment-confirm input{width:auto;margin:0}</style>` : ""}
+  </div>`;
 }
 
 export async function voidInvoice(
@@ -1304,37 +1298,6 @@ function paymentForm(
   `;
 }
 
-/** "Edit" under a recorded payment's method: corrects the method and reference number. */
-function paymentMethodEditor(payment: RecordData, csrf: string) {
-  const method = String(payment.payment_method);
-  const methods = (clientPaymentMethods as readonly string[]).includes(method)
-    ? clientPaymentMethods
-    : [method, ...clientPaymentMethods];
-
-  return `<details class="payment-edit">
-    <summary>Edit</summary>
-    <form method="post" action="${route}">
-      ${hidden("csrf", csrf)}${hidden("action", "edit_payment")}${hidden("payment_id", payment.id)}
-      ${hidden("previous_method", method)}${hidden("previous_reference", payment.reference_number ?? "")}
-      <label>Method *<select name="payment_method" required>${methods
-        .map((value) => `<option value="${esc(value)}"${value === method ? " selected" : ""}>${esc(paymentMethodLabel(value))}</option>`)
-        .join("")}</select></label>
-      <label>Reference number<input name="reference_number" maxlength="160" value="${esc(payment.reference_number ?? "")}"></label>
-      <button type="submit">Save</button>
-    </form>
-  </details>`;
-}
-
-const paymentEditCss = `<style>
-.payment-edit{margin-top:4px}
-.payment-edit summary{display:inline-block;cursor:pointer;font-weight:700;color:#1f4f8f;text-decoration:underline;text-underline-offset:3px}
-.payment-edit form{display:grid;gap:10px;min-width:230px;margin-top:8px}
-@media(max-width:620px){.payment-history table{min-width:0!important}.payment-history thead{display:none}
-.payment-history tr{display:grid;gap:10px;padding:12px;border-bottom:1px solid #d5e4ed}
-.payment-history td{display:block;min-width:0;padding:0;border:0}.payment-history td::before{content:attr(data-label);display:block;font-size:1rem;color:#3d3d3a}
-.payment-edit form{min-width:0}}
-</style>`;
-
 function issueForm(
   env: AdminEnv,
   userId: string,
@@ -1402,6 +1365,7 @@ async function detail(
   id: string,
   saved: string,
   confirming: "" | "archive" | "void",
+  editingPayment = "",
 ) {
   if (!/^[\da-f-]{36}$/i.test(id)) {
     throw new AdminError(
@@ -1528,7 +1492,8 @@ async function detail(
           payment_date,
           amount,
           payment_method,
-          reference_number
+          reference_number,
+          notes
         FROM payments
         WHERE invoice_id = ?
         ORDER BY
@@ -1548,7 +1513,7 @@ async function detail(
       (Number(invoice.shipment_additional_fee ?? 0) > 0 && Number(invoice.other_charge ?? 0) !== Number(invoice.shipment_additional_fee)));
 
   const notice = (saved
-    ? `<p class="notice" role="status">${saved === "proof" ? "Proof of payment uploaded." : saved === "payment" ? 'Payment recorded. You can now drop the proof of payment on it under <a href="#payment-history">Payment history</a>.' : saved === "payment-method" ? "Payment method updated. The account balances now follow it." : "Changes saved."}</p>`
+    ? `<p class="notice" role="status">${saved === "proof" ? "Proof of payment uploaded." : saved === "payment" ? 'Payment recorded. You can now drop the proof of payment on it under <a href="#payment-history">Payment history</a>.' : saved === "edit_payment" ? "Payment updated." : saved === "remove_payment" ? "Payment removed." : "Changes saved."}</p>`
     : "") + (outdated
     ? `<p class="notice" role="status">The shipment's charges changed (shipping charge ${esc(pesos(invoice.shipment_shipping_charge))}${Number(invoice.shipment_discount_amount ?? 0) > 0 ? ` after ${esc(pesos(invoice.shipment_discount_amount))} discount` : ""}${Number(invoice.shipment_additional_fee ?? 0) > 0 ? `, additional fee ${esc(pesos(invoice.shipment_additional_fee))}` : ""}), but this invoice shows ${esc(pesos(invoice.subtotal))}${Number(invoice.discount_amount ?? 0) > 0 ? ` after ${esc(pesos(invoice.discount_amount))} discount` : ""}${Number(invoice.other_charge ?? 0) > 0 ? `, other charge ${esc(pesos(invoice.other_charge))}` : ""}. ${
         invoice.status === "Draft" || invoice.status === "Unpaid"
@@ -1643,6 +1608,8 @@ async function detail(
 
   const proofs = await readProofs(db, "payment", payments.map((payment) => String(payment.id)));
   const proofCsrf = canMutateAdmin(user) ? csrfToken(env, user.id, route) : "";
+  const canEditPayments = canMutateAdmin(user) && invoice.status !== "Void" && !invoice.archived_at;
+  const editing = canEditPayments ? payments.find((payment) => payment.id === editingPayment) : undefined;
   const paymentHistory = payments.length
     ? `
       ${canMutateAdmin(user) ? '<p class="muted proof-hint">Drag the GCash or bank screenshot (or PDF) onto a payment\'s Proof box, or click Add proof.</p>' : ""}
@@ -1655,6 +1622,7 @@ async function detail(
               <th>Proof</th>
               <th>Method</th>
               <th>Reference</th>
+              ${canEditPayments ? "<th></th>" : ""}
             </tr>
           </thead>
 
@@ -1680,16 +1648,14 @@ async function detail(
                       back: `${route}?id=${id}#payment-history`,
                     }).inline}</td>
 
-                    <td data-label="Method">${esc(
-                      paymentMethodLabel(String(payment.payment_method)),
-                    )}${canMutateAdmin(user) && !invoice.archived_at ? paymentMethodEditor(payment, proofCsrf) : ""}</td>
+                    <td data-label="Method">${esc(paymentMethodLabel(String(payment.payment_method)))}</td>
 
                     <td data-label="Reference">${
                       esc(
                         payment.reference_number,
                       ) || "—"
                     }</td>
-
+                    ${canEditPayments ? `<td><a class="button" href="${route}?id=${esc(id)}&amp;edit_payment=${esc(payment.id)}#edit-payment">Edit</a></td>` : ""}
                   </tr>
                 `,
               )
@@ -1697,7 +1663,7 @@ async function detail(
           </tbody>
         </table>
       </div>
-      ${proofCss}${paymentEditCss}
+      ${proofCss}${paymentHistoryCss}
     `
     : "<p>No payments recorded.</p>";
 
@@ -1788,6 +1754,7 @@ async function detail(
       <section id="payment-history">
         <h2>Payment history</h2>
         ${paymentHistory}
+        ${editing ? editPaymentForm(proofCsrf, invoice, editing, canDeleteAdmin(user)) : ""}
       </section>
 
       ${canMutateAdmin(user) ? invoiceMessageSection(invoice, grand, paid) : ""}
@@ -2515,6 +2482,14 @@ export async function handleBilling(
         );
       }
 
+      if (action === "edit_payment" || action === "remove_payment") {
+        if (action === "remove_payment") requireAdminDelete(user);
+        const id = await changePayment(db, form, user.id);
+        return page("Saved", "", user.name, 303, {
+          Location: `${route}?id=${encodeURIComponent(id)}&saved=${action}#payment-history`,
+        });
+      }
+
       if (action === "invoice") {
         const values = parse(
           form,
@@ -2593,23 +2568,6 @@ export async function handleBilling(
         );
       }
 
-      if (action === "edit_payment") {
-        const fields = ["payment_id", "payment_method", "reference_number", "previous_method", "previous_reference"];
-        for (const key of form.keys()) {
-          if (!["csrf", "action", ...fields].includes(key) || form.getAll(key).length !== 1) {
-            throw new AdminError("Unexpected or repeated form field.");
-          }
-        }
-        const id = await updatePaymentMethod(
-          db,
-          Object.fromEntries(fields.map((key) => [key, form.get(key) ?? ""])),
-          user.id,
-        );
-        return page("Saved", "", user.name, 303, {
-          Location: `${route}?id=${encodeURIComponent(id)}&saved=payment-method`,
-        });
-      }
-
       throw new AdminError(
         "Choose an invoice or payment action.",
       );
@@ -2630,6 +2588,7 @@ export async function handleBilling(
           : url.searchParams.get("archive") === "1"
             ? "archive"
             : "",
+        url.searchParams.get("edit_payment") ?? "",
       );
     }
 

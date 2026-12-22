@@ -10,7 +10,7 @@ import {
 import { readFinanceReport } from "./finance-report";
 import { esc, input, page } from "./ui";
 import { readCashOnHand, readManualCashSummary } from "./finance-cash";
-import { walletBalancesSection } from "./money-ledger";
+import { readLedger, walletBalances } from "./money-ledger";
 
 type Invoice = {
   id: string;
@@ -346,10 +346,17 @@ export async function readFinanceSummary(
   const manual = await readManualCashSummary(db, asOf);
   const costOfSales = invoicedCosts + freightExpenses;
   const cash = await readCashOnHand(db, asOf);
+  // Cash on Hand also takes out what the owners paid from their own pockets,
+  // so the money KargoDoor really has is UnionBank + GCash (Em, 2026-12-22).
+  const { byWallet } = walletBalances((await readLedger(db, asOf)).rows);
+  const bankMoney = BigInt(byWallet["kd-unionbank"] + byWallet["kd-gcash"]);
+  const ownersBalance = BigInt(byWallet.cash);
   return {
     revenue,
     received,
     manualCash: manual.cash,
+    bankMoney,
+    ownersBalance,
     cash,
     receivable: receivable + manual.receivable,
     invoiceReceivable: receivable,
@@ -467,7 +474,8 @@ export async function readSimpleSummary(db: D1Database, now = new Date()) {
   const goingOutUnknown = Number(owed?.uncosted ?? 0);
 
   return {
-    cash: allTime.cash.total,
+    cash: allTime.bankMoney,
+    ownersBalance: allTime.ownersBalance,
     allTimeProfit: allTime.profit,
     allTimeExpenses: allTime.operating,
     unbilled,
@@ -532,7 +540,7 @@ export function simpleSummarySection(
   subtitle = "Where the business stands today. The detailed numbers are below.",
 ) {
   const {
-    cash, allTimeProfit, allTimeExpenses, unbilledTotal, toCollect, comingIn,
+    cash, ownersBalance, allTimeProfit, allTimeExpenses, unbilledTotal, toCollect, comingIn,
     goingOut, goingOutEstimated, goingOutUnknown, expectedCharges, expectedCosts,
     expectedProfit, uncostedCount, uncostedCharges, overallProfit,
   } = simple;
@@ -545,7 +553,7 @@ export function simpleSummarySection(
         <div class="card">
           <span class="muted">Money we have now</span>
           <strong>${esc(financePesos(cash))}</strong>
-          <small>Cash on Hand: opening cash plus money received, minus expenses paid.</small>
+          <small>UnionBank + GCash.${ownersBalance < zero ? ` KargoDoor also owes the owners ${esc(financePesos(-ownersBalance))}, not taken out here.` : ""}</small>
         </div>
 
         <div class="card">
@@ -593,7 +601,7 @@ export function simpleSummarySection(
         After everything is collected and Ni Hao is paid:
         ${esc(financePesos(cash))} + ${esc(financePesos(comingIn))} − ${esc(financePesos(goingOut))} =
         <strong>${esc(financePesos(cash + comingIn - goingOut))}</strong>${goingOutUnknown ? ", less the Ni Hao costs not entered yet" : ""}.
-        When you pay Ni Hao, use Mark Ni Hao paid in Edit shipment › Ni Hao tab, so it moves out of Money going out and into Money we have now.
+        When you pay Ni Hao, use Mark Ni Hao paid in Edit shipment › Ni Hao tab, so it leaves Money going out and comes off Money we have now.
       </p>
 
     </section>
@@ -606,13 +614,9 @@ export async function financeDashboard(
   user: string,
   now = new Date(),
   canWrite = true,
-  mode: "today" | "reports" = "today",
 ) {
-  const reports = mode === "reports";
-  const basePath = reports ? "/admin/finance/reports" : "/admin/finance";
-  // Money Today is always "as of now"; date ranges belong to Reports & BIR.
-  const rangeUrl = reports ? url : new URL("https://admin.local/admin/finance");
-  const range = financeRange(rangeUrl, now);
+  const basePath = "/admin/finance/reports";
+  const range = financeRange(url, now);
 
   const summary =
     await readFinanceSummary(
@@ -624,38 +628,12 @@ export async function financeDashboard(
   const report =
     await readFinanceReport(
       db,
-      rangeUrl,
+      url,
       now,
       summary,
     );
-  const collectionWatch = await db
-    .prepare(
-      `SELECT
-        i.invoice_number,
-        i.due_at,
-        c.full_name,
-        CAST(i.total + i.other_charge AS TEXT) AS total,
-        CAST(COALESCE(SUM(p.amount), 0) AS TEXT) AS paid
-      FROM invoices i
-      JOIN customers c ON c.id = i.customer_id
-      LEFT JOIN payments p ON p.invoice_id = i.id
-      WHERE i.status IN ('Unpaid', 'Partial')
-        AND i.archived_at IS NULL
-      GROUP BY i.id
-      HAVING i.total + i.other_charge > COALESCE(SUM(p.amount), 0)
-      ORDER BY CASE WHEN i.due_at IS NULL OR i.due_at = '' THEN 1 ELSE 0 END, i.due_at ASC, i.issued_at ASC
-      LIMIT 5`,
-    )
-    .all<{
-      invoice_number: string;
-      due_at: string | null;
-      full_name: string;
-      total: string;
-      paid: string;
-    }>();
-
   const simple = await readSimpleSummary(db, now);
-  const { unbilled, unbilledTotal } = simple;
+  const { unbilledTotal } = simple;
 
   const notices = [
     summary.uncostedInvoices
@@ -687,7 +665,7 @@ export async function financeDashboard(
   const totalExpenses =
     summary.costOfSales + summary.operating;
 
-  const simpleSummary = simpleSummarySection(simple);
+  const simpleSummary = simpleSummarySection(simple, "Where the business stands today", "Always as of now. The dates above only change the reports below.");
 
   const summaryCards = `
     <section>
@@ -710,8 +688,8 @@ export async function financeDashboard(
         </div>
 
         <div class="card">
-          <span class="muted">Cash on Hand</span>
-          <strong>${esc(financePesos(summary.cash.total))}</strong>
+          <span class="muted">UnionBank + GCash</span>
+          <strong>${esc(financePesos(summary.bankMoney))}</strong>
         </div>
 
         <div class="card">
@@ -732,76 +710,7 @@ export async function financeDashboard(
 
       <p class="muted">
         Expenses = Ni Hao cost of invoiced shipments + Ni Hao expenses not already on a shipment + Operating Expenses.
-        Cash on Hand is as of ${esc(summary.asOf)}. Unbilled Shipments is as of today.
-      </p>
-    </section>
-  `;
-
-  const cash = summary.cash;
-  const cashSection = `
-    <section>
-      <div class="actions">
-        <h2>Cash on Hand</h2>
-        <a href="/admin/finance/cash">Money In records</a>
-        <a href="/admin/finance/accounts">Bank Accounts</a>
-      </div>
-
-      <div class="table">
-        <table>
-          <tbody>
-            <tr>
-              <td><strong>Opening Cash Balance</strong></td>
-              <td class="muted">${esc(cash.openingDate ? `Recorded ${cash.openingDate}. Only money in and out from this date on is added below.` : "No opening balance recorded. Add one under Cash Flow & Customer Credits.")}</td>
-              <td class="finance-number">${esc(financePesos(cash.opening))}</td>
-            </tr>
-            <tr>
-              <td><strong>+ Owner Funds &amp; Other Cash</strong></td>
-              <td class="muted">Owner contributions, other cash received, reimbursements collected, and adjustments.</td>
-              <td class="finance-number">${esc(financePesos(cash.ownerAndOther))}</td>
-            </tr>
-            <tr>
-              <td><strong>+ Customer Invoice Payments</strong></td>
-              <td class="muted">Payments recorded on invoices.</td>
-              <td class="finance-number">${esc(financePesos(cash.collections))}</td>
-            </tr>
-            <tr>
-              <td><strong>− Expenses Paid</strong></td>
-              <td class="muted">All recorded expenses, including Ni Hao payments entered as expenses.</td>
-              <td class="finance-number">${esc(financePesos(cash.expenses))}</td>
-            </tr>
-            <tr class="finance-emphasis">
-              <td><strong>Cash on Hand</strong></td>
-              <td class="muted">As of ${esc(summary.asOf)}.</td>
-              <td class="finance-number"><strong>${esc(financePesos(cash.total))}</strong></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <p class="muted">
-        Opening cash and owner contributions are not revenue, so they do not change Net Profit.
-        Ni Hao costs saved only on a shipment are not deducted until the payment is recorded as an expense.
-      </p>
-    </section>
-  `;
-
-  const unbilledSection = `
-    <section id="finance-unbilled">
-      <div class="actions">
-        <h2>Shipments to Bill</h2>
-        <strong>Total: ${esc(financePesos(unbilledTotal))}</strong>
-      </div>
-      ${
-        unbilled.results.length
-          ? `<div class="table"><table><thead><tr><th>Tracking</th><th>Customer</th><th>Status</th><th>Invoice</th><th class="finance-number">Shipping + Delivery</th><th></th></tr></thead><tbody>${unbilled.results
-              .map(
-                (row) => `<tr><td>${esc(row.tracking_number || "No tracking yet")}</td><td>${esc(row.full_name)}</td><td>${esc(row.status)}</td><td>${esc(row.draft_invoice_id ? "Draft (not issued)" : "None")}</td><td class="finance-number"><strong>${esc(financePesos(BigInt(row.amount)))}</strong></td><td>${row.draft_invoice_id ? `<a href="/admin/invoices?id=${encodeURIComponent(row.draft_invoice_id)}">Issue invoice</a>` : canWrite ? `<a href="/admin/invoices?new=1&amp;shipment_id=${encodeURIComponent(row.id)}">Create invoice</a>` : ""}</td></tr>`,
-              )
-              .join("")}</tbody></table></div>`
-          : '<p class="muted">Every active shipment has an issued invoice.</p>'
-      }
-      <p class="muted">
-        Active shipments without an issued invoice. They are not in Revenue or Accounts Receivable until invoiced.
+        UnionBank + GCash is as of ${esc(summary.asOf)}. Unbilled Shipments is as of today.
       </p>
     </section>
   `;
@@ -1065,13 +974,13 @@ export async function financeDashboard(
 
   // Flat transfer fee inside every shipping fee (collected) vs bank / GCash fees actually paid.
   const inRange = (column: string) => `(? = '' OR ${column} >= ?) AND (? = '' OR ${column} <= ?)`;
-  const transferCollected = reports ? await db.prepare(`SELECT CAST(COALESCE(SUM(s.transfer_fee_collected), 0) AS TEXT) AS amount
+  const transferCollected = await db.prepare(`SELECT CAST(COALESCE(SUM(s.transfer_fee_collected), 0) AS TEXT) AS amount
       FROM invoices i JOIN shipments s ON s.id = i.shipment_id
       WHERE i.status NOT IN ('Draft', 'Void') AND i.archived_at IS NULL AND ${inRange("i.issued_at")}`)
-    .bind(range.from, range.from, range.to, range.to).first<{ amount: string }>() : null;
-  const transferPaid = reports ? await db.prepare(`SELECT CAST(COALESCE(SUM(amount), 0) AS TEXT) AS amount
+    .bind(range.from, range.from, range.to, range.to).first<{ amount: string }>();
+  const transferPaid = await db.prepare(`SELECT CAST(COALESCE(SUM(amount), 0) AS TEXT) AS amount
       FROM expenses WHERE category = 'Bank / Payment Fees' AND ${inRange("expense_date")}`)
-    .bind(range.from, range.from, range.to, range.to).first<{ amount: string }>() : null;
+    .bind(range.from, range.from, range.to, range.to).first<{ amount: string }>();
   const collectedFees = BigInt(transferCollected?.amount ?? "0");
   const paidFees = BigInt(transferPaid?.amount ?? "0");
   const transferSection = `
@@ -1085,10 +994,6 @@ export async function financeDashboard(
       </div>
     </section>
   `;
-
-  if (!reports) {
-    return moneyTodayPage(db, user, canWrite, simple, cashSection, unbilledSection, collectionWatch.results);
-  }
 
   return page(
     "Reports & BIR",
@@ -1156,6 +1061,8 @@ export async function financeDashboard(
         .join("")}
 
       ${downloads}
+
+      ${simpleSummary}
 
       ${summaryCards}
 
@@ -1307,12 +1214,10 @@ export async function financeDashboard(
 
               <tr>
                 <td>
-                  <strong>
-                    Cash on Hand
-                  </strong>
+                  <strong>UnionBank + GCash</strong>
                 </td>
                 <td class="muted">
-                  Opening Cash Balance + owner funds and other cash + invoice payments − expenses paid, from the opening balance date on
+                  Opening cash + payments received − costs paid from UnionBank or GCash. Costs the owners paid themselves are not taken out; they are what KargoDoor owes the owners.
                 </td>
               </tr>
             </tbody>
@@ -1393,87 +1298,6 @@ export async function financeDashboard(
           }
         }
 
-      </style>
-    `,
-    user,
-    200,
-    {},
-    canWrite,
-  );
-}
-
-type CollectionRow = { invoice_number: string; due_at: string | null; full_name: string; total: string; paid: string };
-
-/**
- * Money Today: the five numbers that matter now and the short to-do list
- * behind them (bill, collect, pay Ni Hao). Period reports live on
- * Reports & BIR so nothing here is shown twice.
- */
-async function moneyTodayPage(
-  db: D1Database,
-  user: string,
-  canWrite: boolean,
-  simple: SimpleSummary,
-  cashSection: string,
-  unbilledSection: string,
-  collections: CollectionRow[],
-) {
-  const { results: niHaoDue } = await db
-    .prepare(
-      `SELECT s.id, s.tracking_number, c.full_name, s.status,
-        CAST(s.nihao_cost AS TEXT) AS nihao_cost, s.nihao_cost_source
-      FROM shipments s
-      JOIN customers c ON c.id = s.customer_id
-      WHERE s.status != 'Cancelled'
-        AND s.archived_at IS NULL
-        AND NOT EXISTS (
-          SELECT 1 FROM expenses e
-          WHERE e.category = ?
-            AND e.tracking_number = s.tracking_number
-        )
-      ORDER BY s.nihao_cost IS NULL, s.nihao_cost DESC, s.created_at ASC`,
-    )
-    .bind(freightExpenseCategory)
-    .all<{ id: string; tracking_number: string | null; full_name: string; status: string; nihao_cost: string | null; nihao_cost_source: string | null }>();
-
-  const collectionsSection = `
-    <section>
-      <div class="actions">
-        <h2>Collections to Follow Up</h2>
-        <a href="/admin/invoices">Invoices &amp; Payments</a>
-      </div>
-      ${collections.length ? `<div class="table"><table><thead><tr><th>Invoice</th><th>Customer</th><th>Due Date</th><th class="finance-number">Balance</th></tr></thead><tbody>${collections.map((invoice) => `<tr><td>${esc(invoice.invoice_number)}</td><td>${esc(invoice.full_name)}</td><td>${esc(invoice.due_at || "No due date")}</td><td class="finance-number"><strong>${esc(financePesos(BigInt(invoice.total) - BigInt(invoice.paid)))}</strong></td></tr>`).join("")}</tbody></table></div>` : '<p class="muted">No unpaid invoice balances need follow-up.</p>'}
-    </section>`;
-
-  const niHaoSection = `
-    <section id="finance-nihao">
-      <h2>Ni Hao to Pay</h2>
-      ${niHaoDue.length ? `<div class="table"><table><thead><tr><th>Tracking</th><th>Customer</th><th>Status</th><th class="finance-number">Ni Hao cost</th><th></th></tr></thead><tbody>${niHaoDue.map((row) => `<tr><td>${esc(row.tracking_number || "No tracking yet")}</td><td>${esc(row.full_name)}</td><td>${esc(row.status)}</td><td class="finance-number">${row.nihao_cost === null ? '<span class="muted">Not entered</span>' : `<strong>${esc(financePesos(BigInt(row.nihao_cost)))}</strong>${row.nihao_cost_source === "estimate" ? ' <span class="muted">(estimate)</span>' : ""}`}</td><td><a href="/admin/shipments?id=${encodeURIComponent(row.id)}${canWrite ? "&amp;edit=1#nihao-payment" : ""}">${canWrite ? "Mark Ni Hao paid" : "View"}</a></td></tr>`).join("")}</tbody></table></div>` : '<p class="muted">Ni Hao is paid for every active shipment.</p>'}
-      <p class="muted">Pay with Mark Ni Hao paid in Edit shipment › Ni Hao tab. Add the transfer fee there too.</p>
-    </section>`;
-
-  return page(
-    "Money Today",
-    `
-      ${simpleSummarySection(simple, "Money Today", "Where the business stands right now. For a month or quarter, open Reports & BIR.")}
-      ${await walletBalancesSection(db)}
-      <div class="actions finance-today-links">
-        <a href="/admin/invoices">Invoices &amp; Payments</a>
-        <a href="/admin/finance/expenses">Expenses</a>
-        <a href="/admin/finance/reports">Reports &amp; BIR</a>
-      </div>
-      <h2 class="finance-todo-heading">To do</h2>
-      ${unbilledSection}
-      ${collectionsSection}
-      ${niHaoSection}
-      <details class="card admin-collapsible finance-cash-details">
-        <summary>How Money we have now is calculated</summary>
-        ${cashSection}
-      </details>
-      <style>
-        .finance-number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-        .finance-emphasis td { border-top: 2px solid #154876; border-bottom: 2px solid #154876; }
-        .finance-todo-heading { margin: 28px 0 12px; }
       </style>
     `,
     user,

@@ -6,9 +6,10 @@ import { esc, page, pesos } from "./ui";
 import { cashTypes } from "./finance-cash";
 import { philippineToday } from "./finance-dates";
 import { bankAccountLabel } from "./bank-accounts";
+import { moveMoneySection } from "./transfer-fees";
 
 /**
- * Money In & Out: every peso that came in or went out, in one table, like a
+ * Money page: every peso that came in or went out, in one table, like a
  * bank statement (Em, 2026-11-03). Rows come from the same records Cash on
  * Hand adds up: customer invoice payments, money-in entries (opening cash,
  * owner money, adjustments) and expenses (Ni Hao, fees, everything else).
@@ -36,6 +37,8 @@ export type LedgerRow = {
   balance: number | null;
   /** Running balance of this row's account after it; null before the opening date or when the account is unknown. */
   walletBalance: number | null;
+  /** UnionBank + GCash after this row; null when the row did not touch either. */
+  bankBalance?: number | null;
   /** Transfers between our own accounts are neither income nor expense. */
   transfer?: boolean;
 };
@@ -127,7 +130,7 @@ export async function readLedger(db: D1Database, asOf = philippineToday()): Prom
     const to = walletOf(t.to_account, null) || (t.to_account === "cash" ? "cash" : "");
     const base = {
       date: text(t.transfer_date), created: text(t.created_at), who: "", tracking: "", method: "",
-      reference: text(t.reference_number), amount: Number(t.amount), link: "/admin/finance/expenses#gcash-transfer",
+      reference: text(t.reference_number), amount: Number(t.amount), link: "/admin/finance/ledger#move-money",
       balance: null, walletBalance: null, transfer: true,
     };
     rows.push({ ...base, direction: "out", type: "Transfer", details: `Moved to ${walletLabel(to)}${t.notes ? ` · ${text(t.notes)}` : ""}`, account: walletLabel(from), wallet: from });
@@ -170,6 +173,7 @@ export async function readLedger(db: D1Database, asOf = philippineToday()): Prom
       const next = (walletTotals.get(row.wallet) ?? 0) + change;
       walletTotals.set(row.wallet, next);
       row.walletBalance = next;
+      if (row.wallet !== "cash") row.bankBalance = (walletTotals.get("kd-unionbank") ?? 0) + (walletTotals.get("kd-gcash") ?? 0);
     }
   }
   return { rows, openingDate };
@@ -205,7 +209,7 @@ const csvCell = (value: unknown) => {
 };
 const php = (centavos: number | null) => (centavos === null ? "" : (centavos / 100).toFixed(2));
 
-export async function moneyLedgerPage(db: D1Database, url: URL, userName: string, canWrite: boolean) {
+export async function moneyLedgerPage(db: D1Database, url: URL, userName: string, canWrite: boolean, csrf = "") {
   const filters = readFilters(url);
   const { rows, openingDate } = await readLedger(db);
   const shown = filterLedger(rows, filters);
@@ -213,15 +217,14 @@ export async function moneyLedgerPage(db: D1Database, url: URL, userName: string
   const counted = (row: LedgerRow) => !(row.transfer && !filters.account);
   const totalIn = shown.filter((row) => counted(row) && row.direction === "in" && row.type !== "Opening Cash Balance").reduce((sum, row) => sum + row.amount, 0);
   const totalOut = shown.filter((row) => counted(row) && row.direction === "out").reduce((sum, row) => sum + row.amount, 0);
-  const cashNow = [...rows].reverse().find((row) => row.balance !== null)?.balance ?? 0;
   const tabbed = Boolean(filters.account && filters.account !== "untagged");
-  const shownBalance = (row: LedgerRow) => (tabbed ? row.walletBalance : row.balance);
+  const shownBalance = (row: LedgerRow) => (tabbed ? row.walletBalance : row.bankBalance ?? null);
   const balances = walletBalances(rows);
   // Profit ignores the in/out and account filters: it always uses every customer payment and shipment cost in the dates shown.
   const profit = shipmentProfit(filterLedger(rows, { ...filters, show: "", account: "" }));
 
   if (url.searchParams.get("download") === "csv") {
-    const header = ["Date", "In / Out", "Category", "Customer / Payee", "Description", "Tracking No.", "Method", "Account", "Reference", "Money In PHP", "Money Out PHP", tabbed ? `${walletLabel(filters.account!)} Balance PHP` : "Balance PHP"];
+    const header = ["Date", "In / Out", "Category", "Customer / Payee", "Description", "Tracking No.", "Method", "Account", "Reference", "Money In PHP", "Money Out PHP", tabbed ? `${walletLabel(filters.account!)} Balance PHP` : "UnionBank + GCash Balance PHP"];
     const lines = shown.map((row) => [row.date, row.direction === "in" ? "In" : "Out", row.type, row.who, row.details, row.tracking,
       row.method, walletLabel(row.wallet), row.reference, row.direction === "in" ? php(row.amount) : "", row.direction === "out" ? php(row.amount) : "", php(shownBalance(row))]
       .map(csvCell).join(","));
@@ -252,13 +255,18 @@ export async function moneyLedgerPage(db: D1Database, url: URL, userName: string
       <label>To<input name="to" type="date" value="${esc(filters.to)}"></label>
       <button type="submit">Show</button>${datesShown ? `<a href="${esc(splitView ? `${path}?view=split` : path)}">All dates</a>` : ""}
       <a href="${esc(splitView ? `${path}?${new URLSearchParams([...[...params].filter(([key]) => key === "from" || key === "to"), ["view", "split"], ["download", "csv"]])}` : csvLink)}">Download CSV</a></form></section>`;
-  const cards = `<div class="ledger-cards">
-      <div class="card in"><span class="muted">Money in${datesShown ? " (dates shown)" : ""}</span><strong>${esc(pesos(totalIn))}</strong><small class="muted">Not counting opening cash</small></div>
-      <div class="card out"><span class="muted">Money out${datesShown ? " (dates shown)" : ""}</span><strong>${esc(pesos(totalOut))}</strong>${outNote ? `<small class="muted">${esc(outNote)}</small>` : ""}</div>
-      <div class="card profit"><span class="muted">Profit${datesShown ? " (dates shown)" : ""}</span><strong>${esc(pesos(profit.profit))}</strong><small class="muted">From shipments, after referrals</small></div>
-      <div class="card"><span class="muted">${tabbed ? `${esc(walletLabel(filters.account!))} now` : "Cash on Hand now"}</span><strong>${esc(pesos(tabbed ? balances.byWallet[filters.account as Exclude<Wallet, "">] : cashNow))}</strong><small class="muted">${tabbed ? "This account" : "UnionBank + GCash + Cash"}</small></div>
+  const cards = `<h2 class="ledger-h">Money in and out${datesShown ? ", dates shown" : ""}</h2><div class="ledger-cards">
+      <div class="card in"><span class="muted">Money in</span><strong>${esc(pesos(totalIn))}</strong><small class="muted">Not counting opening cash</small></div>
+      <div class="card out"><span class="muted">Money out</span><strong>${esc(pesos(totalOut))}</strong>${outNote ? `<small class="muted">${esc(outNote)}</small>` : ""}</div>
+      <div class="card profit"><span class="muted">Profit from shipments</span><strong>${esc(pesos(profit.profit))}</strong><small class="muted">After Ni Hao, fees, delivery and referrals. Permits, marketing and other costs are not taken out.</small></div>
     </div>`;
+  const saved = url.searchParams.get("saved");
+  const notice = saved === "moved" ? '<p class="notice" role="status">Transfer saved. The balances below are updated.</p>'
+    : saved === "money-in" ? '<p class="notice" role="status">Money in saved. The balances below are updated.</p>' : "";
+  // Balances first, then what to record, then the list (Em, 2026-12-22).
+  const top = `${notice}${balancesSection(rows, openingDate)}${canWrite ? `<div class="actions ledger-do"><a class="button" href="/admin/finance/cash?new=1">+ Add money in</a><a class="button" href="/admin/finance/expenses?new=1">+ Add expense</a></div>${moveMoneySection({ path, csrf })}` : ""}`;
   const style = `<style>
+      .ledger-h{margin:22px 0 10px}.ledger-do{margin:0 0 14px}
       .ledger-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:14px 18px}
       .ledger-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0}.ledger-tabs a{padding:9px 18px;border:1.5px solid #c6dce9;border-radius:999px;font-weight:700;text-decoration:none;background:#fff}
       .ledger-tabs a:hover{border-color:#ff9a4d}.ledger-tabs a[aria-current="page"]{background:#003b9d;color:#fff;border-color:#003b9d}
@@ -298,7 +306,7 @@ export async function moneyLedgerPage(db: D1Database, url: URL, userName: string
         <td class="ledger-num">${esc(pesos(row.ae))}</td>
         <td class="ledger-num">${esc(pesos(row.pk))}</td>
       </tr>`).join("");
-    return page("Money In & Out", `${style}${toolbar}${cards}
+    return page("Money", `${style}${top}${toolbar}${cards}
       <section><h2>Partner split</h2>
         <div class="split-cards">${splitCard("Archie & Em", totals.ae)}${splitCard("Patrick & Keah", totals.pk)}${splitCard("Referrers", totals.referrers)}</div>
         <p class="muted">Each shipment's profit (customer payments − Ni Hao − transfer fees − delivery) split by who brought the client. Set that on the customer page. A friend's 10% comes off the top on the client's first 3 shipments. Startup costs the owners paid are not taken from profit.</p></section>
@@ -314,11 +322,11 @@ export async function moneyLedgerPage(db: D1Database, url: URL, userName: string
       <td>${row.wallet ? esc(walletLabel(row.wallet)) : '<span class="k-pill" data-k="amber">Not tagged</span>'}${row.method ? `<small class="muted" style="display:block">${esc(row.method)}</small>` : ""}</td>
       <td class="ledger-num ledger-in-amt">${row.direction === "in" ? esc(pesos(row.amount)) : ""}</td>
       <td class="ledger-num ledger-out-amt">${row.direction === "out" ? esc(pesos(row.amount)) : ""}</td>
-      <td class="ledger-num">${shownBalance(row) === null ? '<span class="muted" title="Before the opening cash date, not in Cash on Hand">—</span>' : esc(pesos(shownBalance(row)))}</td>
+      <td class="ledger-num">${shownBalance(row) === null ? '<span class="muted" title="This row did not change UnionBank or GCash">—</span>' : esc(pesos(shownBalance(row)))}</td>
     </tr>`).join("");
 
-  return page("Money In & Out", `${style}${toolbar}${cards}
-    <section><h2>Every peso in and out</h2>${openingDate ? `<p class="muted">Balance counts from the opening cash on ${esc(openingDate)}. Click a row to open it.</p>` : ""}${shown.length ? `<div class="table"><table class="ledger"><thead><tr>
+  return page("Money", `${style}${top}${toolbar}${cards}
+    <section><h2>Every peso in and out</h2>${openingDate ? `<p class="muted">${tabbed ? "Balance" : "Balance is UnionBank + GCash and"} counts from the opening cash on ${esc(openingDate)}. Click a row to open it.</p>` : ""}${shown.length ? `<div class="table"><table class="ledger"><thead><tr>
       <th>Date</th><th>Category</th><th>Customer / Payee</th><th>Description</th><th>Account</th>
       <th class="ledger-num">Money in</th><th class="ledger-num">Money out</th><th class="ledger-num">${tabbed ? `${esc(walletLabel(filters.account!))} balance` : "Balance"}</th>
     </tr></thead><tbody>${body}</tbody></table></div><script src="/admin-row-link.js" defer></script>` : "<p>No money in or out for these dates.</p>"}</section>`, userName, 200, {}, canWrite);
@@ -353,22 +361,22 @@ export function walletBalances(rows: LedgerRow[]) {
   return { byWallet, untagged, total };
 }
 
-/** "Money we have now" per account, for Money Today. */
-export async function walletBalancesSection(db: D1Database) {
-  const { rows, openingDate } = await readLedger(db);
+/** UnionBank, GCash, the two together, and what KargoDoor owes the owners. */
+export function balancesSection(rows: LedgerRow[], openingDate: string) {
   const { byWallet, untagged } = walletBalances(rows);
   const untaggedTotal = untagged.reduce((sum, row) => sum + (row.direction === "in" ? row.amount : -row.amount), 0);
   const card = (label: string, amount: number, note: string, link: string) => `<a class="card wallet-card" href="${esc(link)}"><span class="k-pill">${esc(label)}</span><strong>${esc(pesos(amount))}</strong><small class="muted">${esc(note)}</small></a>`;
-  return `<section id="finance-accounts">
-    <div class="actions"><h2>Money we have now, by account</h2><a href="${path}">Money In &amp; Out</a></div>
+  const since = openingDate ? `Since ${openingDate}` : "";
+  return `<section id="finance-accounts"><h2>Money we have now</h2>
     <div class="wallet-cards">
-      ${card("UnionBank", byWallet["kd-unionbank"], openingDate ? `Since ${openingDate}` : "", `${path}?account=kd-unionbank`)}
-      ${card("GCash", byWallet["kd-gcash"], openingDate ? `Since ${openingDate}` : "", `${path}?account=kd-gcash`)}
-      ${card("Cash (owners)", byWallet.cash, byWallet.cash < 0 ? "KargoDoor owes the owners this. Pay it back from UnionBank." : "Owner money in, owner spending out", `${path}?account=cash`)}
       ${card("UnionBank + GCash", byWallet["kd-unionbank"] + byWallet["kd-gcash"], "Money KargoDoor has now", path)}
+      ${card("UnionBank", byWallet["kd-unionbank"], since, `${path}?account=kd-unionbank`)}
+      ${card("GCash", byWallet["kd-gcash"], since, `${path}?account=kd-gcash`)}
+      ${byWallet.cash > 0 ? card("Owners' cash", byWallet.cash, "Owner money not spent yet", `${path}?account=cash`)
+        : card("Owed to owners", -byWallet.cash, "Costs Em & Archie paid themselves", `${path}?account=cash`)}
     </div>
-    ${untagged.length ? `<p class="notice wallet-warn" role="status"><strong>${untagged.length} record${untagged.length === 1 ? "" : "s"} need${untagged.length === 1 ? "s" : ""} an account</strong> (${esc(pesos(untaggedTotal))} in the total but not in any account). Open each one and choose UnionBank, GCash or Cash. <a href="${path}?account=untagged">See them</a></p>` : ""}
-    <p class="muted">Compare each card with your UnionBank and GCash apps. If one doesn't match, something wasn't recorded.</p>
+    ${untagged.length ? `<p class="notice wallet-warn" role="status"><strong>${untagged.length} record${untagged.length === 1 ? "" : "s"} need${untagged.length === 1 ? "s" : ""} an account</strong> (${esc(pesos(untaggedTotal))} is not in any balance above). Open each one and choose UnionBank, GCash or Cash. <a href="${path}?account=untagged">See them</a></p>` : ""}
+    <p class="muted">Compare UnionBank and GCash with your apps. If one doesn't match, something wasn't recorded.</p>
     <style>.wallet-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}.wallet-card{display:block;text-decoration:none;color:inherit}.wallet-card strong{display:block;font-size:1.5rem;margin:6px 0 2px}.wallet-warn{background:#fff8e6!important;border-color:#f3d38a!important;color:#6b4a00!important}</style>
   </section>`;
 }

@@ -6,7 +6,6 @@ import { page, esc, pesos, input, hidden } from "./ui";
 import { philippineToday } from "./finance-dates";
 import { proofCell, proofCss, readProofs } from "./payment-proof";
 import { deliveryCategory, niHaoCategory, transferFeesCategory } from "./cost-breakdown";
-import { gcashTransferSection, lastGcashTransferFee } from "./transfer-fees";
 import { costBreakdown, costBreakdownCards } from "./cost-breakdown";
 import { bankAccountLabel, bankAccountSelect, kargodoorBankAccounts, nihaoBankAccounts } from "./bank-accounts";
 import { checkFilter, checkFilterAssets, filteredMarker, inClause, pickMany, pickSort, sortSelect, type SortOption } from "./list-sort";
@@ -94,7 +93,7 @@ export async function mutateExpense(db: D1Database, form: URLSearchParams, user:
   return "updated";
 }
 
-// Bank Accounts page links here with the account (and for Ni Hao, the payee and
+// Account links here with the account (and for Ni Hao, the payee and
 // category) already chosen. Anything not on the approved lists is ignored.
 function newExpensePrefill(url: URL): RecordData {
   const pick = <T extends string>(key: string, options: readonly T[]) => {
@@ -171,7 +170,7 @@ export async function expensesPage(db: D1Database, url: URL, user: AdminUser | s
       + input("reference_number", "Reference number", record)
       + input("tracking_number", "Tracking number (Ni Hao cost for one shipment)", record)
       + `<label class="wide">Notes<textarea name="notes" maxlength="4000">${esc(record.notes)}</textarea></label>`;
-    return page(edit !== null ? "Edit Expense" : "Add Expense", `<section><p class="notice"><strong>Use this form when KargoDoor pays money out</strong> for a supplier, freight partner, package cost, or operating cost. This reduces cash. If the customer must reimburse a package cost, save the expense first, then record the amount owed in <a href="/admin/finance/cash?new=1&amp;type=Customer%20Reimbursement%20Due">Cash Flow &amp; Customer Credits</a>.</p>${historical}${oldMethod}<form method="post" action="${path}">
+    return page(edit !== null ? "Edit Expense" : "Add Expense", `<section><p class="notice"><strong>Use this form when KargoDoor pays money out</strong> for a supplier, freight partner, package cost, or operating cost. This reduces cash. If the customer must pay it back, add it to their shipment as an Additional fee so it is on their invoice.</p>${historical}${oldMethod}<form method="post" action="${path}">
       ${hidden("csrf", csrf)}${edit !== null ? hidden("action", "edit") + hidden("id", record.id) + hidden("revision", record.updated_at) : ""}
       <div class="grid">${form}</div><p class="muted">* Required. For a Freight / Ni Hao Cost expense, enter the shipment's tracking number if its Ni Hao cost is already saved on the shipment, so it is not counted twice. Leave it blank for lump-sum Ni Hao payments.</p>
       <div class="actions"><button type="submit">Save expense</button><a href="${path}">Cancel</a>${edit !== null && canDelete ? `<a href="${path}?delete=${esc(encodeURIComponent(String(record.id)))}">Delete expense</a>` : ""}</div>
@@ -248,17 +247,9 @@ export async function expensesPage(db: D1Database, url: URL, user: AdminUser | s
     </tbody></table></div>
     <style>.expense-list .exp-tight,.expense-list .exp-num{white-space:nowrap;overflow-wrap:normal;word-break:normal}.expense-list .exp-num{text-align:right;font-variant-numeric:tabular-nums}.expense-list .exp-wide{min-width:200px}.expense-list .exp-split{display:block;font-size:1rem}.expense-list th,.expense-list td{overflow-wrap:break-word;word-break:normal;vertical-align:top}.expense-list tr.exp-row{cursor:pointer}.expense-list tr.exp-row:hover td{background:#f1f7ff}</style><script src="/admin-row-link.js" defer></script>` : "<p>No expenses found.</p>";
   const notice = url.searchParams.get("deleted") === "1" ? "Expense deleted." : url.searchParams.get("updated") === "1" ? "Expense updated." : url.searchParams.get("saved") === "1" ? "Expense saved. To add its proof of payment, click Edit." : url.searchParams.get("proof") === "1" ? "Proof of payment uploaded." : "";
-  // Owner money, opening cash and adjustments are not sales, but they are
-  // money in, so they sit next to money out (staff only see their expenses).
-  const moneyIn = staff ? [] : (await db.prepare(`SELECT id, entry_date, entry_type, amount, reference_number, notes
-    FROM finance_cash_entries ORDER BY entry_date DESC, created_at DESC LIMIT 50`).all<RecordData>()).results;
-  const moneyInSection = staff ? "" : `<section><div class="actions"><h2>Money In (not sales)</h2>
-    ${canWrite ? `<a class="button" href="/admin/finance/cash?new=1">+ Add money in</a>` : ""}<a href="/admin/finance/cash">All records</a></div>
-    <p class="muted">Opening cash, owner money, adjustments and customer credits. Customer invoice payments are under Invoices &amp; Payments.</p>
-    ${moneyIn.length ? `<div class="table"><table><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Notes</th></tr></thead><tbody>${moneyIn.map((row) => `<tr><td>${esc(row.entry_date)}</td><td>${esc(row.entry_type)}</td><td><strong>${esc(pesos(row.amount))}</strong></td><td>${esc(row.notes) || "—"}</td></tr>`).join("")}</tbody></table></div>` : '<p class="muted">No money-in records yet.</p>'}</section>`;
   return page("Expenses", `${notice ? `<p class="notice" role="status">${notice}</p>` : ""}
-    <section><div class="actions">${staff ? "" : `<a href="/admin/finance/ledger">Money In &amp; Out</a>`}<a href="${path}"><strong>Expenses</strong></a>${staff ? "" : `<a href="/admin/finance/accounts">Bank Accounts</a>`}${canWrite ? `<a class="button" href="${path}?new=1">Add Expense</a>` : ""}</div>
-    ${staff ? "" : `<p class="muted">Paying Ni Hao? Use Mark Ni Hao paid in Edit shipment › Ni Hao tab. Its transfer fee and the rider delivery show in the same row, each in its own column. Moving GCash to UnionBank? Use the box below.</p>`}</section>
+    <section>${canWrite ? `<div class="actions"><a class="button" href="${path}?new=1">Add Expense</a></div>` : ""}
+    ${staff ? "" : `<p class="muted">Paying Ni Hao? Use Mark Ni Hao paid in Edit shipment › Ni Hao tab. Its transfer fee and the rider delivery show in the same row, each in its own column. Moving money between accounts? Use Move money on the <a href="/admin/finance/ledger#move-money">Money</a> page.</p>`}</section>
     <section><form method="get" action="${path}" class="search">
       ${input("q", "Search", filters)}${input("from", "From Date", filters, "date")}${input("to", "To Date", filters, "date")}
       ${checkFilter("category", "Category", expenseCategories, categoryPicks)}
@@ -267,10 +258,8 @@ export async function expensesPage(db: D1Database, url: URL, user: AdminUser | s
       ${filteredMarker}${checkFilterAssets}
       ${sortSelect(expenseSorts, sort)}
       <button type="submit">Apply Filters</button><a href="${path}">Clear Filters</a></form></section>
-    ${!staff && canWrite ? gcashTransferSection({ path, csrf, suggestedFee: await lastGcashTransferFee(db), justSaved: url.searchParams.get("transfer") === "1" }) : ""}
     ${costBreakdownCards(costBreakdown(results))}
-    <section>${table}</section>
-    ${moneyInSection}`, actor.name, 200, {}, canWrite, staff);
+    <section>${table}</section>`, actor.name, 200, {}, canWrite, staff);
 }
 
 const expenseSorts: readonly SortOption[] = [

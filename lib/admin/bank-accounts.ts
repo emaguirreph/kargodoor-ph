@@ -1,4 +1,4 @@
-// Bank accounts shown under Billing & Finance → Bank Accounts and offered on the
+// Bank accounts shown under Money → Account numbers and offered on the
 // Expense and Cash Flow forms. Saved records keep only the id, so keep ids stable;
 // a new account is added here (no database change needed).
 

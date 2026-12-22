@@ -9,7 +9,7 @@ import { deliveryCategory } from "./cost-breakdown";
  * Paying the rider (Lalamove etc.) for a shipment's delivery, from the
  * shipment page (Em, 2026-11-03). The customer pays the delivery charge to
  * KargoDoor; what KargoDoor pays the rider is an expense, saved with the
- * shipment's tracking number so Expenses, Money In & Out and the account
+ * shipment's tracking number so Expenses, the Money page and the account
  * balances count it. One delivery payment per shipment.
  */
 export const deliveryExpenseCategory = deliveryCategory;

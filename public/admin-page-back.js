@@ -6,10 +6,10 @@
 (function () {
   const KEY = "kd-admin-trail";
   const MAX = 30;
-  const ROOTS = new Set(["/admin", "/admin/dashboard", "/admin/customers", "/admin/shipments", "/admin/quotations", "/admin/invoices", "/admin/leads", "/admin/insights", "/admin/finance", "/admin/finance/expenses", "/admin/finance/cash", "/admin/finance/accounts", "/admin/finance/reports", "/admin/activity", "/admin/import-export", "/admin/rates-guide", "/admin/nihao-rates"]);
+  const ROOTS = new Set(["/admin", "/admin/dashboard", "/admin/customers", "/admin/shipments", "/admin/quotations", "/admin/invoices", "/admin/leads", "/admin/insights", "/admin/finance", "/admin/finance/ledger", "/admin/finance/expenses", "/admin/finance/cash", "/admin/finance/accounts", "/admin/finance/reports", "/admin/activity", "/admin/import-export", "/admin/rates-guide", "/admin/nihao-rates"]);
   // One-time notices added after a save; they do not make it a different page.
   const FLASH = ["saved", "deleted", "archived", "updated", "portal_saved", "nihao_paid", "nihao_file", "customer_paid"];
-  const FORM = ["edit", "new", "archive", "delete"];
+  const FORM = ["edit", "edit_payment", "new", "archive", "delete"];
 
   const normalize = (href) => {
     const url = new URL(href, location.origin);

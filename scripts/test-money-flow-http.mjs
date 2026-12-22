@@ -10,6 +10,7 @@ mkdirSync(dir, { recursive: true, mode: 0o700 });
 const config = resolve(dir, "wrangler.json"),
   state = resolve(dir, "state");
 const origin = "http://localhost:8788";
+// wrangler.jsonc has full-line comments, which JSON.parse refuses.
 const source = JSON.parse(readFileSync("wrangler.jsonc", "utf8").replace(/^\s*\/\/.*$/gm, ""));
 source.main = resolve(".open-next/worker.js");
 source.assets.directory = resolve(".open-next/assets");
@@ -136,9 +137,9 @@ try {
 
   // 1. Opening cash.
   let html = await (await get("/admin/finance/cash?new=1")).text();
-  let response = await post("/admin/finance/cash", { csrf: token(html), entry_type: "Opening Cash Balance", entry_date: "2026-11-01", customer_id: "", related_entry_id: "", amount: "25000", reference_number: "", notes: "Starting cash" });
+  let response = await post("/admin/finance/cash", { csrf: token(html), entry_type: "Opening Cash Balance", entry_date: "2026-11-01", bank_account: "kd-unionbank", amount: "25000", reference_number: "", notes: "Starting cash" });
   assert.equal(response.status, 303, await response.text());
-  html = await (await get("/admin/finance")).text();
+  html = await (await get("/admin/finance/reports")).text();
   assert.equal(money(html, "Money we have now"), "₱25,000.00");
   step("Opening cash ₱25,000 shows as Money we have now");
 
@@ -154,7 +155,7 @@ try {
   assert.equal(response.status, 303, await response.text());
   const sid = new URL(response.headers.get("location"), origin).searchParams.get("id");
   const tracking = sqlRows(`SELECT tracking_number FROM shipments WHERE id='${sid}'`)[0].tracking_number;
-  html = await (await get("/admin/finance")).text();
+  html = await (await get("/admin/finance/reports")).text();
   assert.equal(money(html, "Money coming in"), "₱3,420.00");
   let drafts = sqlRows(`SELECT id, status, total FROM invoices WHERE shipment_id='${sid}'`);
   assert.deepEqual(drafts.map((d) => [d.status, d.total]), [["Draft", 342000]], "Draft invoice made automatically");
@@ -170,7 +171,7 @@ try {
   assert.deepEqual(row, { nihao_cost: 280500, nihao_cost_source: "actual", shipping_charge: 342000 });
   assert.equal(sqlRows(`SELECT payment_status FROM shipments WHERE id='${sid}'`)[0].payment_status, "Unpaid", "typing Paid on the shipment form is ignored");
   assert.equal(sqlRows(`SELECT COUNT(*) AS n FROM invoices WHERE shipment_id='${sid}'`)[0].n, 1, "saving again does not make a second invoice");
-  html = await (await get("/admin/finance")).text();
+  html = await (await get("/admin/finance/reports")).text();
   assert.equal(money(html, "Money going out"), "₱2,805.00");
   assert.equal(money(html, "Expected profit once billed"), "₱615.00");
   step("Ni Hao SOA ₱2,805 saved as Ni Hao actual; Going out ₱2,805; expected profit ₱615");
@@ -189,27 +190,24 @@ try {
   assert.equal(response.status, 303, await response.text());
   row = sqlRows(`SELECT i.status, i.issued_at, s.payment_status FROM invoices i JOIN shipments s ON s.id=i.shipment_id WHERE i.id='${iid}'`)[0];
   assert.deepEqual(row, { status: "Paid", issued_at: "2026-11-02", payment_status: "Paid" });
-  html = await (await get("/admin/finance")).text();
+  html = await (await get("/admin/finance/reports")).text();
   assert.equal(money(html, "Money we have now"), "₱28,420.00");
   assert.equal(money(html, "Money coming in"), "₱0.00");
   assert.equal(money(html, "Money going out"), "₱2,805.00");
   step("₱3,420 GCash payment: invoice auto-issued and Paid, shipment Paid, cash ₱28,420, coming in ₱0");
 
-  // 5b. Correct the payment method on the fully paid invoice, then put it back.
-  const setMethod = async (from, to) => {
-    html = await (await get(invoiceUrl)).text();
-    const paymentId = html.match(/name="payment_id" value="([^"]+)"/)?.[1];
-    assert.ok(paymentId, "paid invoice still offers Edit on its payment");
-    response = await post("/admin/invoices", { csrf: token(html), action: "edit_payment", payment_id: paymentId, payment_method: to, reference_number: "GC-123", previous_method: from, previous_reference: "GC-123" });
+  // 5b. Correct that payment on the invoice: GCash was really UnionBank, then back.
+  for (const [method, saved] of [["Bank Transfer", "UnionBank"], ["GCash", "GCash"]]) {
+    const pid = sqlRows(`SELECT id FROM payments WHERE invoice_id='${iid}'`)[0].id;
+    html = await (await get(`${invoiceUrl}&edit_payment=${pid}`)).text();
+    assert.ok(html.includes("<h3>Edit payment</h3>") && html.includes("Remove this payment"));
+    response = await post("/admin/invoices", { csrf: token(html), action: "edit_payment", payment_id: pid, revision: revision(html), amount: "3420", payment_method: method, reference_number: "GC-123", payment_date: "2026-11-02", notes: "" });
     assert.equal(response.status, 303, await response.text());
     html = await (await get(response.headers.get("location"))).text();
-    assert.ok(html.includes("Payment method updated."));
-    html = await (await get("/admin/finance")).text();
-    return ["UnionBank", "GCash"].map((label) => html.match(new RegExp(`<span class="k-pill">${label}</span><strong>(-?₱[\\d,.]+)`))?.[1]);
-  };
-  assert.deepEqual(await setMethod("GCash", "Bank Transfer"), ["₱3,420.00", "₱0.00"]);
-  assert.deepEqual(await setMethod("Bank Transfer", "GCash"), ["₱0.00", "₱3,420.00"]);
-  step("Payment method edited on the paid invoice: ₱3,420 moves from GCash to UnionBank and back");
+    assert.ok(html.includes("Payment updated.") && html.includes(saved));
+    assert.equal(sqlRows(`SELECT payment_method FROM payments WHERE id='${pid}'`)[0].payment_method, method);
+  }
+  step("Edit payment: GCash changed to UnionBank and back on the invoice");
 
   // 6. Pay Ni Hao from the Edit shipment form (orange Money out box).
   html = await (await get(`/admin/shipments?id=${sid}`)).text();
@@ -236,11 +234,10 @@ try {
   step("Mark Ni Hao paid from UnionBank with ₱10 fee: ₱2,805 Ni Hao expense + ₱10 Bank / Payment Fees expense; double payment refused");
 
   // 7. Final balance.
-  html = await (await get("/admin/finance")).text();
+  html = await (await get("/admin/finance/reports")).text();
   assert.equal(money(html, "Money we have now"), "₱25,605.00");
   assert.equal(money(html, "Money going out"), "₱0.00");
   assert.equal(money(html, "Overall profit after expenses"), "₱605.00");
-  assert.ok(html.includes("Ni Hao is paid for every active shipment."));
   step("Balance: cash ₱25,605 (25,000 + 3,420 − 2,805 − 10 fee), going out ₱0, overall profit ₱605");
 
   // 8. Statement PDF and ledger CSV.
@@ -257,17 +254,19 @@ try {
   for (const text of ["Flow Test Customer", "3420.00", "2805.00", "615.00", ",10.00,605.00"]) assert.ok(line.includes(text), `ledger row has ${text}: ${line}`);
   step("Statement PDF and Ledger CSV: ₱3,420 billed, ₱2,805 Ni Hao, ₱615 profit, ₱10 fee, ₱605 after fees");
 
-  // 8b. The 4 Billing & Finance pages.
-  html = await (await get("/admin/finance")).text();
-  for (const t of ["Money Today", "Invoices &amp; Payments", "Reports &amp; BIR", "Ni Hao to Pay"]) assert.ok(html.includes(t), t);
-  assert.ok(!html.includes("Finance Overview") && !html.includes("Cash Flow &amp; Customer Credits"));
+  // 8b. The 3 Billing & Finance pages; Reports & BIR and Account numbers are tabs of Money.
+  response = await get("/admin/finance");
+  assert.equal(response.status, 303, "the old Money Today address opens Money");
+  assert.ok(response.headers.get("location").includes("/admin/finance/ledger"));
+  html = await (await get("/admin/finance/ledger")).text();
+  for (const t of ["Money we have now", "Owed to owners", "Move money between accounts", "Invoices &amp; Payments", "Reports &amp; BIR", "Account numbers"]) assert.ok(html.includes(t), t);
   html = await (await get("/admin/finance/reports?preset=month")).text();
   for (const t of ["Downloads for your CPA", "Finance Overview", "Shipping Performance", "Monthly Summary"]) assert.ok(html.includes(t), t);
   html = await (await get("/admin/invoices")).text();
   assert.ok(/<td>GCash<\/td>/.test(html) && html.includes("<th>Payment method</th>") && !html.includes("Payments Received"), "payment method shown on the invoice row");
   html = await (await get("/admin/finance/expenses")).text();
-  assert.ok(html.includes("Money In (not sales)") && html.includes("Starting cash"));
-  step("4 pages: Money Today, Invoices & Payments (payment date + method on each row), Expenses (with money in), Reports & BIR (with downloads)");
+  assert.ok(!html.includes("Money In (not sales)"));
+  step("3 pages: Money (with Reports & BIR and Account numbers tabs), Invoices & Payments (payment date + method on each row), Expenses");
 
   // 8c. A shipment not yet in the Philippines, paid from the Edit shipment form.
   html = await (await get(`/admin/shipments?new=1&customer_id=${cid}`)).text();
@@ -283,11 +282,11 @@ try {
   assert.deepEqual(row, { status: "Paid", issued_at: "2026-11-02", payment_status: "Paid" });
   html = await (await get(response.headers.get("location"))).text();
   assert.ok(html.includes("<strong>Paid</strong> · ₱600.00"));
-  html = await (await get("/admin/finance")).text();
-  assert.equal(money(html, "Money we have now"), "₱26,205.00");
-  step("Record payment on the shipment page (no invoice yet): invoice made, issued and Paid, shipment Paid, cash ₱26,205");
+  html = await (await get("/admin/finance/reports")).text();
+  assert.equal(money(html, "Money we have now"), "₱25,605.00");
+  step("Record payment on the shipment page (no invoice yet): invoice made, issued and Paid, shipment Paid, UnionBank + GCash still ₱25,605 (cash goes to the owners)");
 
-  // 8d. Paying the rider, then every page agrees: Expenses (one row per shipment), Money In & Out and Money Today.
+  // 8d. Paying the rider, then every page agrees: Expenses (one row per shipment), Money and Reports.
   html = await (await get(`/admin/shipments?id=${sid}&edit=1`)).text();
   assert.ok(html.includes('id="delivery-payment"'), "Delivery paid to rider box on Edit shipment");
   const delivery = { csrf: token(html), action: "delivery_paid", id: sid, expense_date: "2026-11-03", amount: "200", payee: "Lalamove", paid_from: "GCash", reference_number: "" };
@@ -300,14 +299,16 @@ try {
   for (const [label, amount] of [["Ni Hao cost", "₱2,805.00"], ["Transfer fees", "₱10.00"], ["Delivery fees", "₱200.00"], ["Total expenses", "₱3,015.00"]])
     assert.ok(html.includes(`${label}</span><strong>${amount}`), `${label} card ${amount}`);
   html = await (await get("/admin/finance/ledger")).text();
-  assert.ok(html.includes("<th>Date</th><th>Category</th>") && html.includes("Delivery for "), "Money In & Out lists the delivery");
-  assert.ok(html.includes("Total money out</span><strong>₱3,015.00"), "Money In & Out counts the same ₱3,015 out");
-  html = await (await get("/admin/finance")).text();
-  assert.equal(money(html, "Money we have now"), "₱26,005.00");
+  assert.ok(html.includes("<th>Date</th><th>Category</th>") && html.includes("Delivery for "), "Money lists the delivery");
+  assert.ok(html.includes("Money out</span><strong>₱3,015.00"), "Money counts the same ₱3,015 out");
+  html = await (await get("/admin/finance/reports")).text();
+  assert.equal(money(html, "Money we have now"), "₱25,405.00");
+  html = await (await get("/admin/finance/ledger")).text();
   const wallet = (label) => Number(new RegExp(`<span class="k-pill">${label.replace(/[()+]/g, "\\$&")}</span><strong>(-?)₱([\\d,.]+)`).exec(html)?.slice(1).join("").replace(/,/g, ""));
-  const accounts = wallet("UnionBank") + wallet("GCash") + wallet("Cash (owners)");
-  assert.equal(Math.round(accounts * 100), 2600500, `UnionBank + GCash + Cash = Money we have now (got ${accounts})`);
-  step("Delivery ₱200 paid to the rider from GCash: one Expenses row ₱2,805 + ₱10 + ₱200 = ₱3,015, same ₱3,015 out in Money In & Out, accounts add up to cash ₱26,005");
+  assert.equal(wallet("Owners&#39; cash"), 600);
+  const accounts = wallet("UnionBank") + wallet("GCash");
+  assert.equal(Math.round(accounts * 100), 2540500, `UnionBank + GCash = Money we have now (got ${accounts})`);
+  step("Delivery ₱200 paid to the rider from GCash: one Expenses row ₱2,805 + ₱10 + ₱200 = ₱3,015, same ₱3,015 out in Money, accounts add up to ₱25,405");
 
   // 9. Audit trail.
   const actions = sqlRows(`SELECT action FROM activity_log ORDER BY created_at`).map((r) => r.action);
