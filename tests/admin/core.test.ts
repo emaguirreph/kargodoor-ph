@@ -2524,7 +2524,7 @@ test("Invoices list: KargoDoor charge, ₱30 transfer fee and delivery fee in th
   const html = await (await list(db, { name: "Admin", role: "admin" }, new URL("http://x/admin/invoices"))).text();
   assert.match(html, /<th>Date<\/th><th>Invoice no\.<\/th><th>Name<\/th><th>Tracking no\.<\/th>/);
   assert.match(html, new RegExp(`data-href="/admin/invoices\\?id=${invoiceId}"`));
-  assert.match(html, /₱500\.00<\/td>\s*<td class="inv-num">₱30\.00<\/td>\s*<td class="inv-num">₱231\.00<\/td>\s*<td class="inv-num"><strong>₱761\.00<\/strong><small class="muted">Paid<\/small>/);
+  assert.match(html, /₱500\.00<\/td>\s*<td class="inv-num">₱30\.00<\/td>\s*<td class="inv-num">₱231\.00<\/td>\s*<td class="inv-num"><strong>₱761\.00<\/strong><\/td>\s*<td class="inv-tight"><span class="status-pill" data-k="green">Paid<\/span>/);
   assert.match(html, /<td>GCash<\/td>/);
 });
 
