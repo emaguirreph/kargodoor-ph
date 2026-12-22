@@ -395,7 +395,8 @@ export async function dashboard(
         .dashboard-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
         .dashboard-actions .button{white-space:nowrap}
         ${MEETINGS_CSS}
-        html body .admin-content>section.dashboard-panel{--sec-bg:#fff;border:1px solid #dbe5ec;border-radius:14px;padding:18px 20px;min-width:0;margin-bottom:16px}
+        html body .admin-content>section.dashboard-panel,html body .mt-pair>section.dashboard-panel{--sec-bg:#fff;border:1px solid #dbe5ec;border-radius:14px;padding:18px 20px;min-width:0;margin-bottom:16px}
+        html body .mt-pair>section.dashboard-panel{margin-bottom:0}
         .dashboard-panel-header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:12px}
         .dashboard-panel-header h2{margin:0}
         .dashboard-panel .panel-link{white-space:nowrap;font-weight:600}

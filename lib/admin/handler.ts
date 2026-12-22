@@ -723,7 +723,7 @@ export async function handleAdmin(
 
       if (!entity && view === undefined && isMeetingAction(form.get("action"))) {
         const saved = await mutateMeeting(db, form, user);
-        return page("Saved", "", user.name, 303, { Location: `/admin/dashboard?meeting=${saved}#meetings` });
+        return page("Saved", "", user.name, 303, { Location: `/admin/dashboard?meeting=${saved}#${saved === "task" ? "meeting-tasks" : "meetings"}` });
       }
 
       if (!entity && view === undefined) {

@@ -210,24 +210,24 @@ export function meetingsPanel(
     : "";
 
   const isLate = (t: Task) => !!t.deadline && t.deadline < today;
-  const taskRow = (t: Task) => `
-    <tr class="${t.done_at ? "mt-row-done" : ""}">
-      <td class="mt-check">${
+  const taskItem = (t: Task) => `
+    <li class="mt-task${t.done_at ? " mt-row-done" : ""}">
+      ${
         canWrite
           ? `<form method="post" action="/admin/dashboard">${hiddenFields(csrf, "meeting_task_done", { id: t.id })}<button class="mt-box${t.done_at ? " mt-box-on" : ""}" aria-label="${t.done_at ? "Mark not done" : "Mark done"}" title="${t.done_at ? "Mark not done" : "Mark done"}">${t.done_at ? "✓" : ""}</button></form>`
-          : t.done_at ? "✓" : ""
-      }</td>
-      <td><strong>${esc(t.task)}</strong>${t.priority === "High" ? ' <span class="mt-high">High</span>' : ""}</td>
-      <td>${esc(t.purpose || "—")}</td>
-      <td>${esc(t.department || "—")}</td>
-      <td>${esc(t.owner_name || "—")}</td>
-      <td class="${!t.done_at && isLate(t) ? "mt-late" : ""}">${t.deadline ? `${esc(longDate(t.deadline))}${!t.done_at && isLate(t) ? " · late" : ""}` : "—"}</td>
-      <td>${
+          : t.done_at ? "<span>✓</span>" : ""
+      }
+      <div class="mt-task-body">
+        <div class="mt-topic-head"><strong>${esc(t.task)}</strong>${t.priority === "High" ? '<span class="mt-high">High</span>' : ""}</div>
+        ${t.purpose ? `<p class="mt-desc">${esc(t.purpose)}</p>` : ""}
+        <p class="mt-task-meta">${deptTag(t.department)}<span>Who: <b>${esc(t.owner_name || "—")}</b></span><span class="${!t.done_at && isLate(t) ? "mt-late" : ""}">Deadline: ${t.deadline ? `${esc(longDate(t.deadline))}${!t.done_at && isLate(t) ? " · late" : ""}` : "—"}</span></p>
+      </div>
+      ${
         canWrite
           ? `<form method="post" action="/admin/dashboard">${hiddenFields(csrf, "meeting_task_remove", { id: t.id })}<button class="mt-small mt-ghost" title="Remove task">Remove</button></form>`
           : ""
-      }</td>
-    </tr>`;
+      }
+    </li>`;
 
   const addTaskForm = canWrite
     ? `<details class="mt-add">
@@ -256,13 +256,13 @@ export function meetingsPanel(
       </details>`
     : "";
 
-  // One line that says where things stand, so the rest can stay folded (Em's mockup, 2026-12-22).
+  // One line that says where things stand, so topics and minutes can stay folded (Em's mockup, 2026-12-22).
+  // Tasks have their own card beside it, always open (Em, 2026-12-22).
   const late = openTasks.filter(isLate).length;
   const statusLine = [
     next ? `Next meeting: ${meetingTitle(next)}.` : "No meeting set.",
     last ? `Last meeting: ${longDate(last.meeting_date)}.` : "",
     agenda.length ? `${agenda.length} ${agenda.length === 1 ? "topic" : "topics"} ${next ? "on the agenda" : "waiting"}.` : "",
-    `${openTasks.length} ${openTasks.length === 1 ? "task" : "tasks"} open${late ? `, ${late} late` : ""}.`,
   ].filter(Boolean).join(" ");
 
   const notices: Record<string, string> = {
@@ -272,7 +272,10 @@ export function meetingsPanel(
     task: "Task saved.",
   };
 
+  const meetingNotice = saved === "task" ? "" : notices[saved];
+
   return `
+    <div class="mt-pair">
     <section class="dashboard-panel mt-panel" id="meetings">
       <div class="dashboard-panel-header">
         <div>
@@ -280,11 +283,11 @@ export function meetingsPanel(
           <p class="muted mt-sub">${esc(statusLine)}</p>
         </div>
       </div>
-      ${notices[saved] ? `<p class="notice" role="status">${esc(notices[saved])}</p>` : ""}
+      ${meetingNotice ? `<p class="notice" role="status">${esc(meetingNotice)}</p>` : ""}
       ${canWrite ? `<div class="mt-head-actions">${setMeetingForm}${addTopicForm}${pastNotesForm}</div>` : ""}
 
-      <details class="mt-all"${notices[saved] ? " open" : ""}>
-      <summary><span class="mt-all-show">Show topics, minutes and open tasks ▾</span><span class="mt-all-hide">Hide topics, minutes and open tasks ▴</span></summary>
+      <details class="mt-all"${meetingNotice ? " open" : ""}>
+      <summary><span class="mt-all-show">Show topics and minutes ▾</span><span class="mt-all-hide">Hide topics and minutes ▴</span></summary>
 
       <div class="mt-block mt-next">
         ${nextHeader}
@@ -306,24 +309,27 @@ export function meetingsPanel(
             </div>`
           : ""
       }
-
-      <div class="mt-block">
-        <div class="mt-tasks-head"><h3>Tasks agreed <span class="mt-count">${openTasks.length} open</span></h3></div>
-        ${
-          openTasks.length || doneTasks.length
-            ? `<div class="table"><table class="mt-tasks">
-                <thead><tr><th>Done</th><th>Task</th><th>What it's for</th><th>Department</th><th>Who</th><th>Deadline</th><th></th></tr></thead>
-                <tbody>${openTasks.map(taskRow).join("")}${doneTasks.map(taskRow).join("")}</tbody>
-              </table></div>`
-            : '<p class="muted">No tasks yet.</p>'
-        }
-        ${addTaskForm}
-      </div>
       </details>
-    </section>`;
+    </section>
+
+    <section class="dashboard-panel mt-panel" id="meeting-tasks">
+      <div class="dashboard-panel-header">
+        <h2>Tasks <span class="mt-count">${openTasks.length} open${late ? `, ${late} late` : ""}</span></h2>
+      </div>
+      ${saved === "task" ? `<p class="notice" role="status">${esc(notices.task)}</p>` : ""}
+      ${
+        openTasks.length || doneTasks.length
+          ? `<ul class="mt-tasks">${openTasks.map(taskItem).join("")}${doneTasks.map(taskItem).join("")}</ul>`
+          : '<p class="muted">No tasks yet.</p>'
+      }
+      ${addTaskForm}
+    </section>
+    </div>`;
 }
 
 export const MEETINGS_CSS = `
+  .mt-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;margin-bottom:16px}
+  .mt-pair .mt-form{grid-template-columns:repeat(2,minmax(0,1fr))}
   .mt-sub{margin:2px 0 0;font-size:.94rem}
   .mt-panel .dashboard-panel-header{align-items:flex-start;flex-wrap:wrap}
   .mt-head-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
@@ -356,8 +362,7 @@ export const MEETINGS_CSS = `
   .mt-inline>summary{color:#fff;padding:8px 14px;font-size:1rem}
   .mt-inline>summary.mt-ghost{color:#0753ad}
   .mt-inline[open]{flex:1 1 100%}
-  .mt-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:10px;border:1px solid #dbe5ec;border-radius:10px;padding:12px;background:#fff}
-  .mt-topic-form{grid-template-columns:minmax(0,1.2fr) minmax(0,2fr) minmax(0,1fr)}
+  .mt-form{display:grid;gap:10px;margin-top:10px;border:1px solid #dbe5ec;border-radius:10px;padding:12px;background:#fff}
   .mt-form label{font-size:.94rem}
   .mt-form input,.mt-form select,.mt-form textarea{margin-top:4px;padding:8px}
   .mt-wide,.mt-form-actions{grid-column:1/-1}
@@ -376,17 +381,19 @@ export const MEETINGS_CSS = `
   .mt-past summary{cursor:pointer}
   .mt-past .mt-minutes{margin-top:6px}
   .mt-count{display:inline-block;background:#fff4d6;color:#9a5b00;border-radius:999px;padding:1px 9px;font-size:.88rem;margin-left:6px;vertical-align:middle}
-  .mt-tasks th{font-size:.88rem;text-transform:uppercase;letter-spacing:.05em;color:#374151}
-  .mt-tasks td{padding:9px 8px;vertical-align:middle;font-size:1rem}
-  .mt-check{width:44px}
+  .mt-tasks{list-style:none;margin:0;padding:0}
+  .mt-task{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid #e3ecf2}
+  .mt-task-body{flex:1 1 0;min-width:0;overflow-wrap:anywhere}
+  .mt-task-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin:6px 0 0;font-size:.94rem}
   .mt-box{width:22px;height:22px;padding:0;border-radius:5px;background:#fff!important;border:2px solid #94b3c7!important;color:#1d6b3a!important;font-weight:800;line-height:1;font-size:.94rem}
   .mt-box-on{background:#e3f5ea!important;border-color:#1d6b3a!important}
-  .mt-row-done td{color:#6b7280}
+  .mt-row-done{color:#6b7280}
   .mt-row-done strong{text-decoration:line-through}
   .mt-high{display:inline-block;background:#fde8e8;color:#b42318;border-radius:4px;padding:0 6px;font-size:.88rem;font-weight:700}
   .mt-late{color:#b42318;font-weight:700}
+  @media(max-width:1100px){.mt-pair{grid-template-columns:minmax(0,1fr)}}
   @media(max-width:760px){
-    .mt-form,.mt-topic-form{grid-template-columns:1fr}
+    .mt-pair .mt-form{grid-template-columns:1fr}
     .mt-topic{flex-wrap:wrap}
     .mt-topic-actions{width:100%;justify-content:flex-end}
     .mt-next-head{flex-direction:column}
