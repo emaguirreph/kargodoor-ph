@@ -891,6 +891,19 @@ function changes(row: RecordData) {
   </details>`;
 }
 
+/** The latest changes to one shipment, for the Activity tab on its page. */
+export async function recordActivity(db: D1Database, shipmentId: string) {
+  const { results } = await db.prepare(`SELECT a.*, u.name AS admin_name FROM activity_log a
+    JOIN admin_users u ON u.id = a.admin_user_id
+    WHERE a.entity_type = 'shipments' AND a.entity_id = ?
+    ORDER BY a.created_at DESC, a.id LIMIT 10`).bind(shipmentId).all<RecordData>();
+  if (!results.length) return '<p class="muted">No activity yet.</p>';
+  return results.map((row) => `<div class="sv-activity">
+      <p><strong>${esc(String(row.action).replaceAll("_", " "))}</strong> <small class="muted">${esc(row.admin_name)} · ${esc(String(row.created_at).slice(0, 16).replace("T", " "))} UTC</small></p>
+      ${changes(row)}
+    </div>`).join("");
+}
+
 export async function activity(
   db: D1Database,
   url: URL,
