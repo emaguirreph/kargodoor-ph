@@ -45,6 +45,7 @@ import { financeAccountsPage } from "./finance-accounts";
 import { saveRecord, archiveOrCancelRecord } from "./data";
 import { page, esc, pesos, input, select, hidden, niHaoSourceTag } from "./ui";
 import { dashboard, finance, activity, recordActivity, saveStaffFollowUp } from "./reports";
+import { accountSetupSection, customerViewCss } from "./customer-view";
 import { moneyRow, shipmentNextStep, shipmentViewCss } from "./shipment-view";
 import { isMeetingAction, mutateMeeting } from "./meetings";
 import { createPortal, disablePortal, portalFor, portalStatus, resetPortal } from "./customer-portal";
@@ -2188,7 +2189,7 @@ export async function handleAdmin(
           ? `<form method="post" action="${path}">${hidden("csrf",csrfToken(env,user.id,path))}${hidden("action","portal_create")}${hidden("customer_id",id)}<button>Create Customer Account</button></form>`
           : !portal.enabled
             ? `<form method="post" action="${path}">${hidden("csrf",csrfToken(env,user.id,path))}${hidden("action","portal_reenable")}${hidden("customer_id",id)}<button>Re-enable Access</button></form>`
-            : `<form method="post" action="${path}">${hidden("csrf",csrfToken(env,user.id,path))}${hidden("action","portal_reset")}${hidden("customer_id",id)}<button>Generate New Temporary Password</button></form><form method="post" action="${path}">${hidden("csrf",csrfToken(env,user.id,path))}${hidden("action","portal_disable")}${hidden("customer_id",id)}<button>Disable Access</button></form>`
+            : `<form method="post" action="${path}">${hidden("csrf",csrfToken(env,user.id,path))}${hidden("action","portal_reset")}${hidden("customer_id",id)}<button>Generate New Temporary Password</button></form><form method="post" action="${path}">${hidden("csrf",csrfToken(env,user.id,path))}${hidden("action","portal_disable")}${hidden("customer_id",id)}<button class="customer-disable">Disable Access</button></form>`
         : "";
       const emailSection = entity === "customers"
         ? emailVerificationSection(await readEmailVerification(db, id), { path, csrf: csrfToken(env, user.id, path), customerId: id, canWrite, outcome: url.searchParams.get("email_code") })
@@ -2235,7 +2236,7 @@ export async function handleAdmin(
           })
         : "";
       const shippingInstructions = !canWrite ? "" : entity === "customers"
-        ? `<section><h2>Send Account Setup</h2><p class="muted">Send this first so the customer has their Account/Cargo Code and portal login before their supplier ships any package. Click Create Customer Account or Generate New Temporary Password above, and the same message appears with the temporary password filled in.</p><textarea id="${accountMessageId}" readonly aria-label="Account setup message" style="min-height:260px;white-space:pre-wrap">${esc(accountMessage)}</textarea><div class="actions">${copyButton(accountMessageId, "Copy account setup message")}</div>${copyScript()}</section>`
+        ? accountSetupSection(accountMessageId, accountMessage)
         : entity === "shipments" ? "" : `<section><h2>Send Warehouse Instructions</h2><p class="muted">The address of this shipment’s China warehouse is added automatically.</p><textarea id="${instructionId}" readonly aria-label="Warehouse instructions" style="min-height:260px;white-space:pre-wrap">${esc(instructionMessage)}</textarea><div class="actions">${copyButton(instructionId, "Copy warehouse instructions")}</div>${copyScript()}</section>`;
       const sendButtons = entity === "shipments" && canWrite ? await notificationButtons(db, id, { path, csrf: csrfToken(env, user.id, path) }) : null;
       const customerNotifications = entity === "shipments" && canWrite && sendButtons ? (() => {
@@ -2365,14 +2366,16 @@ export async function handleAdmin(
         `
           ${notice}
 
+          ${entity === "customers" ? `${customerViewCss}<div class="customer-page">` : ""}
           <section class="compact-record-details">
             ${customer}
 
             ${entity === "customers" ? customerDetails : `<dl class="compact-details-grid">${details}${margin}</dl>`}
 
             <div class="actions">
+              ${entity === "customers" ? '<button type="button" data-admin-page-back>← Back</button>' : ""}
               ${canWrite ? `<a
-                class="button"
+                class="button customer-edit"
                 href="${path}?id=${esc(
                   id,
                 )}&edit=1"
@@ -2386,7 +2389,7 @@ export async function handleAdmin(
               </a>` : ""}
 
               ${canDeleteAdmin(user) ? `<a
-                class="button"
+                class="button customer-archive"
                 href="${path}?id=${esc(
                   id,
                 )}&archive=1"
@@ -2409,6 +2412,7 @@ export async function handleAdmin(
           ${portalSection}
           ${emailSection}
           ${shippingInstructions}
+          ${entity === "customers" ? "</div>" : ""}
         `,
         user.name,
         200,
