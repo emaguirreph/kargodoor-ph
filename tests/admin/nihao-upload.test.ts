@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import type { D1Database } from "@cloudflare/workers-types";
 import type { AdminEnv } from "../../lib/admin/security";
+import { autoDraftInvoice } from "../../lib/admin/billing";
 import { readShipmentFilters, shipmentWhere } from "../../lib/admin/shipment-list";
 import { kdoorCode, niHaoPreview, niHaoStatus, niHaoUploadRequest, parseCsv, planNiHaoUpload, planStatusChanges, readNiHaoExport, type LinkShipment } from "../../lib/admin/nihao-upload";
 
@@ -191,6 +192,22 @@ test("status changes only go forward, and several packages follow the one furthe
   assert.deepEqual(result.changes.map((item) => [item.shipment.id, item.to, item.missing.length]),
     [["1", "Manila Port", 0], ["4", "Sea Transit", 0], ["5", "Gatepass", 1], ["8", "Sea Transit", 0]]);
   assert.deepEqual(result.held.map((item) => item.shipment.id), ["3", "7"]);
+});
+
+test("a Draft invoice is made only once the cargo is at Malabon", async () => {
+  const { sql, env, id } = setup();
+  const db = env().ADMIN_DB;
+  sql.prepare("UPDATE shipments SET shipping_charge=50000, verified_cbm=0.02, verified_weight_kg=3").run();
+  for (const status of ["China Warehouse", "Sea Transit", "Manila Port", "Gatepass", "Cancelled"]) {
+    sql.prepare("UPDATE shipments SET status=? WHERE id=?").run(status, id(1));
+    assert.equal(await autoDraftInvoice(db, id(1), "u1"), null, `${status}, even when measured`);
+  }
+  sql.prepare("UPDATE shipments SET status='Malabon Warehouse' WHERE id=?").run(id(1));
+  assert.ok(await autoDraftInvoice(db, id(1), "u1"));
+  assert.equal(await autoDraftInvoice(db, id(1), "u1"), null, "never a second one");
+  // Gone straight to Delivered: still billed.
+  sql.prepare("UPDATE shipments SET status='Delivered' WHERE id=?").run(id(2));
+  assert.ok(await autoDraftInvoice(db, id(2), "u1"));
 });
 
 test("upload, review and confirm: statuses are saved only after the last step", async () => {
