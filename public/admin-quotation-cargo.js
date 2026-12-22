@@ -498,9 +498,14 @@
     section.dataset.quotationProfit = "";
     const savedSource = form.querySelector("[data-existing-nihao-source]")?.value || "";
     const costField = `<label>Ni Hao cost <span data-nihao-tag></span><input name="nihao_cost" type="number" min="0" step=".01" value="${saved}" placeholder="Auto from Ni Hao rates"><small class="muted" data-nihao-basis></small>`;
+    // Special discount, additional fee and what is left to pay: only shown when there is a discount or a fee.
+    const extraRows = ["discount", "fee", "pays"].map((key) => {
+      const row = `<dt data-profit-extra="${key}" hidden>Customer pays us</dt><dd data-profit-extra="${key}" data-profit-${key} hidden></dd>`;
+      return slot ? `<div data-profit-extra="${key}" hidden>${row}</div>` : row;
+    }).join("");
     section.innerHTML = slot
-      ? `<div class="grid">${costField}<small>If Ni Hao quotes a different amount, type it in. Clear the box to go back to the estimate.</small></label></div><div class="shipment-pay-box"><h4>Our profit <small>Admin only, never on the customer quotation or PDF</small></h4><dl class="qe-profit"><div><dt>KargoDoor charge</dt><dd data-profit-charge>—</dd></div><div><dt>Gross profit</dt><dd data-profit-gross>—</dd></div><div><dt>Gross margin</dt><dd data-profit-margin>—</dd></div></dl></div>`
-      : `<h3>Internal cost & profit — Admin use only</h3><p class="muted">Ni Hao cost fills in automatically from the Ni Hao rates. If Ni Hao quotes a different amount, type it in. Clear the box to go back to the estimate. These figures never appear in the customer quotation or PDF.</p><div class="grid">${costField}</label><dl><dt>KargoDoor charge</dt><dd data-profit-charge>—</dd><dt>Gross profit</dt><dd data-profit-gross>—</dd><dt>Gross margin</dt><dd data-profit-margin>—</dd></dl></div>`;
+      ? `<div class="grid">${costField}<small>If Ni Hao quotes a different amount, type it in. Clear the box to go back to the estimate.</small></label></div><div class="shipment-pay-box"><h4>Our profit <small>Admin only, never on the customer quotation or PDF</small></h4><dl class="qe-profit"><div><dt>KargoDoor charge</dt><dd data-profit-charge>—</dd></div>${extraRows}<div><dt>Gross profit</dt><dd data-profit-gross>—</dd></div><div><dt>Gross margin</dt><dd data-profit-margin>—</dd></div></dl></div>`
+      : `<h3>Internal cost & profit — Admin use only</h3><p class="muted">Ni Hao cost fills in automatically from the Ni Hao rates. If Ni Hao quotes a different amount, type it in. Clear the box to go back to the estimate. These figures never appear in the customer quotation or PDF.</p><div class="grid">${costField}</label><dl><dt>KargoDoor charge</dt><dd data-profit-charge>—</dd>${extraRows}<dt>Gross profit</dt><dd data-profit-gross>—</dd><dt>Gross margin</dt><dd data-profit-margin>—</dd></dl></div>`;
     const niHaoInput = section.querySelector('[name="nihao_cost"]');
     const niHaoTag = section.querySelector("[data-nihao-tag]");
     const niHaoBasis = section.querySelector("[data-nihao-basis]");
@@ -521,10 +526,13 @@
     form.querySelector('select[name="freight_type"]')?.addEventListener("change", () => {
       niHaoInput.dataset.auto = "1";
       niHaoInput.value = "";
+      latestEstimate = null;
       showTag();
     });
+    let latestEstimate = null;
     form.addEventListener("nihao-estimate", (event) => {
       const estimate = event.detail?.niHaoEstimate;
+      latestEstimate = estimate ?? null;
       niHaoBasis.textContent = estimate === null || estimate === undefined ? "" : `Auto from Ni Hao rates: ${money(estimate)} · ${event.detail.niHaoBasis}`;
       if (niHaoInput.dataset.auto === "1") {
         niHaoInput.value = estimate === null || estimate === undefined ? "" : Number(estimate).toFixed(2);
@@ -543,22 +551,50 @@
     const calculatedCharge = () => {
       const sea = number(form.querySelector("[data-sea-system]")?.textContent);
       const air = number(form.querySelector("[data-air-system]")?.textContent);
-      return form.querySelector('select[name="freight_type"]')?.value === "Air Freight" ? air : sea || air;
+      const freightType = form.querySelector('select[name="freight_type"]')?.value;
+      const manualRate = form.querySelector('[name="manual_rate"]')?.value.trim();
+      if (freightType === "Full Container" && manualRate) return Number(manualRate);
+      return freightType === "Air Freight" ? air : sea || air;
+    };
+    // Same rule as the server (special-discount.ts): % of the fee without the ₱30 transfer fee, rounded to a whole peso.
+    const transferFee = 30;
+    const discountAndFee = (charge) => {
+      const typed = (name) => Number((form.querySelector(`[name="${name}"]`)?.value || "").trim().replace(/%$/, "")) || 0;
+      const percent = typed("discount_percent");
+      const centavos = Math.round(charge * 100);
+      const discount = percent > 0 && percent < 100
+        ? Math.round((Math.max(centavos - transferFee * 100, 0) * percent) / 100 / 100)
+        : 0;
+      return { percent, discount, fee: Math.max(typed("additional_fee"), 0) };
+    };
+    const showExtra = (key, visible, label, value) => {
+      section.querySelectorAll(`[data-profit-extra="${key}"]`).forEach((node) => {
+        node.hidden = !visible;
+        if (node.tagName === "DT") node.textContent = label;
+        if (node.tagName === "DD") node.textContent = value;
+      });
     };
     const update = () => {
       const override = form.querySelector('[name="override_amount"]');
       const customerCharge = override?.value.trim()
         ? Number(override.value)
         : calculatedCharge();
-      const supplierCost = Number(section.querySelector('[name="nihao_cost"]')?.value);
+      // A blank box saves the Ni Hao estimate, so it must not count as a cost of zero.
+      const typedCost = niHaoInput.value.trim();
+      const supplierCost = typedCost ? Number(typedCost) : latestEstimate === null ? NaN : Number(latestEstimate);
       const put = (key, value) => { const node = section.querySelector(`[data-profit-${key}]`); if (node) node.textContent = value; };
       put("charge", Number.isFinite(customerCharge) ? money(customerCharge) : "—");
+      const { percent, discount, fee } = discountAndFee(Number.isFinite(customerCharge) ? customerCharge : 0);
+      const customerPays = customerCharge - discount + fee;
+      showExtra("discount", discount > 0, `Special discount ${percent}%`, `− ${money(discount)}`);
+      showExtra("fee", fee > 0, form.querySelector('[name="additional_fee_label"]')?.value.trim() || "Additional fee", money(fee));
+      showExtra("pays", discount > 0 || fee > 0, "Customer pays us", Number.isFinite(customerPays) ? money(customerPays) : "—");
       if (!Number.isFinite(customerCharge) || !Number.isFinite(supplierCost) || supplierCost < 0) {
         put("gross", "—"); put("margin", "—"); return;
       }
-      const gross = customerCharge - supplierCost;
+      const gross = customerPays - supplierCost;
       put("gross", money(gross));
-      put("margin", customerCharge ? `${((gross / customerCharge) * 100).toFixed(2)}%` : "—");
+      put("margin", customerPays ? `${((gross / customerPays) * 100).toFixed(2)}%` : "—");
     };
     form.addEventListener("input", update);
     // Do not observe the whole form: update() changes the profit display,

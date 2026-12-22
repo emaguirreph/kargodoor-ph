@@ -621,3 +621,10 @@ test("quotation messages: WhatsApp and Send email only for customer messages, an
   assert.match(messenger, /Add a Philippine mobile number for WhatsApp and an email address to send email/);
   assert.equal((await post({ ...email, stage: "follow-up" })).status, 400);
 });
+
+test("live profit counts the special discount and the additional fee", () => {
+  const js = readFileSync("public/admin-quotation-cargo.js", "utf8");
+  assert.match(js, /const customerPays = customerCharge - discount \+ fee;/);
+  assert.match(js, /const gross = customerPays - supplierCost;/);
+  assert.match(js, /\(gross \/ customerPays\)/);
+});
