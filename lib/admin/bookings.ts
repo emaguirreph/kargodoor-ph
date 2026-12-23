@@ -19,6 +19,7 @@ import { emailMessage, messagesEmailed, sendButtons, sendButtonsScript } from ".
 import { copyButton, copyScript, warehouseAddress } from "./shipping-instructions";
 import { warehouses } from "./validation";
 import { normalizePhMobile } from "../bookings";
+import { readInquirySources, setInquirySource, sourceDetail, sourceForm } from "./inquiry-source";
 import { approveSignup, rejectSignup, signupCount, signupDetail, signupsList } from "./signups";
 import { hongKongMark, isHongKongWarehouse } from "../warehouse-addresses";
 
@@ -279,6 +280,7 @@ async function detailPage(db: D1Database, env: AdminEnv, user: AdminUser, id: st
     db.prepare("SELECT id, status, file_name, uploaded_at, payment_id FROM customer_payment_proofs WHERE booking_id = ? ORDER BY uploaded_at DESC").bind(id).all<Row>(),
     booking.shipment_id ? db.prepare("SELECT s.id, s.tracking_number, s.status, s.china_warehouse, s.shipping_charge, s.delivery_charge, c.customer_code, c.id AS customer_id, c.email AS customer_email FROM shipments s JOIN customers c ON c.id = s.customer_id WHERE s.id = ?").bind(booking.shipment_id).first<Row>() : null,
   ]);
+  const inquirySource = (await readInquirySources(db, "booking", [id])).get(id);
   const canWrite = canMutateAdmin(user);
   const notice = url.searchParams.get("done");
   const notices: Record<string, string> = {
@@ -300,11 +302,13 @@ async function detailPage(db: D1Database, env: AdminEnv, user: AdminUser, id: st
       ${detail("Estimated size", kgCbm(booking))}${detail("Item value", booking.item_value ? pesos(booking.item_value) : "")}
       ${detail("Supplier", booking.supplier_contact)}${detail("In the Philippines", booking.delivery_mode === "Delivery" ? `Delivery · ${String(booking.delivery_address ?? "")}` : "Pickup at Malabon")}
       ${detail("Website estimate", pesos(booking.estimate_amount))}${detail("Booked", manilaDateTime(booking.created_at))}
+      ${detail("Came from", booking.source === "portal" && !inquirySource ? "Customer portal (existing customer)" : sourceDetail(inquirySource))}
       ${booking.notes ? detail("Notes", booking.notes) : ""}
     </dl>
     <h3>Product photos</h3><div class="booking-photos">${photos.map((file) => `<a href="${bookingsPath}?file=${esc(file.id)}" target="_blank" rel="noopener"><img src="${bookingsPath}?file=${esc(file.id)}" alt="${esc(file.file_name)}"></a>`).join("") || '<span class="muted">No photos.</span>'}</div>
     ${packing.length ? `<p>📎 ${packing.map((file) => `<a href="${bookingsPath}?file=${esc(file.id)}" target="_blank" rel="noopener">${esc(file.file_name)}</a>`).join(", ")}</p>` : ""}
     ${canWrite && booking.status !== "Declined" ? `<form method="post" class="actions">${csrfField(env, user)}<input type="hidden" name="id" value="${esc(id)}"><input type="hidden" name="action" value="messenger"><button>${booking.messenger_confirmed_at ? "Undo Messenger confirmed" : "✅ Mark confirmed on Messenger"}</button></form>` : ""}
+    ${canWrite ? sourceForm(bookingsPath, csrfToken(env, user.id, bookingsPath), id, inquirySource) : ""}
   </section>`;
 
   if (booking.status === "New" && canWrite) {
@@ -576,6 +580,9 @@ export async function bookingsPage(request: Request, envOverride?: AdminEnv): Pr
             .bind(randomUUID(), user.id, id, JSON.stringify({ booking_ref: booking.booking_ref, blocked: Boolean(block) }), now),
         ]);
         done = "declined";
+      } else if (action === "set-source") {
+        await setInquirySource(db, "booking", id, String(form.get("channel") ?? ""));
+        done = "confirmed";
       } else if (action === "messenger") {
         await db.prepare("UPDATE bookings SET messenger_confirmed_at = ?, updated_at = ? WHERE id = ?").bind(booking.messenger_confirmed_at ? null : now, now, id).run();
         done = "confirmed";

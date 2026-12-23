@@ -1,81 +1,28 @@
-import { insights } from "@/lib/insights";
 import type { MetadataRoute } from "next";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import type { AdminEnv } from "@/lib/admin/security";
+import { insights } from "@/lib/insights";
+import { publishedInsights } from "@/lib/published-insights";
+import { siteUrl } from "@/lib/seo";
 
-export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = "https://kargodoorph.com";
+// Read on every request, so a post published in admin shows up without a new deploy.
+export const dynamic = "force-dynamic";
 
+// No made-up "last changed" dates: Google ignores them once they are wrong. Only posts have a real date.
+const pages = [
+  "/", "/shipping-from-china-to-philippines", "/rates-calculator", "/services", "/sourcing", "/how-it-works",
+  "/faq", "/insights", "/contact-us", "/track", "/privacy-policy", "/terms", "/data-deletion",
+];
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  let managed: { slug: string; publishedAt: string }[] = [];
+  try {
+    managed = await publishedInsights(((await getCloudflareContext()).env as unknown as AdminEnv).ADMIN_DB);
+  } catch (error) { console.error("Sitemap: admin posts not read", error instanceof Error ? error.message : error); }
+  const builtIn = new Set(insights.map((post) => post.slug));
   return [
-    {
-      url: baseUrl + "/",
-      lastModified: new Date(),
-      changeFrequency: "weekly",
-      priority: 1,
-    },
-    {
-      url: baseUrl + "/how-it-works",
-      lastModified: new Date(),
-      changeFrequency: "monthly",
-      priority: 0.9,
-    },
-    {
-      url: baseUrl + "/shipping-from-china-to-philippines",
-      lastModified: new Date(),
-      changeFrequency: "weekly",
-      priority: 1,
-    },
-    {
-      url: baseUrl + "/services",
-      lastModified: new Date(),
-      changeFrequency: "monthly",
-      priority: 0.9,
-    },
-    {
-      url: baseUrl + "/sourcing",
-      lastModified: new Date(),
-      changeFrequency: "monthly",
-      priority: 0.8,
-    },
-    {
-      url: baseUrl + "/rates-calculator",
-      lastModified: new Date(),
-      changeFrequency: "weekly",
-      priority: 0.9,
-    },
-    {
-      url: baseUrl + "/faq",
-      lastModified: new Date(),
-      changeFrequency: "monthly",
-      priority: 0.8,
-    },
-    ...["/privacy-policy", "/terms", "/data-deletion"].map((path) => ({
-      url: baseUrl + path,
-      lastModified: new Date(),
-      changeFrequency: "yearly" as const,
-      priority: 0.2,
-    })),
-    {
-      url: baseUrl + "/contact-us",
-      lastModified: new Date(),
-      changeFrequency: "monthly",
-      priority: 0.8,
-    },
-    {
-      url: baseUrl + "/track",
-      lastModified: new Date(),
-      changeFrequency: "weekly",
-      priority: 0.6,
-    },
-    {
-      url: baseUrl + "/insights",
-      lastModified: new Date(),
-      changeFrequency: "weekly",
-      priority: 0.8,
-    },
-    ...insights.map((insight) => ({
-      url: `${baseUrl}/insights/${insight.slug}`,
-      lastModified: new Date(),
-      changeFrequency: "monthly" as const,
-      priority: 0.7,
-    })),
+    ...pages.map((path) => ({ url: `${siteUrl}${path === "/" ? "/" : path}` })),
+    ...[...insights, ...managed.filter((post) => !builtIn.has(post.slug))]
+      .map((post) => ({ url: `${siteUrl}/insights/${post.slug}`, lastModified: post.publishedAt.slice(0, 10) })),
   ];
 }

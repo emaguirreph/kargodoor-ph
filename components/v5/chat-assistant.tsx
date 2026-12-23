@@ -39,7 +39,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 }
 
 function TeamButton({ label = "💬 Talk to our team", className = "kc-btn kc-green" }: { label?: string; className?: string }) {
-  return <MessengerLink className={className} target="_blank" rel="noopener noreferrer" analyticsEvent="contact">{label}</MessengerLink>;
+  return <MessengerLink className={className} target="_blank" rel="noopener noreferrer">{label}</MessengerLink>;
 }
 
 // ---------- static answers ----------
@@ -248,7 +248,8 @@ function Calculator({ act }: { act: (key: string, data?: Record<string, string>)
     setResult({ amount: estimate.amount, tier: estimate.packageName });
     trackEvent("calculate_shipping");
     // Saved to admin Leads; the rate shows even if saving fails.
-    void fetch("/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fullName: fullName.trim(), phone: phone.trim(), email: email.trim(), consent: true, service, cbm: c, weight: w, item: item.trim(), source: "chat" }) }).catch(() => undefined);
+    void fetch("/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fullName: fullName.trim(), phone: phone.trim(), email: email.trim(), consent: true, service, cbm: c, weight: w, item: item.trim(), source: "chat" }) })
+      .then((response) => { if (response.ok) trackEvent("generate_lead"); }).catch(() => undefined);
   };
   return <form className="kc-calc" onSubmit={calculate}>
     <div className="kc-seg">{(["sea", "air"] as const).map((s) => <button type="button" key={s} className={service === s ? "on" : ""} onClick={() => { setService(s); setResult(null); }}>{s === "sea" ? "🚢 Sea" : "✈️ Air"}</button>)}</div>

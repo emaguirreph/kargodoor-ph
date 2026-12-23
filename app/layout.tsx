@@ -16,7 +16,7 @@ import "./v5.css";
 import "./v5-home.css";
 import "./kardo.css";
 import "./portal.css";
-import { AnalyticsPageViews } from "@/components/analytics-pageviews";
+import { SourceCapture } from "@/components/source-capture";
 import { pageMetadata, siteUrl } from "@/lib/seo";
 
 export const metadata: Metadata = {
@@ -25,6 +25,8 @@ export const metadata: Metadata = {
     "Simple, reliable, and affordable shipping from China to the Philippines. Ship by sea or air with KargoDoor PH's all-in shipping service.",
     "/",
   ),
+  // Each page names its own address. Inherited from here, it told Google every page was the home page.
+  alternates: undefined,
 
   metadataBase: new URL(siteUrl),
 
@@ -35,39 +37,11 @@ export const metadata: Metadata = {
     apple: "/kargodoor-app-icon-v2.png",
   },
 
-  openGraph: {
-    title: "KargoDoor PH | China to Philippines Shipping",
-    description:
-      "Simple, reliable, and affordable shipping from China to the Philippines.",
-    url: "/",
-    siteName: "KargoDoor PH",
-    type: "website",
-    images: [
-      {
-        url: "/assets/kargodoor-social-share.png",
-        width: 1200,
-        height: 630,
-        alt: "KargoDoor PH - China to Philippines Shipping",
-      },
-    ],
-  },
-
-  twitter: {
-    card: "summary_large_image",
-    title: "KargoDoor PH | China to Philippines Shipping",
-    description:
-      "Simple, reliable, and affordable shipping from China to the Philippines.",
-    images: ["/assets/kargodoor-social-share.png"],
-  },
-
   robots: {
     index: true,
     follow: true,
   },
 
-  other: {
-    "codex-preview": "development",
-  },
 };
 
 const structuredData = {
@@ -78,6 +52,9 @@ const structuredData = {
       name: "KargoDoor PH",
       url: siteUrl,
       logo: `${siteUrl}/assets/kargodoor-logo-tagline-approved.png`,
+      email: "support@kargodoorph.com",
+      telephone: "+639199323077",
+      areaServed: "PH",
       sameAs: [
         "https://www.facebook.com/KargoDoorPH",
         "https://www.instagram.com/kargodoorph/",
@@ -108,13 +85,14 @@ export default function RootLayout({
         />
         {children}
 
-        <AnalyticsPageViews />
+        <SourceCapture />
 
         <Script
           src="https://www.googletagmanager.com/gtag/js?id=G-N0SJG6R2VH"
           strategy="afterInteractive"
         />
 
+        {/* This counts every page once. Google also counts taps between pages by itself (history events are on for this property), so nothing else may send page views. */}
         <Script id="google-analytics" strategy="afterInteractive">
           {`window.dataLayer = window.dataLayer || [];
           function gtag(){dataLayer.push(arguments);}

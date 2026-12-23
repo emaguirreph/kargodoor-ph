@@ -1,6 +1,7 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { D1Database } from "@cloudflare/workers-types";
 import { parseSignupForm, saveSignup, SignupError } from "@/lib/customer/signup";
+import { saveInquirySource } from "@/lib/admin/inquiry-source";
 import { sendSignupAlert } from "@/lib/leads/notify";
 import { resendSender, type EmailEnv } from "@/lib/admin/email-verification";
 import { sendSignupCode } from "@/lib/customer/signup-email";
@@ -20,6 +21,7 @@ export async function POST(request: Request) {
     const db = (env as unknown as { ADMIN_DB: D1Database }).ADMIN_DB;
     const input = parseSignupForm(await request.formData());
     const { id } = await saveSignup(db, input, request.headers.get("cf-connecting-ip"));
+    await saveInquirySource(db, "signup", id, request, { heardFrom: input.heardFrom, referralCode: input.referralCode });
     ctx.waitUntil(sendSignupAlert((env as unknown as { LEAD_EMAIL?: Parameters<typeof sendSignupAlert>[0] }).LEAD_EMAIL, {
       fullName: input.fullName, mobile: input.mobile, email: input.email, address: input.address,
       shipsWhat: input.shipsWhat, heardFrom: input.heardFrom, referralCode: input.referralCode,

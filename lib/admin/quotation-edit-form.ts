@@ -165,10 +165,10 @@ export function quotationEditForm(o: FormValues & SavedPrice & { pesos: Money })
 }
 
 /** Add quotation and FCL Quotation. The script turns it into a container quotation when the address has fcl=1. */
-export function quotationAddForm(o: FormValues & { notice: string }) {
+export function quotationAddForm(o: FormValues & { notice: string; leadId?: string }) {
   const blank = { ...o, adding: true, pricing: {}, extras: { discount: "", fee: "", feeLabel: "" } };
   return `${sectionStart}<h2>Create quotation</h2>${o.notice ? `<p class="notice">${esc(o.notice)}</p>` : ""}
-    <form method="post" class="grid"><input type="hidden" name="csrf" value="${esc(o.csrf)}"><input type="hidden" name="action" value="save">
+    <form method="post" class="grid"><input type="hidden" name="csrf" value="${esc(o.csrf)}"><input type="hidden" name="action" value="save">${o.leadId ? `<input type="hidden" name="lead_id" value="${esc(o.leadId)}">` : ""}
     ${quotationAndCustomer(blank)}
     ${cargoAndMoney(blank, `<p class="muted qe-note"><strong>Internal calculation, admin use only.</strong> The saved quotation keeps its prices. The customer never sees internal rates, density rules, costs, margins, formulas or the override reason.</p>`)}
     ${saveBar(o.back, "Save Draft")}</form><script src="/admin-quotation-cargo.js" defer></script></section>`;

@@ -1,18 +1,16 @@
 "use client";
 
 import type { ComponentProps } from "react";
-import { trackEvent, type AnalyticsEvent } from "@/lib/analytics";
+import { trackEvent } from "@/lib/analytics";
 import {
   MESSENGER_URL,
   messengerPlatform,
   startMessengerNavigation,
 } from "@/lib/contact-links";
 
-type Props = Omit<ComponentProps<"a">, "href"> & {
-  analyticsEvent?: AnalyticsEvent;
-};
+type Props = Omit<ComponentProps<"a">, "href">;
 
-export function MessengerLink({ analyticsEvent, onClick, ...props }: Props) {
+export function MessengerLink({ onClick, ...props }: Props) {
   return (
     <a
       {...props}
@@ -20,7 +18,8 @@ export function MessengerLink({ analyticsEvent, onClick, ...props }: Props) {
       onClick={(event) => {
         onClick?.(event);
         if (event.defaultPrevented) return;
-        if (analyticsEvent) trackEvent(analyticsEvent);
+        // A tap is not a lead yet: many people open Messenger and never write.
+        trackEvent("click_messenger");
         const platform = messengerPlatform(
           navigator.userAgent,
           navigator.platform,

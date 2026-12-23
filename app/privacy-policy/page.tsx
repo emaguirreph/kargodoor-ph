@@ -19,6 +19,7 @@ export default function PrivacyPolicyPage() {
         <li><b>Messenger and Instagram messages:</b> when you message our Facebook Page, Meta shares with us your Page-scoped ID, your public profile name, the messages you send, and when you sent them.</li>
         <li><b>Shipment and payment records:</b> tracking numbers, invoices, payments and proof of payment you upload.</li>
         <li><b>Website usage:</b> pages visited and device type through Google Analytics and cookies.</li>
+        <li><b>How you found us:</b> a cookie remembers for 90 days whether you came from Google, Facebook, a referral link or another website, and we save that with your inquiry. We do not save your IP address with it.</li>
       </ul>
 
       <h2>How we use it</h2>

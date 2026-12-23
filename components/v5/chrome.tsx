@@ -7,7 +7,7 @@ import { trackEvent } from "@/lib/analytics";
 import { MessengerLink } from "@/components/messenger-link";
 import { TrackedAnchor } from "@/components/tracked-link";
 import { ChatAssistant } from "@/components/v5/chat-assistant";
-import { SourcingPopup } from "@/components/v5/sourcing-popup";
+import { SourcingBanner } from "@/components/v5/sourcing-banner";
 
 const navigation = [
   { label: "HOME", href: "/" },
@@ -15,6 +15,7 @@ const navigation = [
   { label: "SERVICES", href: "/services" },
   { label: "RATES & CALCULATOR", href: "/rates-calculator" },
   { label: "TRACK YOUR SHIPMENT", href: "/track" },
+  { label: "BLOG", href: "/insights" },
   { label: "FAQ", href: "/faq" },
   { label: "CONTACT US", href: "/contact-us" },
 ];
@@ -57,14 +58,14 @@ export function Header() {
           ))}
           <div className="mx">
             <Link className="btn btn-outline" href={account.href} onClick={close}>{account.label}</Link>
-            <MessengerLink className="btn btn-green" target="_blank" rel="noopener noreferrer" analyticsEvent="generate_lead" onClick={close}>
+            <MessengerLink className="btn btn-green" target="_blank" rel="noopener noreferrer" onClick={close}>
               GET A QUOTE
             </MessengerLink>
           </div>
         </nav>
 
         <Link className="btn btn-outline" href={account.href}>{account.label}</Link>
-        <MessengerLink className="btn btn-green" target="_blank" rel="noopener noreferrer" analyticsEvent="generate_lead">
+        <MessengerLink className="btn btn-green" target="_blank" rel="noopener noreferrer">
           GET A QUOTE
         </MessengerLink>
 
@@ -107,7 +108,6 @@ export function Footer() {
               <Link key={item.href} href={item.href}>{item.label}</Link>
             ))}
             <Link href="/sourcing">CHINA SOURCING</Link>
-            <Link href="/insights">BLOG</Link>
             {/* Plain link: /admin sits behind Cloudflare Access, so it needs a full page load, not client-side navigation. */}
             <a href="https://kargodoorph.com/admin">ADMIN</a>
           </nav>
@@ -131,7 +131,7 @@ export function Footer() {
 
       <ChatAssistant />
       <div className="mbar">
-        <MessengerLink className="btn btn-green" target="_blank" rel="noopener noreferrer" analyticsEvent="generate_lead">GET A QUOTE</MessengerLink>
+        <MessengerLink className="btn btn-green" target="_blank" rel="noopener noreferrer">GET A QUOTE</MessengerLink>
         <Link className="btn btn-outline" href="/rates-calculator">CALCULATOR</Link>
       </div>
     </>
@@ -143,9 +143,9 @@ export function SiteShell({ children, className }: { children: ReactNode; classN
   return (
     <div className="v5">
       <Header />
+      <SourcingBanner />
       <main className={className}>{children}</main>
       <Footer />
-      <SourcingPopup />
     </div>
   );
 }

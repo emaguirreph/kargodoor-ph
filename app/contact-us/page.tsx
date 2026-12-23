@@ -3,6 +3,7 @@ import { SupportDial } from "@/components/v5/widgets";
 import { icon } from "@/components/v5/icons";
 import { TrackedAnchor } from "@/components/tracked-link";
 import { MessengerLink } from "@/components/messenger-link";
+import { VIBER_READY, VIBER_URL, WHATSAPP_URL } from "@/lib/contact-links";
 import { pageMetadata } from "@/lib/seo";
 export const metadata = pageMetadata(
   "Contact KargoDoor PH | China to Philippines Shipping",
@@ -10,27 +11,10 @@ export const metadata = pageMetadata(
   "/contact-us",
 );
 
+// Only apps that really open a chat with us. Telegram and WeChat come back when we have accounts there.
 const messagingApps = [
-  {
-    name: "Viber",
-    href: "https://www.viber.com/en/",
-    color: "#7360f2",
-  },
-  {
-    name: "WhatsApp",
-    href: "https://www.whatsapp.com",
-    color: "#1a9e55",
-  },
-  {
-    name: "Telegram",
-    href: "https://web.telegram.org/a/",
-    color: "#229ed9",
-  },
-  {
-    name: "WeChat",
-    href: "https://www.wechat.com/en",
-    color: "#07a35a",
-  },
+  { name: "WhatsApp", href: WHATSAPP_URL, color: "#1a7f46", event: "click_whatsapp" as const },
+  ...(VIBER_READY ? [{ name: "Viber", href: VIBER_URL, color: "#7360f2", event: "click_viber" as const }] : []),
 ];
 
 const phoneIcon = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z" /></svg>;
@@ -61,13 +45,14 @@ export default function ContactUsPage() {
                 <TrackedAnchor href="tel:+639088890664" analyticsEvent="click_phone">{phoneIcon}+63 908 889 0664</TrackedAnchor>
               </div>
               <div className="apps" aria-label="Messaging apps">
+                <MessengerLink target="_blank" rel="noopener noreferrer" aria-label="Chat with KargoDoor PH on Messenger" style={{ background: "#0a63d8" }}>Messenger</MessengerLink>
                 {messagingApps.map((app) => (
-                  <a key={app.name} href={app.href} target="_blank" rel="noopener noreferrer" aria-label={`Open ${app.name}`} style={{ background: app.color }}>
+                  <TrackedAnchor key={app.name} href={app.href} analyticsEvent={app.event} {...(app.href.startsWith("https") ? { target: "_blank", rel: "noopener noreferrer" } : {})} aria-label={`Chat with KargoDoor PH on ${app.name}`} style={{ background: app.color }}>
                     {app.name}
-                  </a>
+                  </TrackedAnchor>
                 ))}
               </div>
-              <MessengerLink className="msgvid" target="_blank" rel="noopener noreferrer" aria-label="Message KargoDoor PH" analyticsEvent="contact">
+              <MessengerLink className="msgvid" target="_blank" rel="noopener noreferrer" aria-label="Message KargoDoor PH">
                 <video autoPlay loop muted playsInline preload="metadata" poster="/assets/kargodoor-message-us-poster.webp" aria-hidden="true">
                   <source src="/assets/kargodoor-message-us-400.mp4" type="video/mp4" />
                   <source src="/assets/kargodoor-message-us-approved.webm" type="video/webm" />
@@ -103,7 +88,7 @@ export default function ContactUsPage() {
           <div className="cta rv" style={{ marginTop: 40 }}>
             <h2 id="contact-ready-title">READY TO SHIP?</h2>
             <p>Tell us about your cargo and we’ll help you get started.</p>
-            <MessengerLink className="btn btn-green glow" target="_blank" rel="noopener noreferrer" analyticsEvent="generate_lead">
+            <MessengerLink className="btn btn-green glow" target="_blank" rel="noopener noreferrer">
               GET A QUOTE <span className="arr">→</span>
             </MessengerLink>
           </div>

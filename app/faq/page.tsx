@@ -101,7 +101,7 @@ export default function FaqPage() {
           <div className="cta" style={{ marginTop: 60 }}>
             <h2 style={{ fontSize: "clamp(1.5rem,3vw,2.2rem)" }}>Need more information about shipping with KargoDoor PH?</h2>
             <p>Find answers to our most common questions, or contact our team if you need help with your shipment.</p>
-            <MessengerLink className="btn btn-green glow" target="_blank" rel="noopener noreferrer" analyticsEvent="generate_lead">
+            <MessengerLink className="btn btn-green glow" target="_blank" rel="noopener noreferrer">
               GET A QUOTE <span className="arr">→</span>
             </MessengerLink>
           </div>

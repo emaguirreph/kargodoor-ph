@@ -188,6 +188,7 @@ export default function RatesCalculatorPage() {
       const response = await fetch("/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...lead, service, cbm: Number(cbm), weight: Number(weight), item: item.trim() }) });
       const body = await response.json() as { error?: string; estimate?: Estimate };
       if (!response.ok || !body.estimate) throw new Error(body.error || "We could not save your inquiry.");
+      trackEvent("generate_lead");
       sessionStorage.setItem("kd-calculator-lead-captured", "1");
       setLeadCaptured(true);
       showEstimate(body.estimate);
@@ -326,7 +327,7 @@ export default function RatesCalculatorPage() {
                   <p className="meta"><span>INCLUDES</span><strong>₱30 transfer fee</strong></p>
                 </div>
               )}
-              <MessengerLink className="btn btn-green" target="_blank" rel="noopener noreferrer" analyticsEvent="generate_lead">
+              <MessengerLink className="btn btn-green" target="_blank" rel="noopener noreferrer">
                 GET A QUOTE <span className="arr">→</span>
               </MessengerLink>
             </section>
@@ -421,7 +422,7 @@ export default function RatesCalculatorPage() {
               <h2 style={{ fontSize: "clamp(1.5rem,3vw,2rem)" }}>Full Container Load</h2>
               <p>Please contact KargoDoor PH.</p>
             </div>
-            <MessengerLink className="btn btn-green" target="_blank" rel="noopener noreferrer" analyticsEvent="generate_lead">
+            <MessengerLink className="btn btn-green" target="_blank" rel="noopener noreferrer">
               GET A QUOTE <span className="arr">→</span>
             </MessengerLink>
           </div>

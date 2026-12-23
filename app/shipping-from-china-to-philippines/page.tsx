@@ -65,7 +65,7 @@ export default function ShippingFromChinaToPhilippinesPage() {
           handling.
         </p>
         <div className="ctas">
-          <MessengerLink className="btn btn-green glow" target="_blank" rel="noopener noreferrer" analyticsEvent="generate_lead">
+          <MessengerLink className="btn btn-green glow" target="_blank" rel="noopener noreferrer">
             GET A QUOTE <span className="arr">→</span>
           </MessengerLink>
           <Link className="btn btn-line" href="/rates-calculator">CALCULATOR</Link>
@@ -158,7 +158,7 @@ export default function ShippingFromChinaToPhilippinesPage() {
           <div className="cta rv">
             <h2 id="ready-title">READY TO SHIP FROM CHINA?</h2>
             <p>Tell us about your cargo and we’ll help you get started.</p>
-            <MessengerLink className="btn btn-green glow" target="_blank" rel="noopener noreferrer" analyticsEvent="generate_lead">
+            <MessengerLink className="btn btn-green glow" target="_blank" rel="noopener noreferrer">
               GET A QUOTE <span className="arr">→</span>
             </MessengerLink>
           </div>

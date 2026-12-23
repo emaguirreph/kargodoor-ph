@@ -38,3 +38,13 @@ export function startMessengerNavigation(
   }, 1200);
   return true;
 }
+
+/** Em's WhatsApp number (confirmed 2026-12-22), with the first message typed in. */
+export const WHATSAPP_URL = `https://wa.me/639199323077?text=${encodeURIComponent("Hi KargoDoor PH! I want to ask about shipping from China.")}`;
+
+/**
+ * Viber stays off until Em confirms the number has Viber. Then set VIBER_READY to true.
+ * The link needs the Viber app, so the number is always shown beside it.
+ */
+export const VIBER_READY = false;
+export const VIBER_URL = "viber://chat?number=%2B639199323077";

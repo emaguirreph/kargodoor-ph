@@ -1,4 +1,5 @@
 import { createBooking, BookingError } from "@/lib/bookings-server";
+import { saveInquirySource } from "@/lib/admin/inquiry-source";
 import { sendBookingAlert } from "@/lib/leads/notify";
 import { bookingEnv, failure, json, sameSite } from "./shared";
 
@@ -15,6 +16,7 @@ export async function POST(request: Request) {
     const { db, env, ctx } = await bookingEnv();
     const booking = await createBooking(db, await request.formData(), request.headers.get("cf-connecting-ip"));
     const input = booking.input;
+    await saveInquirySource(db, "booking", booking.id, request);
     ctx.waitUntil(sendBookingAlert(env.LEAD_EMAIL as Parameters<typeof sendBookingAlert>[0], {
       bookingRef: booking.ref,
       fullName: input.fullName,

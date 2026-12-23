@@ -2,6 +2,7 @@
 // customer (KDOOR code) and the portal sign-in with the password the client chose,
 // or links the sign-in to a customer Em already has. Reject keeps a reason.
 import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
+import { readInquirySources, sourceDetail } from "./inquiry-source";
 import { randomUUID } from "node:crypto";
 import { AdminError, csrfToken, type AdminEnv, type AdminUser } from "./security";
 import { esc } from "./ui";
@@ -195,7 +196,7 @@ export async function signupDetail(db: D1Database, env: AdminEnv, user: AdminUse
       ${detail("Full name", signup.full_name)}${detail("Shop or business", signup.company_name)}
       ${detail("Mobile", signup.mobile)}${detail("Email", signup.email)}
       ${detail("Address", signup.address)}${detail("Plans to ship", signup.ships_what)}
-      ${detail("Found us on", signup.heard_from)}${detail("Referral code", signup.referral_code)}
+      ${detail("Client said they found us on", signup.heard_from)}${detail("Came from", sourceDetail((await readInquirySources(db, "signup", [id])).get(id)))}${detail("Referral code", signup.referral_code)}
       ${detail("Signed up", when(signup.created_at))}${signup.reviewed_at ? detail("Reviewed", when(signup.reviewed_at)) : ""}
     </dl></section>`;
 

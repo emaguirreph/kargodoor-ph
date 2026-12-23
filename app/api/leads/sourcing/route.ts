@@ -2,6 +2,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { AdminEnv } from "@/lib/admin/security";
+import { saveInquirySource } from "@/lib/admin/inquiry-source";
 import { sendSourcingAlert } from "@/lib/leads/notify";
 import { sendInquiryEmail } from "@/lib/leads/lead-emails";
 import { resendSender, type EmailEnv } from "@/lib/admin/email-verification";
@@ -50,6 +51,7 @@ export async function POST(request: Request) {
     const leadId = randomUUID();
     await db.prepare("INSERT INTO leads (id,lead_code,full_name,phone,email,service_type,cbm,weight_kg,density_kg_cbm,estimated_rate,source,contacted_status,sales_status,notes,consent,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
       .bind(leadId, leadCode, input.fullName, input.phone, input.email.toLowerCase() || null, "Sea Freight", 0.001, 0.001, null, 0, "Sourcing Inquiry", "No", "New", notes, 1, now, now).run();
+    await saveInquirySource(db, "lead", leadId, request);
     ctx.waitUntil(sendSourcingAlert((cf as unknown as { LEAD_EMAIL?: Parameters<typeof sendSourcingAlert>[0] }).LEAD_EMAIL, {
       leadCode,
       fullName: input.fullName,

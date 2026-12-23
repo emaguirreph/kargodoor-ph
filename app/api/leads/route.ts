@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { getAirEstimate, getSeaEstimate } from "@/lib/shipping-estimate";
 import type { AdminEnv } from "@/lib/admin/security";
+import { saveInquirySource } from "@/lib/admin/inquiry-source";
 import { sendLeadAlert } from "@/lib/leads/notify";
 import { sendInquiryEmail } from "@/lib/leads/lead-emails";
 import { resendSender, type EmailEnv } from "@/lib/admin/email-verification";
@@ -46,6 +47,7 @@ export async function POST(request: Request) {
     const leadId = randomUUID();
     await db.prepare("INSERT INTO leads (id,lead_code,full_name,phone,email,service_type,cbm,weight_kg,density_kg_cbm,estimated_rate,source,contacted_status,sales_status,notes,consent,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
       .bind(leadId, leadCode, input.fullName, input.phone || "Not given", input.email.toLowerCase(), input.service === "sea" ? "Sea Freight" : "Air Freight", cbm, input.weight, input.service === "sea" ? input.weight / cbm : null, Math.round(estimate.amount * 100), input.source === "chat" ? "Chat Assistant" : "Website Calculator", "No", "New", notes, 1, now, now).run();
+    await saveInquirySource(db, "lead", leadId, request);
     ctx.waitUntil(sendLeadAlert((cf as unknown as { LEAD_EMAIL?: Parameters<typeof sendLeadAlert>[0] }).LEAD_EMAIL, {
       leadCode,
       fullName: input.fullName,

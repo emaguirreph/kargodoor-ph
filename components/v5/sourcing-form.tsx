@@ -36,7 +36,7 @@ export function SourcingForm() {
       <div className="panel sourcing-form" role="status">
         <h3>THANK YOU! WE GOT YOUR INQUIRY.</h3>
         <p>Our team will message you on the number you gave us. If you have photos or links of the product, send them to us on Messenger so we can find it faster.</p>
-        <MessengerLink className="btn btn-green" target="_blank" rel="noopener noreferrer" analyticsEvent="contact">
+        <MessengerLink className="btn btn-green" target="_blank" rel="noopener noreferrer">
           SEND PHOTOS ON MESSENGER <span className="arr">→</span>
         </MessengerLink>
       </div>
