@@ -91,7 +91,7 @@ export default function HomePage() {
             <p className="lead">Reliable and affordable shipping.</p>
           </div>
           <div className="ctas">
-            <MessengerLink className="btn btn-green glow" target="_blank" rel="noopener noreferrer" analyticsEvent="generate_lead">
+            <MessengerLink className="btn btn-green glow" target="_blank" rel="noopener noreferrer">
               GET A QUOTE <span className="arr">→</span>
             </MessengerLink>
             <Link className="btn btn-outline btn-solid" href="/rates-calculator">CALCULATOR</Link>

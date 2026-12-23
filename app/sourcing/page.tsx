@@ -78,7 +78,7 @@ export default function SourcingPage() {
             </p>
             <p className="muted">Prefer to chat? Send us photos or product links on Messenger.</p>
             <div>
-              <MessengerLink className="btn btn-outline" target="_blank" rel="noopener noreferrer" analyticsEvent="contact">
+              <MessengerLink className="btn btn-outline" target="_blank" rel="noopener noreferrer">
                 MESSAGE US
               </MessengerLink>
             </div>

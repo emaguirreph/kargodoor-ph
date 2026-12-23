@@ -11,6 +11,9 @@ import { resendSender } from "./email-verification";
 import { CONTACTED_SQL, SALES_SQL, TO_CONTACT_SQL, markContactedByWhatsApp, oneContacted } from "./lead-contacted";
 import { emailLeadMessage, leadPageBody, leadMessagesEmailed } from "./lead-page";
 import { emailFollowup } from "./lead-followup-email";
+import { ADDED_BY_TEAM, addInquiry, addInquiryForm, sizeNotGiven } from "./add-inquiry";
+import { channelOptions, readInquirySources, setInquirySource, sourceDetail, sourceForm, sourceLabel } from "./inquiry-source";
+import { isChannel, NOT_RECORDED } from "@/lib/inquiry-source";
 import { CLOSE_OUT_STEP, LEAD_SAVE_WITH_FOLLOWUP_SQL, leadSaveWithFollowupBinds, dueStep, followupStatusSection, followupsSection, readDueFollowups } from "./lead-followups";
 
 type Row = Record<string, unknown>;
@@ -31,12 +34,14 @@ export function leadItem(lead: Row) {
 
 export function leadMessages(lead: Row) {
   const name = String(lead.full_name || "there");
-  const cbm = String(lead.cbm ?? "");
-  const weight = String(lead.weight_kg ?? "");
+  // Sourcing and hand-added inquiries can have no size or estimate yet; never show the placeholders.
+  const noSize = sizeNotGiven(lead);
+  const cbm = noSize ? "" : String(lead.cbm ?? "");
+  const weight = noSize ? "" : String(lead.weight_kg ?? "");
   const item = leadItem(lead);
   // Em's short versions (2026-12-19); every message ends with messageFooter "💚💙 KargoDoor PH".
   const first = name.trim().split(/\s+/)[0] || "there";
-  const fee = lead.estimated_rate === null || lead.estimated_rate === undefined || lead.estimated_rate === ""
+  const fee = noSize || lead.estimated_rate === null || lead.estimated_rate === undefined || lead.estimated_rate === ""
     ? ""
     : `₱${Math.ceil(Number(lead.estimated_rate) / 100).toLocaleString("en-PH")}`;
   const about = item && fee ? `your ${item} estimate (${fee})` : item ? `your ${item} estimate` : fee ? `your estimate (${fee})` : "your shipping estimate";
@@ -44,10 +49,10 @@ export function leadMessages(lead: Row) {
     ["initial", "Initial Reply", finishMessage([
       `Hi ${first}! 😊`,
       "",
-      "Thank you for your inquiry through the KargoDoor PH Shipping Calculator!",
+      lead.source === ADDED_BY_TEAM ? "Thank you for your inquiry!" : "Thank you for your inquiry through the KargoDoor PH Shipping Calculator!",
       "",
       ...(item || cbm || fee ? [
-        "📦 YOUR SHIPPING ESTIMATE",
+        noSize ? "📦 YOUR INQUIRY" : "📦 YOUR SHIPPING ESTIMATE",
         item && `• Item: ${item}`,
         cbm && `• Declared Gross Volume (CBM): ${cbm}`,
         weight && `• Declared Weight (kg): ${weight}`,
@@ -91,6 +96,13 @@ export async function leadsPage(request: Request, envOverride?: AdminEnv): Promi
       const form = await request.formData();
       checkCsrf(env, user.id, path, String(form.get("csrf") ?? ""));
       const id = String(form.get("id") ?? ""), revision = String(form.get("revision") ?? ""), action = String(form.get("action") ?? "save");
+      if (action === "add-inquiry")
+        return page("Saved", "", user.name, 303, { Location: `${path}?id=${await addInquiry(db, form, user)}&saved=1` }, true);
+      if (action === "set-source") {
+        if (!/^[\da-f-]{36}$/i.test(id) || !await db.prepare("SELECT 1 FROM leads WHERE id=?").bind(id).first()) throw new AdminError("Lead not found.", 404);
+        await setInquirySource(db, "lead", id, String(form.get("channel") ?? ""));
+        return page("Saved", "", user.name, 303, { Location: `${path}?id=${encodeURIComponent(id)}&saved=1` }, true);
+      }
       if (action === "delete") {
         if (!/^[\da-f-]{36}$/i.test(id) || !revision || form.get("confirm") !== "DELETE") throw new AdminError('Type DELETE to permanently remove this lead.');
         const lead = await db.prepare("SELECT lead_code FROM leads WHERE id=? AND updated_at=?").bind(id, revision).first<Row>();
@@ -185,6 +197,10 @@ export async function leadsPage(request: Request, envOverride?: AdminEnv): Promi
       }
       return page("Saved", "", user.name, 303, { Location: `${path}?id=${encodeURIComponent(id)}&saved=1` }, true);
     }
+    if (url.searchParams.get("new") === "1") {
+      if (!canMutateAdmin(user)) throw new AdminError("Viewer access is read-only.", 403);
+      return page("Add inquiry", addInquiryForm(path, csrfToken(env, user.id, path)), user.name, 200, {}, true);
+    }
     const id = url.searchParams.get("id") ?? "";
     if (id) {
       if (!/^[\da-f-]{36}$/i.test(id)) throw new AdminError("Invalid lead ID.");
@@ -201,8 +217,10 @@ export async function leadsPage(request: Request, envOverride?: AdminEnv): Promi
       }
       const canWrite = canMutateAdmin(user), csrf = csrfToken(env, user.id, path);
       const manage = lead.archived_at || !canWrite ? "" : `<section><h2>Manage lead</h2><form method="post" class="grid">${hidden("csrf", csrf)}${hidden("id", lead.id)}${hidden("revision", lead.updated_at)}<label>Contacted${select("contacted_status", lead.contacted_status, contacted)}</label><label>Contact Method${select("contact_method", lead.contact_method, methods)}</label><label>Sales Status${select("sales_status", lead.sales_status, sales)}</label><label>Lead Status${select("lead_status", lead.lead_status, lifecycle)}</label><label class="wide">Notes<textarea name="notes" maxlength="4000">${esc(lead.notes || "")}</textarea></label><p class="wide actions"><button>Save changes</button></p></form></section>`;
+      const source = (await readInquirySources(db, "lead", [id])).get(id);
       return page("Lead", leadPageBody(lead, {
-        path, csrf, canWrite, manage,
+        path, csrf, canWrite, cameFrom: sourceDetail(source),
+        manage: manage && `${manage}<section><h2>Source</h2>${sourceForm(path, csrf, id, source)}</section>`,
         item: leadItem(lead),
         messages: canWrite ? leadMessages(lead) : [],
         emailed: canWrite ? await leadMessagesEmailed(db, id) : new Map(),
@@ -212,13 +230,14 @@ export async function leadsPage(request: Request, envOverride?: AdminEnv): Promi
         justEmailed: url.searchParams.get("emailed") ?? "",
       }), user.name, 200, {}, canWrite);
     }
-    const q = (url.searchParams.get("q") ?? "").trim(), service = url.searchParams.get("service") ?? "", contactedStatus = url.searchParams.get("contacted_status") ?? "", salesStatus = (url.searchParams.get("sales_status") ?? "").replace(/^Contacted$/, ""), leadStatus = url.searchParams.get("lead_status") ?? "";
-    if (q.length > 160 || !["", "Sea Freight", "Air Freight"].includes(service) || !["", ...contacted].includes(contactedStatus) || !["", ...sales].includes(salesStatus) || !["", ...lifecycle].includes(leadStatus)) throw new AdminError("Invalid lead filter.");
+    const q = (url.searchParams.get("q") ?? "").trim(), service = url.searchParams.get("service") ?? "", contactedStatus = url.searchParams.get("contacted_status") ?? "", salesStatus = (url.searchParams.get("sales_status") ?? "").replace(/^Contacted$/, ""), leadStatus = url.searchParams.get("lead_status") ?? "", from = url.searchParams.get("from") ?? "";
+    if ((from && from !== NOT_RECORDED && !isChannel(from)) || q.length > 160 || !["", "Sea Freight", "Air Freight"].includes(service) || !["", ...contacted].includes(contactedStatus) || !["", ...sales].includes(salesStatus) || !["", ...lifecycle].includes(leadStatus)) throw new AdminError("Invalid lead filter.");
     const [rowsResult, count] = await Promise.all([
-      db.prepare(`SELECT * FROM leads WHERE archived_at IS NULL AND (?='' OR service_type=?) AND (?='' OR ${CONTACTED_SQL}=?) AND (?='' OR ${SALES_SQL}=?) AND (?='' OR lead_status=?) AND (?='' OR instr(lower(full_name),lower(?))>0 OR instr(phone,?)>0 OR instr(lower(COALESCE(email,'')),lower(?))>0) ORDER BY created_at DESC LIMIT 100`).bind(service, service, contactedStatus, contactedStatus, salesStatus, salesStatus, leadStatus, leadStatus, q, q, q, q).all<Row>(),
+      db.prepare(`SELECT * FROM leads WHERE archived_at IS NULL AND (?='' OR service_type=?) AND (?='' OR ${CONTACTED_SQL}=?) AND (?='' OR ${SALES_SQL}=?) AND (?='' OR lead_status=?) ${from ? `AND id ${from === NOT_RECORDED ? "NOT IN (SELECT record_id FROM inquiry_sources WHERE record_type='lead' AND ?!='')" : "IN (SELECT record_id FROM inquiry_sources WHERE record_type='lead' AND channel=?)"}` : ""} AND (?='' OR instr(lower(full_name),lower(?))>0 OR instr(phone,?)>0 OR instr(lower(COALESCE(email,'')),lower(?))>0) ORDER BY created_at DESC LIMIT 100`).bind(service, service, contactedStatus, contactedStatus, salesStatus, salesStatus, leadStatus, leadStatus, ...(from ? [from] : []), q, q, q, q).all<Row>(),
       db.prepare(TO_CONTACT_SQL).first<Row>(),
     ]);
     const rows = rowsResult.results.map(oneContacted);
+    const sources = await readInquirySources(db, "lead", rows.map((lead) => String(lead.id)));
     const autoEmails = await automaticEmailsSent(db, String(rows.at(-1)?.created_at ?? ""));
     const canWrite = canMutateAdmin(user);
     const due = isRestrictedStaff(user) ? [] : await readDueFollowups(db);
@@ -229,7 +248,7 @@ export async function leadsPage(request: Request, envOverride?: AdminEnv): Promi
     listQuery.delete("saved");
     const returnTo = [...listQuery].length ? `?${listQuery}` : "list";
     const leadForms = rows.map(lead => `<form id="lead-${esc(lead.id)}" method="post"><input type="hidden" name="csrf" value="${esc(csrfToken(env, user.id, path))}"><input type="hidden" name="id" value="${esc(lead.id)}"><input type="hidden" name="revision" value="${esc(lead.updated_at)}"><input type="hidden" name="return_to" value="${esc(returnTo)}"></form>`).join("");
-    return page("Leads", `${compactListCss}<div class="compact-list">${isRestrictedStaff(user) ? "" : followupsSection(due, { path, csrf: csrfToken(env, user.id, path), canWrite, leadItem, saved: followupSaved })}<style>.leads-table table{min-width:0}.leads-table th,.leads-table td{padding:7px 6px;vertical-align:middle;line-height:1.35}.leads-table td{min-width:0}.leads-table td small{display:block}.leads-table .lead-mail{max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.leads-table .lead-tight{white-space:nowrap}.leads-table .lead-auto{color:#2c5a16;font-weight:600;white-space:nowrap}.leads-table select,.leads-table input{margin:0;padding:6px 8px;font-size:1rem}.leads-table select{display:block;min-width:0;width:146px;padding:4px 6px}.leads-table select+select{margin-top:4px}.leads-table .lead-note{display:flex;gap:6px;align-items:center}.leads-table td:nth-child(5){min-width:150px}.leads-table .lead-note input{min-width:96px;width:100%}.leads-table button{padding:7px 12px;white-space:nowrap}.leads-table tr.lead-saved td{background:#e9f9ee}.leads-table tr.lead-dirty td{background:#fff7e0}@media(max-width:760px){.leads-table table{min-width:1200px}.leads-table td:nth-child(5){min-width:210px}}</style><section><h2>Website calculator inquiries <span class="notice">Not contacted yet: ${esc(count?.n ?? 0)}</span></h2><form method="get" class="search"><label>Search name, phone, or email<input name="q" value="${esc(q)}"></label><label>Service<select name="service"><option value="">All</option><option${service === "Sea Freight" ? " selected" : ""}>Sea Freight</option><option${service === "Air Freight" ? " selected" : ""}>Air Freight</option></select></label><label>Contacted<select name="contacted_status"><option value="">All</option>${contacted.map(x => `<option${contactedStatus === x ? " selected" : ""}>${x}</option>`).join("")}</select></label><label>Sales<select name="sales_status"><option value="">All</option>${sales.map(x => `<option${salesStatus === x ? " selected" : ""}>${x}</option>`).join("")}</select></label><label>Lead Status<select name="lead_status"><option value="">All</option>${lifecycle.map(x => `<option${leadStatus === x ? " selected" : ""}>${x}</option>`).join("")}</select></label><button>Filter</button><a href="${path}">Clear</a></form>${savedLead ? `<p class="notice" role="status">Saved ${esc(savedLead.full_name)} (${esc(savedLead.lead_code)}).</p>` : ""}<p class="muted"><b>Contacted</b> means we called or messaged them. Automatic emails don't count. Changing Contacted, Contact Method, Sales or Lead Status saves right away. For Notes, type then press Enter or Save.</p><script src="/admin-leads-autosave.js" defer></script>${leadForms}<div class="table leads-table"><table><thead><tr><th>Name</th><th>Contacted / Method</th><th>Sales / Lead Status</th><th>Phone / email</th><th>Item / cargo</th><th>Estimated Rate</th><th>Notes</th></tr></thead><tbody>${rows.map(lead => { const form = `lead-${String(lead.id)}`; return `<tr${savedLead === lead ? ' class="lead-saved"' : ""}><td><a href="${path}?id=${esc(lead.id)}">${esc(lead.full_name)}</a><small class="lead-tight">${esc(lead.lead_code)}</small><small class="lead-tight muted">${esc(manilaDateTime(lead.created_at))}</small></td><td>${inlineSelect(form, "contacted_status", lead.contacted_status, contacted, !canWrite)}${inlineSelect(form, "contact_method", lead.contact_method, methods, !canWrite)}</td><td>${inlineSelect(form, "sales_status", lead.sales_status, sales, !canWrite)}${inlineSelect(form, "lead_status", lead.lead_status, lifecycle, !canWrite)}</td><td><span class="lead-tight">${esc(lead.phone)}</span>${lead.email ? `<small class="lead-mail" title="${esc(lead.email)}">${esc(lead.email)}</small>` : ""}${autoEmails.has(String(lead.id)) ? `<small class="lead-auto">✓ Auto email sent ${esc(autoEmails.get(String(lead.id)))}</small>` : ""}</td><td><div class="clamp-2" title="${esc(leadItem(lead))}">${esc(leadItem(lead) || "—")}</div><small>${esc(lead.service_type)} · ${esc(Number(Number(lead.cbm).toFixed(4)))} CBM · ${esc(lead.weight_kg)} kg${lead.density_kg_cbm === null ? "" : ` · ${Number(lead.density_kg_cbm).toFixed(2)} kg/CBM`}</small></td><td class="lead-tight">${pesos(lead.estimated_rate)}</td><td><div class="lead-note"><input form="${esc(form)}" name="notes" aria-label="Notes" title="${esc(lead.notes || "")}" value="${esc(lead.notes || "")}" maxlength="4000"${canWrite ? "" : " disabled"}><button form="${esc(form)}"${canWrite ? "" : " disabled"}>Save</button></div></td></tr>`; }).join("") || '<tr><td colspan="7">No leads found.</td></tr>'}</tbody></table></div></section></div>`, user.name, 200, {}, canWrite);
+    return page("Leads", `${compactListCss}<div class="compact-list">${isRestrictedStaff(user) ? "" : followupsSection(due, { path, csrf: csrfToken(env, user.id, path), canWrite, leadItem, saved: followupSaved })}<style>.leads-table table{min-width:0}.leads-table th,.leads-table td{padding:7px 6px;vertical-align:middle;line-height:1.35}.leads-table td{min-width:0}.leads-table td small{display:block}.leads-table .lead-mail{max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.leads-table .lead-tight{white-space:nowrap}.leads-table .lead-auto{color:#2c5a16;font-weight:600;white-space:nowrap}.leads-table select,.leads-table input{margin:0;padding:6px 8px;font-size:1rem}.leads-table select{display:block;min-width:0;width:146px;padding:4px 6px}.leads-table select+select{margin-top:4px}.leads-table .lead-note{display:flex;gap:6px;align-items:center}.leads-table td:nth-child(5){min-width:150px}.leads-table .lead-note input{min-width:96px;width:100%}.leads-table button{padding:7px 12px;white-space:nowrap}.leads-table tr.lead-saved td{background:#e9f9ee}.leads-table tr.lead-dirty td{background:#fff7e0}@media(max-width:760px){.leads-table table{min-width:1200px}.leads-table td:nth-child(5){min-width:210px}}</style><section><div class="actions" style="justify-content:space-between"><h2>Inquiries <span class="notice">Not contacted yet: ${esc(count?.n ?? 0)}</span></h2>${canWrite ? `<a class="button" href="${path}?new=1">+ Add inquiry</a>` : ""}</div><form method="get" class="search"><label>Search name, phone, or email<input name="q" value="${esc(q)}"></label><label>Service<select name="service"><option value="">All</option><option${service === "Sea Freight" ? " selected" : ""}>Sea Freight</option><option${service === "Air Freight" ? " selected" : ""}>Air Freight</option></select></label><label>Contacted<select name="contacted_status"><option value="">All</option>${contacted.map(x => `<option${contactedStatus === x ? " selected" : ""}>${x}</option>`).join("")}</select></label><label>Sales<select name="sales_status"><option value="">All</option>${sales.map(x => `<option${salesStatus === x ? " selected" : ""}>${x}</option>`).join("")}</select></label><label>Lead Status<select name="lead_status"><option value="">All</option>${lifecycle.map(x => `<option${leadStatus === x ? " selected" : ""}>${x}</option>`).join("")}</select></label><label>Came from<select name="from"><option value="">All</option><option${from === NOT_RECORDED ? " selected" : ""}>${NOT_RECORDED}</option>${channelOptions(from)}</select></label><button>Filter</button><a href="${path}">Clear</a></form>${savedLead ? `<p class="notice" role="status">Saved ${esc(savedLead.full_name)} (${esc(savedLead.lead_code)}).</p>` : ""}<p class="muted"><b>Contacted</b> means we called or messaged them. Automatic emails don't count. Changing Contacted, Contact Method, Sales or Lead Status saves right away. For Notes, type then press Enter or Save.</p><script src="/admin-leads-autosave.js" defer></script>${leadForms}<div class="table leads-table"><table><thead><tr><th>Name</th><th>Contacted / Method</th><th>Sales / Lead Status</th><th>Phone / email</th><th>Item / cargo</th><th>Estimated Rate</th><th>Notes</th></tr></thead><tbody>${rows.map(lead => { const form = `lead-${String(lead.id)}`; return `<tr${savedLead === lead ? ' class="lead-saved"' : ""}><td><a href="${path}?id=${esc(lead.id)}">${esc(lead.full_name)}</a><small class="lead-tight">${esc(lead.lead_code)}</small><small class="lead-tight muted">${esc(manilaDateTime(lead.created_at))}</small><small class="lead-tight muted">From: ${esc(sourceLabel(sources.get(String(lead.id))))}</small></td><td>${inlineSelect(form, "contacted_status", lead.contacted_status, contacted, !canWrite)}${inlineSelect(form, "contact_method", lead.contact_method, methods, !canWrite)}</td><td>${inlineSelect(form, "sales_status", lead.sales_status, sales, !canWrite)}${inlineSelect(form, "lead_status", lead.lead_status, lifecycle, !canWrite)}</td><td><span class="lead-tight">${esc(lead.phone)}</span>${lead.email ? `<small class="lead-mail" title="${esc(lead.email)}">${esc(lead.email)}</small>` : ""}${autoEmails.has(String(lead.id)) ? `<small class="lead-auto">✓ Auto email sent ${esc(autoEmails.get(String(lead.id)))}</small>` : ""}</td><td><div class="clamp-2" title="${esc(leadItem(lead))}">${esc(leadItem(lead) || "—")}</div><small>${sizeNotGiven(lead) ? "Size not given yet" : `${esc(lead.service_type)} · ${esc(Number(Number(lead.cbm).toFixed(4)))} CBM · ${esc(lead.weight_kg)} kg${lead.density_kg_cbm === null ? "" : ` · ${Number(lead.density_kg_cbm).toFixed(2)} kg/CBM`}`}</small></td><td class="lead-tight">${sizeNotGiven(lead) ? "—" : pesos(lead.estimated_rate)}</td><td><div class="lead-note"><input form="${esc(form)}" name="notes" aria-label="Notes" title="${esc(lead.notes || "")}" value="${esc(lead.notes || "")}" maxlength="4000"${canWrite ? "" : " disabled"}><button form="${esc(form)}"${canWrite ? "" : " disabled"}>Save</button></div></td></tr>`; }).join("") || '<tr><td colspan="7">No leads found.</td></tr>'}</tbody></table></div></section></div>`, user.name, 200, {}, canWrite);
   } catch (error) {
     const err = error instanceof AdminError ? error : new AdminError("Leads are unavailable.", 500);
     return page("Leads", `<p class="notice">${esc(err.message)}</p>`, "", err.status);

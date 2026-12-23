@@ -2,12 +2,6 @@ import type { Metadata } from "next";
 
 export const siteUrl = "https://kargodoorph.com";
 
-export const socialTitle =
-  "KargoDoor PH | China to Philippines Shipping";
-
-export const socialDescription =
-  "SOURCE · SHIP · RECEIVE. Simple, reliable, and affordable shipping from China to the Philippines.";
-
 export const socialImage =
   "/assets/kargodoor-social-share.png";
 
@@ -28,8 +22,8 @@ export function pageMetadata(
       type: "website",
       url: path,
       siteName: "KargoDoor PH",
-      title: socialTitle,
-      description: socialDescription,
+      title,
+      description,
       images: [
         {
           url: socialImage,
@@ -42,8 +36,8 @@ export function pageMetadata(
 
     twitter: {
       card: "summary_large_image",
-      title: socialTitle,
-      description: socialDescription,
+      title,
+      description,
       images: [socialImage],
     },
   };

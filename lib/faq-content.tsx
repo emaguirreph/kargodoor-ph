@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { MessengerLink } from "@/components/messenger-link";
 
 const trackingUrl =
-  "https://kargodoor-ph.em-aguirreph.workers.dev/track";
+  "https://kargodoorph.com/track";
 
 function ContactLink({
   children = "Contact KargoDoor",

@@ -1,6 +1,7 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { LEAD_EMAIL_FROM, LEAD_EMAIL_REPLY_TO, leadMessagesSent, sendLeadMessageOnce, type LeadMessageKey, type LeadMessageSent } from "@/lib/leads/lead-emails";
 import type { SendEmail } from "./email-verification";
+import { sizeNotGiven } from "./add-inquiry";
 import { intlPhone } from "./lead-followups";
 import { htmlFor, manila } from "./notification-buttons";
 import { AdminError, type AdminUser } from "./security";
@@ -73,22 +74,24 @@ export async function leadMessagesEmailed(db: D1Database, leadId: string): Promi
 }
 
 export function leadPageBody(lead: Row, o: {
-  path: string; csrf: string; canWrite: boolean; item: string; messages: LeadMessage[]; emailed: Map<string, LeadMessageSent>;
+  path: string; csrf: string; canWrite: boolean; item: string; cameFrom?: string; messages: LeadMessage[]; emailed: Map<string, LeadMessageSent>;
   automaticEmails: string[]; followups: string; manage: string; saved: boolean; justEmailed: string;
 }): string {
   const id = String(lead.id), link = `${o.path}?id=${encodeURIComponent(id)}`;
   const phone = intlPhone(lead.phone), email = validEmail(lead.email);
   const date = (value: unknown) => Number.isNaN(Date.parse(String(value))) ? "—" : manila(String(value));
+  const noSize = sizeNotGiven(lead);
   const facts: [string, string][] = [
     ["Phone", esc(lead.phone || "—")],
     ["Email", esc(lead.email || "—")],
     ["Item", esc(o.item || "—")],
     ["Service", esc(lead.service_type)],
-    ["CBM", esc(lead.cbm)],
-    ["Weight", `${esc(lead.weight_kg)} kg`],
+    ["CBM", noSize ? "—" : esc(lead.cbm)],
+    ["Weight", noSize ? "—" : `${esc(lead.weight_kg)} kg`],
     ["Density", lead.density_kg_cbm === null ? "—" : `${Number(lead.density_kg_cbm).toFixed(2)} kg/CBM`],
-    ["Estimated Rate", pesos(lead.estimated_rate)],
-    ["Source", esc(lead.source)],
+    ["Estimated Rate", noSize ? "—" : pesos(lead.estimated_rate)],
+    ["Came from", esc(o.cameFrom || "Not recorded")],
+    ["Sent through", esc(lead.source)],
     ["Consent", Number(lead.consent) ? "Yes" : "No"],
     ["Created", esc(date(lead.created_at))],
     ["Updated", esc(date(lead.updated_at))],

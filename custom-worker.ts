@@ -15,8 +15,18 @@ import { runStatusNotices, smsSender, type SmsEnv } from "./lib/notices/status-n
 // It does nothing until it is turned on in Admin → FB Posts.
 // Also the day 3 lead follow-up email (lib/leads/lead-emails.ts), and the shipment status
 // emails and texts (lib/notices/status-notices.ts), off until Admin → Status Updates.
+/** Copies of the website at other addresses. Google should only see kargodoorph.com. */
+const OTHER_HOSTS = new Set(["www.kargodoorph.com", "kargodoor-ph.em-aguirreph.workers.dev"]);
+
 export default {
   ...handler,
+  async fetch(request: Request, env: unknown, ctx: unknown) {
+    const url = new URL(request.url);
+    // Page visits only: /api keeps answering everywhere, in case an outside service still uses an old address.
+    if (OTHER_HOSTS.has(url.hostname) && (request.method === "GET" || request.method === "HEAD") && !url.pathname.startsWith("/api/"))
+      return Response.redirect(`https://kargodoorph.com${url.pathname}${url.search}`, 301);
+    return (handler as { fetch(request: Request, env: unknown, ctx: unknown): Promise<Response> }).fetch(request, env, ctx);
+  },
   async scheduled(_event: unknown, env: SocialEnv & EmailEnv & SmsEnv & { ADMIN_DB: D1Database }, ctx: { waitUntil(p: Promise<unknown>): void }) {
     ctx.waitUntil(
       runNudges(env.ADMIN_DB, (pageId, psid, text, metadata) => messengerSend(env, pageId, psid, text, metadata))

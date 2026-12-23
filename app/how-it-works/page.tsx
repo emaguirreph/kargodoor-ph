@@ -113,7 +113,7 @@ export default function HowItWorksPage() {
           <div className="cta rv">
             <h2 id="ready-title">READY TO SHIP?</h2>
             <p>From China to the Philippines, we make cargo simple.</p>
-            <MessengerLink className="btn btn-green glow" target="_blank" rel="noopener noreferrer" analyticsEvent="generate_lead">
+            <MessengerLink className="btn btn-green glow" target="_blank" rel="noopener noreferrer">
               GET A QUOTE <span className="arr">→</span>
             </MessengerLink>
           </div>

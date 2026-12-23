@@ -467,7 +467,7 @@ html:has(.v5){font-size:18px;scroll-behavior:smooth;-webkit-text-size-adjust:100
 .v5 .phones a{display:flex;align-items:center;gap:14px;text-decoration:none;font:800 1.3rem var(--f-h);color:var(--fg);padding:14px 18px;border-radius:18px;background:var(--surface-2);transition:background .25s,transform .25s}
 .v5 .phones a:hover{background:var(--green-soft);transform:translateX(4px)}
 .v5 .phones svg{width:22px;height:22px;color:var(--green)}
-.v5 .apps{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.v5 .apps{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
 @media (max-width:520px){.v5 .apps{grid-template-columns:repeat(2,1fr)}
 }
 .v5 .apps a{display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 8px;border-radius:16px;color:#fff;text-decoration:none;font-weight:800;font-size:.9rem;transition:transform .25s}
@@ -891,25 +891,15 @@ html.kc-open:has(.v5){overflow:hidden}
 .v5 .svc-flips .face ul{font-size:.92rem}
 .v5 .svc-flips .flip,.v5 .svc-flips .flip-in{min-height:360px}
 
-/* "New service: China Sourcing" pop-up */
-.v5 .src-pop{max-width:460px;padding:0 0 22px;overflow:visible;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px}
-.v5 .src-pop .new-badge{top:-14px;left:50%;right:auto;transform:translateX(-50%) rotate(-3deg);animation:none;font-size:.82rem}
-.v5 .src-pop .x{z-index:2;background:rgba(255,255,255,.85);border-radius:50%;width:38px;height:38px;line-height:1;top:12px;right:12px;font-size:1.6rem;color:var(--blue)}
-.v5 .src-pop-art{position:relative;width:100%;height:150px;border-radius:28px 28px 0 0;overflow:hidden;margin-bottom:6px}
-.v5 .src-pop h2{padding:0 24px;font-style:italic}
-.v5 .src-pop-lead{padding:0 26px;color:var(--fg);font-weight:600}
-.v5 .src-pop-list{list-style:none;margin:4px 0 8px;padding:0 26px;display:flex;flex-direction:column;gap:9px;text-align:left;font-size:.92rem;color:var(--muted)}
-.v5 .src-pop-list li{display:flex;gap:10px}
-.v5 .src-pop-list li::before{content:"✓";flex-shrink:0;width:22px;height:22px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center;font-size:.75rem;font-weight:900;margin-top:1px}
-.v5 .src-pop-list b{color:var(--blue)}
-.v5 .src-pop .btn{margin:2px 26px 0;align-self:stretch;justify-content:center}
-.v5 .src-pop-skip{border:0;background:none;color:var(--muted);font-weight:700;font-size:.88rem;cursor:pointer;text-decoration:underline}
-@media (max-width:480px){.v5 .src-pop-art{height:96px}.v5 .src-pop h2{font-size:1.25rem}.v5 .src-pop-lead{font-size:.95rem}.v5 .src-pop-list{font-size:.86rem;gap:7px}}
+/* China Sourcing line on Home and Services (was a full-screen pop-up) */
+.v5 .src-bar{position:relative;z-index:2;display:flex;align-items:center;justify-content:center;background:#fff3e4;color:#0b1f45;font-size:.94rem;font-weight:700}
+.v5 .src-bar a{display:flex;align-items:center;justify-content:center;gap:10px;min-height:44px;padding:8px 48px 8px 16px;color:inherit;text-decoration:none;line-height:1.3}
+.v5 .src-bar a:hover span:not(.arr){text-decoration:underline}
+.v5 .src-bar b{flex:none;background:#c43e00;color:#fff;border-radius:999px;padding:3px 10px;font-size:.78rem;letter-spacing:.08em}
+.v5 .src-bar button{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:44px;border:0;background:none;color:inherit;font-size:1.5rem;cursor:pointer}
 
-/* Real product photos (from Em's Canva) on the China Sourcing card + pop-up */
+/* Real product photos (from Em's Canva) on the China Sourcing card */
 .v5 .scene.photo{background:#fdf1e2}
-.v5 .scene.photo img,.v5 .src-pop-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center}
-.v5 .src-pop-art{background:#fdf1e2}
+.v5 .scene.photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center}
 @media (max-width:560px){.v5 .svc4 .svc .scene.photo{height:210px}}
-.v5 .src-pop .src-pop-art{height:auto;aspect-ratio:2/1}
 .v5 .svc4 .scene.photo{background:linear-gradient(#fdf1e2,#fff8ef)}

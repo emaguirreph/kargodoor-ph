@@ -186,7 +186,7 @@ export default function ServicesPage() {
               </p>
             </div>
             <div className="ctas">
-              <MessengerLink className="btn btn-green" target="_blank" rel="noopener noreferrer" analyticsEvent="generate_lead">
+              <MessengerLink className="btn btn-green" target="_blank" rel="noopener noreferrer">
                 GET A QUOTE <span className="arr">→</span>
               </MessengerLink>
               <Link className="btn btn-outline" href="/rates-calculator">CALCULATOR</Link>
