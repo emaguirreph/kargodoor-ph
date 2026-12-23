@@ -1,3 +1,4 @@
+import { GUIDE_SOURCE } from "@/lib/landed-cost-guide";
 import type { D1Database } from "@cloudflare/workers-types";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { randomUUID } from "node:crypto";
@@ -45,12 +46,13 @@ export function leadMessages(lead: Row) {
   const fee = noSize || lead.estimated_rate === null || lead.estimated_rate === undefined || lead.estimated_rate === ""
     ? ""
     : `₱${Math.ceil(Number(lead.estimated_rate) / 100).toLocaleString("en-PH")}`;
-  const about = item && fee ? `your ${item} estimate (${fee})` : item ? `your ${item} estimate` : fee ? `your estimate (${fee})` : "your shipping estimate";
+  const guide = lead.source === GUIDE_SOURCE;
+  const about = guide ? `your ${item || "China"} order` : item && fee ? `your ${item} estimate (${fee})` : item ? `your ${item} estimate` : fee ? `your estimate (${fee})` : "your shipping estimate";
   const messages = [
     ["initial", "Initial Reply", finishMessage([
       `Hi ${first}! 😊`,
       "",
-      lead.source === ADDED_BY_TEAM || lead.source === MESSENGER_SOURCE ? "Thank you for your inquiry!" : "Thank you for your inquiry through the KargoDoor PH Shipping Calculator!",
+      guide ? "Thank you for getting our Landed Cost Guide!" : lead.source === ADDED_BY_TEAM || lead.source === MESSENGER_SOURCE ? "Thank you for your inquiry!" : "Thank you for your inquiry through the KargoDoor PH Shipping Calculator!",
       "",
       ...(item || cbm || fee ? [
         noSize ? "📦 YOUR INQUIRY" : "📦 YOUR SHIPPING ESTIMATE",

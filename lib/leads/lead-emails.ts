@@ -5,6 +5,7 @@ import type { D1Database } from "@cloudflare/workers-types";
 import type { SendEmail } from "@/lib/admin/email-verification";
 import { messageFooter } from "@/lib/admin/customer-messages";
 import { MESSENGER_URL } from "@/lib/contact-links";
+import { GUIDE_PATH, GUIDE_SOURCE } from "@/lib/landed-cost-guide";
 import { phoneKey } from "@/lib/admin/lead-followups";
 
 const HOUR = 3600_000;
@@ -78,11 +79,12 @@ ${blocks.map((b) => "p" in b
 }
 
 const isSourcing = (lead: LeadForEmail) => lead.source === "Sourcing Inquiry";
+const isGuide = (lead: LeadForEmail) => lead.source === GUIDE_SOURCE;
 
 /** Never accepted (warehouse sign, Em 2026-12-04, plus the admin Shipping Instructions list, 2026-12-19). */
-const PROHIBITED = ["Counterfeit or fake goods", "Ukay-ukay", "Highly flammable goods and explosives", "Firearms and ammunition", "High-powered laser machines", "Vapes and cigarettes", "Dangerous drugs"];
+export const PROHIBITED = ["Counterfeit or fake goods", "Ukay-ukay", "Highly flammable goods and explosives", "Firearms and ammunition", "High-powered laser machines", "Vapes and cigarettes", "Dangerous drugs"];
 /** Accepted only after our team checks with the warehouse. */
-const ASK_FIRST = ["Batteries, or items with batteries", "Liquids and chemicals", "Food, medicines and cosmetics", "Phones, tablets and computers", "Machines and motorized tools"];
+export const ASK_FIRST = ["Batteries, or items with batteries", "Liquids and chemicals", "Food, medicines and cosmetics", "Phones, tablets and computers", "Machines and motorized tools"];
 const ASK_FIRST_ITEM = /batter|power ?bank|liquid|chemical|perfume|pabango|\boil|paint|glue|food|snack|medicine|gamot|vitamin|supplement|cosmetic|make ?up|lotion|skin ?care|phone(?! *(case|holder|stand|strap))|tablet|laptop|computer|machine|motor|drill|e-?bike|scooter/i;
 
 /** Our WhatsApp and Messenger, in every email (Em, 2026-12-22). */
@@ -120,6 +122,16 @@ export function inquiryEmail(lead: LeadForEmail) {
       article("sourcing"),
     ]);
   }
+  if (isGuide(lead)) return render("Your free Landed Cost Guide | KargoDoor PH", [
+    hi,
+    { p: "Here is your Landed Cost Guide, with our sea and air rates and a worksheet for your own order." },
+    { button: "Open the guide", href: `https://kargodoorph.com${GUIDE_PATH}` },
+    ...askFirstNote(item),
+    { p: `Want the shipping cost${item ? ` for your ${item}` : ""}? Reply with a photo of the item, the box size and the weight. We will compute it for you.` },
+    CONTACT,
+    { p: "Ready to ship? Create your free account to get your own KDOOR cargo code:" },
+    signupButton,
+  ]);
   const sea = lead.service_type === "Sea Freight";
   // Air leads without a CBM are saved with one worked out from the weight, so don't show it as theirs.
   const cbmGiven = !/CBM not given/i.test(lead.notes ?? "");
@@ -165,6 +177,13 @@ export function followupEmail(lead: LeadForEmail) {
     { p: `Just following up on your sourcing inquiry${item ? ` for ${item}` : ""}. If you still need a supplier, reply with a product photo or link, your quantity, and your target price.` },
     { p: "Already have a supplier? Create your free account to get your KDOOR cargo code and start shipping:" },
     signupButton, ...contact, article("day3Sourcing"), last,
+  ]);
+  if (isGuide(lead)) return render(`Need the shipping cost${item ? ` for your ${item}` : ""}? | KargoDoor PH`, [
+    hi,
+    { p: "Did you get to fill in your Landed Cost worksheet? The shipping cost is usually the missing number." },
+    { p: "Reply with a photo of the item, the box size and the weight, and we will compute it for you." },
+    { button: "Open the guide again", href: `https://kargodoorph.com${GUIDE_PATH}` },
+    ...contact, last,
   ]);
   const fee = `₱${Math.ceil(lead.estimated_rate / 100).toLocaleString("en-PH")}`;
   return render(`Ready to ship ${item ? `your ${item}` : "from China"}? Get your cargo code | KargoDoor PH`, [

@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 // No made-up "last changed" dates: Google ignores them once they are wrong. Only posts have a real date.
 const pages = [
-  "/", "/shipping-from-china-to-philippines", "/small-package-shipping-china-to-philippines", "/rates-calculator", "/services", "/sourcing", "/how-it-works",
+  "/", "/shipping-from-china-to-philippines", "/small-package-shipping-china-to-philippines", "/rates-calculator", "/services", "/sourcing", "/landed-cost-guide", "/how-it-works",
   "/faq", "/insights", "/contact-us", "/track", "/privacy-policy", "/terms", "/data-deletion",
 ];
 
