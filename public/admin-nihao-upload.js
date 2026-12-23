@@ -41,33 +41,9 @@
     if (apply && yes) {
       tally = () => {
         const n = apply.querySelectorAll('[name="apply"]:checked:not(:disabled)').length;
-        const added = apply.querySelectorAll('[name="new"]:checked:not(:disabled)').length;
-        const parts = [added ? `create ${added}` : "", n ? `update ${n}` : ""].filter(Boolean);
-        yes.textContent = parts.length ? `Yes, ${parts.join(" and ")} shipment${n + added === 1 ? "" : "s"}` : "Nothing to save";
-        yes.disabled = !parts.length;
+        yes.textContent = n ? `Yes, update ${n} shipment${n === 1 ? "" : "s"}` : "Nothing to save";
+        yes.disabled = !n;
       };
-      // New shipments: an unticked row is not checked or sent, the units box is only for
-      // phones, computers and tablets, and the charge shows as soon as the item is chosen.
-      const syncNew = (row) => {
-        const item = row.querySelector("[data-nihao-item]");
-        const option = item.selectedOptions[0];
-        const units = row.querySelector("[data-nihao-units]");
-        const off = row.hidden || !row.querySelector('[name="new"]').checked;
-        row.querySelectorAll("[data-nihao-new] select, [data-nihao-new] input").forEach((field) => { field.disabled = off; });
-        units.hidden = !option?.hasAttribute("data-units");
-        const count = units.querySelector("input");
-        count.required = !units.hidden;
-        if (units.hidden) count.disabled = true;
-        row.querySelector("[data-nihao-price]").textContent = option?.dataset.price
-          || (item.value ? "The charge is worked out from the KargoDoor rates when you save." : "Choose the item type to see the charge.");
-      };
-      const syncAll = () => apply.querySelectorAll("[data-nihao-new]").forEach((box) => syncNew(box.closest("tr")));
-      apply.addEventListener("change", syncAll);
-      window.addEventListener("pageshow", syncAll);
-      apply.addEventListener("nihao-ignore", syncAll);
-      syncAll();
-      // A second press while saving must not add the same shipment twice.
-      apply.addEventListener("submit", () => { yes.disabled = true; yes.textContent = "Saving…"; });
       apply.addEventListener("change", tally);
       window.addEventListener("pageshow", tally);
       tally();
@@ -89,8 +65,7 @@
       const setIgnored = (row, on) => {
         row.hidden = on;
         // A disabled tick or dropdown is not sent with the form.
-        row.querySelectorAll('[name="link"], [name="status"], [name="apply"], [name="new"]').forEach((field) => { field.disabled = on; });
-        row.dispatchEvent(new CustomEvent("nihao-ignore", { bubbles: true }));
+        row.querySelectorAll('[name="link"], [name="status"], [name="apply"]').forEach((field) => { field.disabled = on; });
       };
       document.addEventListener("click", (event) => {
         const ignore = event.target.closest?.("[data-nihao-ignore]");
