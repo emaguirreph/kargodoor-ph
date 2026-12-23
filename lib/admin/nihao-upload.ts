@@ -7,6 +7,7 @@ import { stageRank } from "../notices/status-messages";
 import { autoDraftInvoice } from "./billing";
 import { notificationKeyFor } from "./customer-messages";
 import { cargoItemSql } from "./shipment-cargo";
+import { newShipmentUrl } from "./nihao-new-shipment";
 import { esc, hidden, page } from "./ui";
 
 /**
@@ -14,7 +15,9 @@ import { esc, hidden, page } from "./ui";
  * tracking number to a KargoDoor shipment and moves the shipment to Ni Hao's
  * status. Three steps: preview, a list of every change to confirm, then the
  * list of what was saved. A status only moves forward. Sizes, dates and prices
- * are never changed here.
+ * are never changed here. An order without a shipment opens the Add shipment page
+ * filled in (nihao-new-shipment.ts). Ni Hao's portal has sea cargo only (Em,
+ * 2026-12-23), so Air Freight shipments are never offered as a match.
  *
  * Matching order: the Ni Hao tracking number already saved on a shipment, then
  * the KDOOR code in the Box Label. The customer name is never used.
@@ -28,7 +31,7 @@ const title = "Upload Ni Hao export";
 
 export type NiHaoRow = {
   line: number; tracking: string; label: string; courier: string; weight: string; cbm: string;
-  description: string; received: string; status: string;
+  description: string; received: string; status: string; packages: string; dimensions: string;
 };
 export type LinkShipment = {
   id: string; tracking_number: string | null; customer_code: string; item: string | null; service_type: string; status: string;
@@ -79,10 +82,12 @@ export function readNiHaoExport(text: string): NiHaoRow[] {
   if (body.length > maxRows) throw new AdminError(`The file has more than ${maxRows.toLocaleString("en-US")} orders. Filter it in Ni Hao first.`);
   return body.map((cells, index) => {
     const cell = (name: string) => (cells[columns.get(name) ?? -1] ?? "").trim().slice(0, 200);
+    const sides = [cell("length"), cell("width"), cell("height")];
     return {
       line: index + 2, tracking: cell("tracking number"), label: cell("box label"), courier: cell("courier number"),
       weight: cell("weight (kg)"), cbm: cell("cbm"), description: cell("description"),
-      received: cell("china received date"), status: cell("status"),
+      received: cell("china received date"), status: cell("status"), packages: cell("package"),
+      dimensions: sides.every((side) => Number(side) > 0) ? `${sides.map(Number).join(" × ")} cm` : "",
     };
   });
 }
@@ -123,7 +128,7 @@ export function planNiHaoUpload(rows: NiHaoRow[], shipments: LinkShipment[]): Ni
     add(byNumber, key(number), shipment);
     add(byOrder, orderNumber(number), shipment);
   }
-  const open = shipments.filter((shipment) => !shipment.archived && shipment.status !== "Cancelled");
+  const open = shipments.filter((shipment) => !shipment.archived && shipment.status !== "Cancelled" && shipment.service_type !== "Air Freight");
 
   // The same number twice in the file is one order, unless the box labels disagree.
   const unique = new Map<string, NiHaoRow[]>();
@@ -175,7 +180,7 @@ export function planNiHaoUpload(rows: NiHaoRow[], shipments: LinkShipment[]): Ni
     }
     const reason = !row.label ? "The box label is blank."
       : !code ? `The box label "${row.label}" has no full KDOOR code (KDOOR and 4 digits).`
-        : !theirs.length ? `No open shipment for ${code} in the admin.`
+        : !theirs.length ? `No open sea shipment for ${code} in the admin.`
           : !free.length ? `Every ${code} shipment already has a Ni Hao number.`
             : single ? `${code} has one shipment without a Ni Hao number, but the size and weight are very different.`
               : free.length > 1 ? `${code} has ${free.length} shipments without a Ni Hao number.`
@@ -378,6 +383,7 @@ const css = `<style>
 .nu-table tr[hidden],#nu-ignored[hidden],section[data-nihao-group][hidden]{display:none}
 #nu-ignored ul{margin:0;padding:0;list-style:none}
 #nu-ignored li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #d5e4ed}
+.nu-table a.nu-new{display:inline-block;margin:8px 0 0}
 .nu-save{position:sticky;bottom:0;z-index:2;margin:0 0 20px;padding:12px 16px;border:1px solid #c6dce9;border-radius:12px;background:#fff}
 @media(max-width:760px){.nu-sum{grid-template-columns:repeat(2,minmax(0,1fr))}
 .nu-table table,.nu-table tbody{display:block}.nu-table thead{display:none}
@@ -422,11 +428,11 @@ export function niHaoPreview(plan: NiHaoPlan, csrf: string) {
     ${table(["Link", "Ni Hao order", "Ni Hao size", "Ni Hao says", "KargoDoor shipment", "Our size", "Our status", ""], plan.save.map(({ row, shipment }) =>
       `<tr><td><input type="checkbox" name="link" value="${linkValue(shipment, row)}" checked aria-label="Link ${esc(row.tracking)} to ${esc(shipment.tracking_number ?? "shipment")}"></td>${rowCells(row)}${shipmentCells(shipment)}${ignoreCell(row)}</tr>`).join(""))}</section>` : "";
   const needs = plan.needs.length ? `<section id="nu-needs" data-nihao-group>${heading("Needs a match", plan.needs.length)}
-    <p class="muted">Pick the shipment once and the next upload will know it. Leave it blank to decide later, or press Ignore to clear it from this list.</p>
+    <p class="muted">Pick the shipment once and the next upload will know it. No shipment yet? <strong>+ Create shipment</strong> opens the Add shipment page in a new tab, filled in from Ni Hao. Leave it blank to decide later, or press Ignore to clear it from this list.</p>
     ${table(["Ni Hao order", "Ni Hao size", "Ni Hao says", "Which shipment is this?", ""], plan.needs.map((item) =>
       `<tr>${rowCells(item.row)}<td data-label="Which shipment is this?">${esc(item.reason)}${item.courierMatch ? `<small>The courier number matches ${esc(item.courierMatch.tracking_number ?? "one shipment")}.</small>` : ""}${item.options.length
         ? `<select name="link" aria-label="Shipment for ${esc(item.row.tracking)}"><option value="">Choose shipment…</option>${item.options.map((shipment) => option(item, shipment)).join("")}</select>`
-        : `<small>Add the shipment first, then upload again.</small>`}</td>${ignoreCell(item.row)}</tr>`).join(""))}</section>` : "";
+        : ""}${/cancelled/i.test(item.row.status) ? `<small>Ni Hao cancelled this order.</small>` : `<a class="button nu-new" href="${esc(newShipmentUrl(item.row))}" target="_blank" rel="noopener" aria-label="Create a shipment for ${esc(item.row.tracking)}">+ Create shipment</a>`}</td>${ignoreCell(item.row)}</tr>`).join(""))}</section>` : "";
   const conflicts = plan.conflicts.length ? `<section id="nu-conflicts" data-nihao-group>${heading("Conflicts", plan.conflicts.length)}
     <p class="muted">These are never saved from here. If the shipment is wrong, fix it there and upload again. If the shipment is right, press Ignore: the shipment keeps its number.</p>
     ${table(["Ni Hao order", "Ni Hao size", "Ni Hao says", "Problem", ""], plan.conflicts.map(({ row, reason, shipments }) =>

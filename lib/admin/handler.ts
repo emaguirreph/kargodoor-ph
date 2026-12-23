@@ -72,6 +72,7 @@ import { readTransferFeesPaid, recordMoneyMove, splitFreightCharge, transferFeeS
 import { proofCell, proofCss, readProofs } from "./payment-proof";
 import { detachForm } from "./detached-form";
 import { niHaoDetailsBox, niHaoDetailsCss, niHaoTrackingField, readNiHaoDetails, saveNiHaoDetails, takeNiHaoDetails } from "./nihao-details";
+import { readNiHaoPrefill } from "./nihao-new-shipment";
 import { savedNumbers } from "./nihao-upload";
 import { emailNotification, notificationButtons, switchAutomaticEmails } from "./notification-buttons";
 import { emailMessage, sendButtons as sendButtonsFor, sendButtonsScript } from "./send-buttons";
@@ -1126,6 +1127,9 @@ export async function handleAdmin(
         /*
          * SHIPMENT FORM
          */
+        // Opened from the Ni Hao upload: a new shipment starts with that order's details.
+        const niHaoOrder = id ? null : await readNiHaoPrefill(db, url.searchParams);
+        if (niHaoOrder) record = niHaoOrder.record;
         const customerSearch =
           (
             url.searchParams.get(
@@ -1301,8 +1305,10 @@ export async function handleAdmin(
          */
         // First row: Tracking number | Ni Hao tracking no. | Service type | Origin warehouse.
         // Then three columns: Customer cargo description | Item | Category. Quotation-linked shipments use the quotation's cargo.
-        const warehouseField = select("china_warehouse", "Origin warehouse", record, warehouses);
-        const niHaoDetails = await readNiHaoDetails(db, String(id ?? ""));
+        // Ni Hao's export does not say the warehouse, so nothing is chosen for it.
+        const warehouseField = select("china_warehouse", "Origin warehouse", record, warehouses)
+          .replace("required>", niHaoOrder ? 'required><option value="">Choose the warehouse</option>' : "required>");
+        const niHaoDetails = niHaoOrder?.details ?? await readNiHaoDetails(db, String(id ?? ""));
         const identityFields =
           `<div class="shipment-box-field"><span>Tracking Number</span><output>${id ? esc(record.tracking_number || "Assigned automatically when you save") : "Assigned automatically when you save."}</output></div>` +
           niHaoTrackingField(niHaoDetails, canWrite) +
@@ -1517,7 +1523,7 @@ export async function handleAdmin(
                 : hidden(
                     "new",
                     "1",
-                  )
+                  ) + (niHaoOrder?.hiddenFields ?? "")
             }
 
             ${
@@ -1579,7 +1585,7 @@ export async function handleAdmin(
           : "";
 
         fields =
-          `<div class="wide shipment-card${id ? " shipment-customer-line" : ""}" id="shipment-customer">
+          `${niHaoOrder ? `<div class="wide">${niHaoOrder.notice}</div>` : ""}<div class="wide shipment-card${id ? " shipment-customer-line" : ""}" id="shipment-customer">
             <h3>1. Customer</h3>
             ${id
               ? `${currentCustomer ? `<p class="shipment-customer-name" data-customer-name>${esc(currentCustomer.customer_code)} — ${esc(currentCustomer.full_name)}</p>` : ""}
