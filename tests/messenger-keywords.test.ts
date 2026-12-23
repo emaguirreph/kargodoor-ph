@@ -40,6 +40,8 @@ test("FAQ button taps and FAQ answers are recognised", () => {
   // Business Suite formats the answer on one line with bullets.
   assert.equal(faqAnswerRule("Hello po! From China to Manila: • Sea: 3–5 weeks • Air: 5–7 days • FREE delivery for 2 CBM and up within 20 km."), "how_long");
   assert.equal(faqAnswerRule("1. Create an account with Kargodoorph.com 2. Click Book a shipment 3. Make sure"), "book");
+  assert.equal(faqAnswerRule("• Wala po! Kahit 1 small box, from ₱250 via sea"), "minimum");
+  for (const r of KEYWORD_RULES) assert.equal(faqAnswerRule(r.reply), r.id);
   assert.equal(faqAnswerRule("Salamat po!"), null);
 });
 
@@ -145,7 +147,7 @@ test("greetings, our own echoes and Meta FAQ answers do not count as staff", asy
   // Meta's FAQ answered "how long": that topic counts as answered.
   await handleWebhook(echo("Hello po! From China to Manila: • Sea: 3–5 weeks • Air: 5–7 days • FREE delivery for 2 CBM and up within 20 km.", { at: s.now() }), s.deps);
   await handleWebhook(customer("magkano and gaano katagal?", { at: s.now() }), s.deps);
-  assert.deepEqual(s.sent.map((m) => m.text.split("\n")[0]), ["• Sea: small boxes from ₱250"]);
+  assert.deepEqual(s.sent.map((m) => m.text.split("\n")[0]), ["Hi there! 😊 Thanks for asking. Our rates start at:"]);
 });
 
 test("skips FAQ button taps, duplicates, Instagram and when turned off", async () => {
