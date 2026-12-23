@@ -45,6 +45,9 @@ export type ShipmentMessageInput = {
   /** Centavos, as stored on the shipment. */
   shippingCharge?: unknown;
   deliveryCharge?: unknown;
+  /** Current shipment status and invoice number, for the Payment Received message. */
+  status?: unknown;
+  invoiceNumber?: unknown;
 };
 
 
@@ -78,6 +81,55 @@ export const paymentInstructions = [
 
 const text = (value: unknown) => (value === null || value === undefined ? "" : String(value).trim());
 
+type ShipmentDetails = Pick<ShipmentMessageInput,
+  "tracking" | "item" | "quantity" | "grossDimensions" | "declaredCbm" | "declaredWeight" | "verifiedCbm" | "verifiedWeight" | "warehouse" | "status">;
+
+/**
+ * The "SHIPMENT DETAILS" block. Sizes say "Declared …" until the China warehouse
+ * measures, then "Verified …". Blank fields are left out.
+ */
+function shipmentDetailLines(input: ShipmentDetails): string[] {
+  const tracking = text(input.tracking);
+  const item = text(input.item);
+  const quantity = text(input.quantity);
+  const grossDimensions = text(input.grossDimensions);
+  const verifiedCbm = text(input.verifiedCbm);
+  const verifiedWeight = text(input.verifiedWeight);
+  const volume = verifiedCbm || text(input.declaredCbm);
+  const grossWeight = verifiedWeight || text(input.declaredWeight);
+  const sizeLabel = verifiedCbm || verifiedWeight ? "Verified" : "Declared";
+  return [
+    "📦 SHIPMENT DETAILS",
+    tracking && `• Tracking No.: ${tracking}`,
+    item && `• Item: ${item}`,
+    quantity && `• Quantity: ${quantity} ${quantity === "1" ? "pc" : "pcs"}`,
+    grossDimensions && `• Declared Gross Dimensions: ${grossDimensions}`,
+    volume && `• ${sizeLabel} Gross Volume (CBM): ${volume}`,
+    grossWeight && `• ${sizeLabel} Weight (kg): ${grossWeight}`,
+  ].filter((line): line is string => Boolean(line));
+}
+
+/**
+ * Payment Received (Fully Paid), the same on the invoice and shipment pages
+ * (Em, 2026-12-23): also says where the cargo comes from and where it is now.
+ */
+function paymentReceivedLines(input: ShipmentDetails & { customerName?: unknown; invoiceNumber?: unknown }): string[] {
+  const name = text(input.customerName) || "there";
+  const invoiceNumber = text(input.invoiceNumber);
+  const warehouse = text(input.warehouse);
+  const status = text(input.status);
+  return [
+    `Hi ${name.split(/\s+/)[0] || "there"}! 😊 We received your full payment. Your invoice${invoiceNumber ? ` ${invoiceNumber}` : ""} is fully paid! ✅`,
+    "",
+    ...shipmentDetailLines(input),
+    ...(warehouse ? [`• Origin Warehouse: ${warehouse}`] : []),
+    ...(status ? [`• Current Status: ${status}`] : []),
+    "",
+    // Nothing is left to arrange once the cargo is delivered.
+    status === "Delivered" ? "" : "We'll arrange your pickup or delivery next.",
+  ];
+}
+
 /** The notification tab for a shipment status; air shipments in transit open Air Transit. */
 export function notificationKeyFor(status: unknown, service: unknown): string | undefined {
   const key = notificationKeyForStatus[String(status ?? "")];
@@ -110,7 +162,6 @@ export function shipmentStatusMessages(input: ShipmentMessageInput): Array<[stri
   const received = text(input.received);
   const eta = text(input.eta);
   const declaredCbm = text(input.declaredCbm);
-  const declaredWeight = text(input.declaredWeight);
   const verifiedCbm = text(input.verifiedCbm);
   const verifiedWeight = text(input.verifiedWeight);
   const hasVerified = Boolean(verifiedCbm && verifiedWeight);
@@ -123,22 +174,8 @@ export function shipmentStatusMessages(input: ShipmentMessageInput): Array<[stri
 
   // Em's short versions (2026-12-19): first name, what happened, key details, next step.
   const hi = `Hi ${name.split(/\s+/)[0] || "there"}! 😊`;
-  const item = text(input.item);
-  const quantity = text(input.quantity);
-  const grossDimensions = text(input.grossDimensions);
-  const grossWeight = verifiedWeight || declaredWeight;
   const volume = verifiedCbm || declaredCbm;
-  // Sizes say "Declared …" until the China warehouse measures, then "Verified …". Quantity and dimensions hide when blank.
-  const sizeLabel = verifiedCbm || verifiedWeight ? "Verified" : "Declared";
-  const details = [
-    "📦 SHIPMENT DETAILS",
-    tracking && `• Tracking No.: ${tracking}`,
-    item && `• Item: ${item}`,
-    quantity && `• Quantity: ${quantity} ${quantity === "1" ? "pc" : "pcs"}`,
-    grossDimensions && `• Declared Gross Dimensions: ${grossDimensions}`,
-    volume && `• ${sizeLabel} Gross Volume (CBM): ${volume}`,
-    grossWeight && `• ${sizeLabel} Weight (kg): ${grossWeight}`,
-  ].filter((line): line is string => Boolean(line));
+  const details = shipmentDetailLines(input);
   // Em (2026-12-20): most clients book a Lalamove to pick up; we offer delivery only from 2 CBM.
   const bigShipment = Number(volume) >= 2;
   const track = `Track: ${trackLink}`;
@@ -233,6 +270,8 @@ export function shipmentStatusMessages(input: ShipmentMessageInput): Array<[stri
       "",
       ...paymentInstructions,
     ]],
+
+    ["payment-received", "Payment Received (Fully Paid)", paymentReceivedLines(input)],
 
     ["out-for-delivery", "Out for Delivery", [
       `${hi} Your shipment is out for delivery! 🚚`,
@@ -371,6 +410,17 @@ export type InvoiceMessageInput = {
   total?: unknown;
   paid?: unknown;
   dueDate?: unknown;
+  /** Shipment details for the Payment Received message. */
+  item?: unknown;
+  quantity?: unknown;
+  grossDimensions?: unknown;
+  declaredCbm?: unknown;
+  declaredWeight?: unknown;
+  verifiedCbm?: unknown;
+  verifiedWeight?: unknown;
+  warehouse?: unknown;
+  /** Shipment status, not the invoice status. */
+  status?: unknown;
 };
 
 /** [key, title, message] for invoice and payment updates. */
@@ -427,11 +477,7 @@ export function invoiceMessages(input: InvoiceMessageInput): Array<[string, stri
       "",
       "Please settle the balance so we can release your cargo. Payment details are in your invoice.",
     ]],
-    ["payment-received", "Payment Received (Fully Paid)", [
-      `${hi} We received your full payment. Your invoice${invoiceNumber ? ` ${invoiceNumber}` : ""} is fully paid! ✅`,
-      "",
-      "We'll arrange your pickup or delivery next.",
-    ]],
+    ["payment-received", "Payment Received (Fully Paid)", paymentReceivedLines(input)],
   ];
 
   return messages.map(([key, title, lines]) => [key, title, finishMessage(lines)]);

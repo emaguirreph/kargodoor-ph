@@ -2179,6 +2179,8 @@ export async function handleAdmin(
           verifiedWeight: record.verified_weight_kg,
           shippingCharge: record.shipping_charge,
           deliveryCharge: record.delivery_charge,
+          status: record.status,
+          invoiceNumber: paymentSummary?.billing.invoiceNumber,
         }));
 
         const clientMessages: Array<[string, string, string]> = [

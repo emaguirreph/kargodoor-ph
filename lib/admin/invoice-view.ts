@@ -37,7 +37,9 @@ export const invoiceViewCss = `<style>
 .invoice-page .payment-history th,.invoice-page .payment-history td{padding-top:8px;padding-bottom:8px}
 .invoice-page .msg-q{padding:8px 12px;font-size:1rem}
 .invoice-page .msg-pane{padding:12px}
-.invoice-page .msg-pane textarea{min-height:0!important;font-size:1rem;line-height:1.4;field-sizing:content}
+.invoice-page .msg-pane textarea{font-size:1rem;line-height:1.4}
+/* Browsers without field-sizing would squeeze the box to two lines, so they keep the tall default. */
+@supports (field-sizing:content){.invoice-page .msg-pane textarea{min-height:0!important;field-sizing:content}}
 @media(max-width:900px){.invoice-page>.invoice-issue:has(+.invoice-pay),.invoice-page>.invoice-issue+.invoice-pay{grid-column:1/-1}}
 @media(max-width:620px){.invoice-page>section{padding:12px 14px}.invoice-facts{display:grid;gap:8px 14px;grid-template-columns:repeat(2,minmax(0,1fr))}.invoice-money{gap:8px;padding:10px}.invoice-money dd{font-size:1.1rem}
 .invoice-details>.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.invoice-details>.actions>*{width:100%;padding:7px 8px!important;text-align:center;line-height:1.2}}

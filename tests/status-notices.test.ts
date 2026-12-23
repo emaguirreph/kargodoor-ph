@@ -238,3 +238,18 @@ test("sending a notification by hand emails the edited text once and stops the a
   assert.equal(t.emails.length, 1, "the next status is still automatic");
   assert.match((await notificationButtons(t.db, "900002", { path: "/", csrf: "x" })).footer("china-port", "b", "x"), /Emailed Dec 22/);
 });
+
+test("Payment Received can only be sent from the shipment once it is fully paid", async () => {
+  const t = setup();
+  t.add("900003", "Malabon Warehouse", { verified_cbm: 0.35, verified_weight_kg: 42 });
+  const footer = async () => (await notificationButtons(t.db, "900003", { path: "/", csrf: "x" })).footer("payment-received", "box", "x");
+  const user = { id: "admin-1", name: "Em", email: "em@example.com", role: "Owner" } as never;
+  const subjects: string[] = [];
+  const send = () => emailNotification(t.db, new URLSearchParams({ csrf: "x", action: "email_notification", id: "900003", stage: "payment-received", message: "Paid" }), user, async (m) => { subjects.push(m.subject); }, NOON);
+  assert.doesNotMatch(await footer(), /wa\.me|Send email<\/button>/);
+  await assert.rejects(send(), /fully paid/);
+  t.sql.exec("INSERT INTO invoices (id,invoice_number,customer_id,shipment_id,subtotal,delivery_charge,total,status,created_at,updated_at) VALUES ('i1','KD-INV-1','c-900003','900003',425000,0,425000,'Paid','x','x')");
+  assert.match(await footer(), /wa\.me[\s\S]*Send email<\/button>/);
+  await send();
+  assert.deepEqual(subjects, ["Payment received, thank you | KDSEA-900003"]);
+});
