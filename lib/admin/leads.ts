@@ -217,11 +217,12 @@ export async function leadsPage(request: Request, envOverride?: AdminEnv): Promi
         return page("Delete lead", `<section><h2>Delete ${esc(lead.lead_code)} permanently?</h2><p>This permanently removes this lead. This cannot be undone.</p><form method="post"><input type="hidden" name="csrf" value="${esc(csrfToken(env, user.id, path))}"><input type="hidden" name="id" value="${esc(id)}"><input type="hidden" name="revision" value="${esc(lead.updated_at)}"><input type="hidden" name="action" value="delete"><label>Type DELETE to confirm<input name="confirm" required autocomplete="off"></label><div class="actions"><button>Permanently delete lead</button><a class="button" href="${path}?id=${esc(id)}">Cancel</a></div></form></section>`, user.name, 200, {}, true);
       }
       const canWrite = canMutateAdmin(user), csrf = csrfToken(env, user.id, path);
-      const manage = lead.archived_at || !canWrite ? "" : `<section><h2>Manage lead</h2><form method="post" class="grid">${hidden("csrf", csrf)}${hidden("id", lead.id)}${hidden("revision", lead.updated_at)}<label>Contacted${select("contacted_status", lead.contacted_status, contacted)}</label><label>Contact Method${select("contact_method", lead.contact_method, methods)}</label><label>Sales Status${select("sales_status", lead.sales_status, sales)}</label><label>Lead Status${select("lead_status", lead.lead_status, lifecycle)}</label><label class="wide">Notes<textarea name="notes" maxlength="4000">${esc(lead.notes || "")}</textarea></label><p class="wide actions"><button>Save changes</button></p></form></section>`;
+      const manage = lead.archived_at || !canWrite ? "" : `<section><h2>Status and notes</h2><form method="post" class="grid">${hidden("csrf", csrf)}${hidden("id", lead.id)}${hidden("revision", lead.updated_at)}<label>Contacted${select("contacted_status", lead.contacted_status, contacted)}</label><label>Contact Method${select("contact_method", lead.contact_method, methods)}</label><label>Sales Status${select("sales_status", lead.sales_status, sales)}</label><label>Lead Status${select("lead_status", lead.lead_status, lifecycle)}</label><label class="wide">Notes<textarea name="notes" maxlength="4000">${esc(lead.notes || "")}</textarea></label><p class="wide actions"><button>Save changes</button></p></form></section>`;
       const source = (await readInquirySources(db, "lead", [id])).get(id);
       return page("Lead", leadPageBody(lead, {
         path, csrf, canWrite, cameFrom: sourceDetail(source),
-        manage: manage && `${manage}<section><h2>Source</h2>${sourceForm(path, csrf, id, source)}</section>`,
+        manage,
+        source: manage && sourceForm(path, csrf, id, source),
         item: leadItem(lead),
         messages: canWrite ? leadMessages(lead) : [],
         emailed: canWrite ? await leadMessagesEmailed(db, id) : new Map(),
