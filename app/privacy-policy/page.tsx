@@ -11,7 +11,7 @@ export const metadata = pageMetadata(
 export default function PrivacyPolicyPage() {
   return (
     <LegalPage title="PRIVACY POLICY" updated={LEGAL_UPDATED}>
-      <p>KargoDoor PH (&ldquo;we&rdquo;, &ldquo;us&rdquo;) ships cargo from China to the Philippines. This policy explains what information we collect, why, and how you can control it. We follow the Philippine Data Privacy Act of 2012 (Republic Act No. 10173).</p>
+      <p>KargoDoor PH, operated by KARGODOOR CARGO FORWARDING (&ldquo;we&rdquo;, &ldquo;us&rdquo;), ships cargo from China to the Philippines. This policy explains what information we collect, why, and how you can control it. We follow the Philippine Data Privacy Act of 2012 (Republic Act No. 10173).</p>
 
       <h2>What we collect</h2>
       <ul>
