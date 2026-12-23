@@ -6,6 +6,10 @@ export type Insight = {
   seoTitle: string;
   description: string;
   publishedAt: string;
+  /** Set only when the article really changed. */
+  updatedAt?: string;
+  /** Short English answer shown first: most people search in English. */
+  quickAnswer?: string;
   icon: "package" | "ship" | "clock" | "clipboard";
   /** Slugs of other insights to link at the end ("Basahin din"). */
   related?: string[];
@@ -13,6 +17,7 @@ export type Insight = {
     heading: string;
     paragraphs?: string[];
     bullets?: string[];
+    table?: { caption: string; head: string[]; rows: string[][] };
   }>;
 };
 
@@ -121,17 +126,35 @@ const originalInsights: Insight[] = [
   },
   {
     slug: "china-to-philippines-shipping-time",
-    title: "Gaano Katagal ang China to Philippines Shipping?",
-    seoTitle: "Gaano Katagal ang China to Philippines Shipping? | KargoDoor PH",
+    title: "China to Philippines Shipping Time: Gaano Katagal?",
+    seoTitle: "China to Philippines Shipping Time: Sea 3–5 Weeks, Air 5–7 Days",
     description:
-      "Alamin kung ano ang nakaaapekto sa China to Philippines shipping time, mula supplier preparation hanggang customs at final delivery.",
+      "Shipping from China to the Philippines takes about 3–5 weeks by sea and 5–7 days by air. See what each step takes and what causes delays.",
     publishedAt: "2026-09-21",
+    updatedAt: "2026-12-23",
+    quickAnswer:
+      "Shipping from China to the Philippines takes about 3 to 5 weeks by sea and 5 to 7 days by air with KargoDoor PH. Add the days your seller needs to send the item to our China warehouse. Customs, weather and holidays can make it longer.",
+    related: ["door-to-door-cargo-china-to-philippines", "sea-freight-vs-air-freight-philippines", "magkano-shipping-from-china-to-philippines"],
     icon: "clock",
     sections: [
       {
         heading: "Hindi lang biyahe ang binibilang",
         paragraphs: [
           "Gaano katagal bago dumating ang cargo? Ito ang isa sa pinakamadalas na tanong ng mga importer. Ang total na China to Philippines shipping time ay nagsisimula sa supplier at nagtatapos sa delivery sa iyong address.",
+        ],
+      },
+      {
+        heading: "Sea o air: ilang araw?",
+        table: {
+          caption: "Estimated shipping time",
+          head: ["Shipping method", "Time", "Bagay sa"],
+          rows: [
+            ["Sea freight", "3–5 weeks", "Restock, malaki o mabigat na cargo, hindi urgent"],
+            ["Air freight", "5–7 days", "Samples, maliit na box, urgent na order"],
+          ],
+        },
+        paragraphs: [
+          "Estimate ito, hindi garantiya. Hindi pa kasama ang araw na kailangan ng seller para ihanda at ipadala ang item sa China warehouse, at ang delivery mula Malabon papunta sa iyo.",
         ],
       },
       {
@@ -159,6 +182,7 @@ const originalInsights: Insight[] = [
       {
         heading: "Magplano gamit ang delivery window",
         paragraphs: [
+          "Halimbawa, kung kailangan mo ang stock sa simula ng buwan, umorder nang hindi bababa sa 6 na linggo bago nito kung by sea, para may sobrang oras.",
           "Mas ligtas na gumamit ng estimated delivery window kaysa mangako ng isang eksaktong araw. Sa ganitong paraan, mas maayos mong mapaplano ang inventory at customer orders.",
           "Para sa mas malinaw na estimate, ipadala sa KargoDoor PH ang cargo type, pickup location sa China, bilang ng cartons, dimensions, weight, at delivery address sa Pilipinas.",
         ],

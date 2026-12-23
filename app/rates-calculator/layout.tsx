@@ -2,8 +2,8 @@ import type { ReactNode } from "react";
 import { pageMetadata } from "@/lib/seo";
 
 export const metadata = pageMetadata(
-  "China to Philippines Shipping Rates & Calculator | KargoDoor PH",
-  "Estimate sea freight and air freight shipping costs from China to the Philippines using KargoDoor PH's shipping calculator for CBM, weight, and volumetric weight.",
+  "China to Philippines Shipping Cost Calculator & Rates | KargoDoor PH",
+  "Enter your cargo size and weight to estimate sea or air shipping cost from China to the Philippines. Rates include freight, customs clearance, duties and taxes.",
   "/rates-calculator",
 );
 

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHero, SiteShell } from "@/components/v5/chrome";
 import { ArticleProgress } from "@/components/v5/article-progress";
+import { GuideTable } from "@/components/v5/guide-parts";
 import { getInsight, insights } from "@/lib/insights";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { AdminEnv } from "@/lib/admin/security";
@@ -56,12 +57,13 @@ export default async function InsightArticlePage({ params }: Props) {
 
   if (!insight) notFound();
 
-  const publishedDate = new Intl.DateTimeFormat("en-PH", {
+  const longDate = (day: string) => new Intl.DateTimeFormat("en-PH", {
     day: "numeric",
     month: "long",
     year: "numeric",
     timeZone: "Asia/Manila",
-  }).format(new Date(`${insight.publishedAt}T00:00:00+08:00`));
+  }).format(new Date(`${day}T00:00:00+08:00`));
+  const publishedDate = insight.updatedAt ? `Updated ${longDate(insight.updatedAt)}` : longDate(insight.publishedAt);
 
   const articleSchema = {
     "@context": "https://schema.org",
@@ -69,7 +71,7 @@ export default async function InsightArticlePage({ params }: Props) {
     headline: insight.title,
     description: insight.description,
     datePublished: insight.publishedAt,
-    dateModified: insight.publishedAt,
+    dateModified: insight.updatedAt ?? insight.publishedAt,
     mainEntityOfPage: `${siteUrl}/insights/${insight.slug}`,
     author: { "@type": "Organization", name: "KargoDoor PH" },
     publisher: { "@type": "Organization", name: "KargoDoor PH" },
@@ -83,9 +85,11 @@ export default async function InsightArticlePage({ params }: Props) {
           <div className="abody">
             <ArticleProgress headings={insight.sections.map((section) => section.heading)} />
             <div className="acontent">
+              {insight.quickAnswer && <div className="aquick"><p><b>Quick answer:</b> {insight.quickAnswer}</p></div>}
               {insight.sections.map((section, i) => (
                 <section key={section.heading} id={`section-${i + 1}`}>
                   <h2>{section.heading}</h2>
+                  {section.table && <GuideTable {...section.table} />}
                   {section.paragraphs?.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
                   {section.bullets && (
                     <ul>{section.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}</ul>

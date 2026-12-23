@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 // No made-up "last changed" dates: Google ignores them once they are wrong. Only posts have a real date.
 const pages = [
-  "/", "/shipping-from-china-to-philippines", "/rates-calculator", "/services", "/sourcing", "/how-it-works",
+  "/", "/shipping-from-china-to-philippines", "/small-package-shipping-china-to-philippines", "/rates-calculator", "/services", "/sourcing", "/how-it-works",
   "/faq", "/insights", "/contact-us", "/track", "/privacy-policy", "/terms", "/data-deletion",
 ];
 
@@ -22,7 +22,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const builtIn = new Set(insights.map((post) => post.slug));
   return [
     ...pages.map((path) => ({ url: `${siteUrl}${path === "/" ? "/" : path}` })),
-    ...[...insights, ...managed.filter((post) => !builtIn.has(post.slug))]
-      .map((post) => ({ url: `${siteUrl}/insights/${post.slug}`, lastModified: post.publishedAt.slice(0, 10) })),
+    ...[...insights.map((post) => ({ slug: post.slug, date: post.updatedAt ?? post.publishedAt })),
+      ...managed.filter((post) => !builtIn.has(post.slug)).map((post) => ({ slug: post.slug, date: post.publishedAt }))]
+      .map((post) => ({ url: `${siteUrl}/insights/${post.slug}`, lastModified: post.date.slice(0, 10) })),
   ];
 }

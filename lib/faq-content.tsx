@@ -308,7 +308,8 @@ export const faqs = [
         </p>
 
         <p>
-          Air Freight is charged at <b>₱500 per kilogram</b>.
+          Air Freight starts at <b>₱500 per kilogram</b> for ordinary goods.
+          Liquids, food, electronics and medicine cost more.
         </p>
 
         <p>
