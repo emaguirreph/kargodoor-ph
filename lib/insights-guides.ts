@@ -1,14 +1,26 @@
 import type { Insight } from "./insights";
+import { cbmOf, pesos, seaTotal, transferFee } from "./rate-examples";
+
+// 1688 example: 50 bags in two 50 × 40 × 40 cm cartons, 20 kg in all.
+const bagShipping = seaTotal(cbmOf(50, 40, 40, 2), 20);
+const bagTotal = 8000 + 200 + bagShipping;
+// Landed cost example: 200 pairs of socks in one 0.05 CBM carton.
+const sockShipping = seaTotal(0.05, 12);
+const sockTotal = 4000 + 150 + sockShipping;
+const each = (total: number, pieces: number) => `₱${(total / pieces).toFixed(2)}`;
 
 // SEO guides added 2026-11. Each one targets a search Filipino importers type on Google.
 export const guideInsights: Insight[] = [
   {
     slug: "paano-mag-order-sa-1688-ipadala-sa-pilipinas",
     title: "Paano Mag-order sa 1688 at Ipadala sa Pilipinas",
-    seoTitle: "1688 to Philippines: Paano Mag-order at Magpadala | KargoDoor PH",
+    seoTitle: "1688 to Philippines: How to Order and Ship (2026) | KargoDoor PH",
     description:
-      "Step-by-step guide kung paano mag-order sa 1688 at ipadala ang items mo from China to the Philippines gamit ang China warehouse at cargo code.",
+      "How to order from 1688 and ship to the Philippines: get a China warehouse address and cargo code, then ship by sea from ₱250 or by air. Steps and sample cost.",
     publishedAt: "2026-11-06",
+    updatedAt: "2026-12-23",
+    quickAnswer:
+      "To ship from 1688 to the Philippines, get a China warehouse address and cargo code from a forwarder, use that address at checkout, and ask the seller to write the code on every box. With KargoDoor PH, sea freight takes about 3 to 5 weeks and starts at ₱250. Air takes about 5 to 7 days.",
     icon: "package",
     related: ["paano-i-compute-ang-cbm", "1688-vs-alibaba-vs-taobao", "ano-ang-cargo-code"],
     sections: [
@@ -48,7 +60,31 @@ export const guideInsights: Insight[] = [
         heading: "4. Hintayin ang arrival sa warehouse, then ship to PH",
         paragraphs: [
           "Kapag dumating na sa warehouse ang items mo, susukatin at titimbangin ito para sa final na shipping charge. Sea freight ay karaniwang 3–5 weeks, at air freight ay 5–7 days.",
-          "Pagdating sa Pilipinas, puwede mong i-pick up sa Malabon warehouse namin o ipa-deliver sa address mo.",
+          "Pagdating sa Pilipinas, magbabayad ka bago i-release ang cargo. Puwede mo itong i-pick up sa Malabon warehouse namin o ipa-deliver sa address mo.",
+        ],
+      },
+      {
+        heading: "Magkano ang total? Sample computation",
+        paragraphs: ["Halimbawa lang ang presyo at delivery fee ng seller dito. Palitan mo ng totoong presyo ng order mo."],
+        table: {
+          caption: "Halimbawa: 50 bags by sea, 2 cartons na 50 × 40 × 40 cm (0.16 CBM)",
+          head: ["Gastos", "Halaga"],
+          rows: [
+            ["50 bags × ₱160", "₱8,000"],
+            ["Delivery ng seller sa China warehouse", "₱200"],
+            [`Sea freight, kasama ang customs, duties, taxes at ${transferFee} transfer fee`, pesos(bagShipping)],
+            ["Total", pesos(bagTotal)],
+            ["Bawat bag", each(bagTotal, 50)],
+          ],
+        },
+      },
+      {
+        heading: "Mga karaniwang tanong",
+        bullets: [
+          "Does 1688 ship to the Philippines? Many sellers ship only to addresses in China. That is why most Filipino buyers use a forwarder.",
+          "Puwede ba kahit isang maliit na box? Oo. Starts at ₱250 by sea kung hanggang 0.01 CBM.",
+          "Kailan ako magbabayad ng shipping? Kapag nasa Malabon na ang cargo, bago i-release. Walang upfront fee.",
+          "Ano ang dapat itanong muna? Battery, liquid, pagkain, gamot, cosmetics at branded items. I-send muna sa amin ang photo bago ka bumili.",
         ],
       },
     ],
@@ -143,7 +179,7 @@ export const guideInsights: Insight[] = [
       {
         heading: "Air freight rate (5–7 days)",
         paragraphs: [
-          "Ang air freight ay ₱500 per kg. Mas mabilis ito, kaya bagay sa samples, urgent na restock, at maliliit pero mahalagang items.",
+          "Ang air freight ay nagsisimula sa ₱500 per kg para sa ordinary items. Mas mataas ito para sa liquids, pagkain, electronics, at gamot. Mas mabilis ito, kaya bagay sa samples, urgent na restock, at maliliit pero mahalagang items.",
           "Halimbawa: ang 3 kg na package by air ay ₱1,500. Ang parehong maliit na box by sea ay maaaring pumasok sa KD Lite na ₱750, pero mas matagal ang dating.",
         ],
       },
@@ -294,13 +330,13 @@ export const guideInsights: Insight[] = [
       },
       {
         heading: "Sample computation",
-        paragraphs: ["Halimbawa, umorder ka ng 200 pirasong phone case:"],
+        paragraphs: ["Halimbawa, umorder ka ng 200 pares ng medyas:"],
         bullets: [
           "Item price: 200 × ₱20 = ₱4,000",
           "China local shipping: ₱150",
-          "Sea freight (KD Lite, 0.05 CBM): ₱750",
-          "Total: ₱4,900",
-          "₱4,900 ÷ 200 = ₱24.50 bawat piraso",
+          `Sea freight (KD Lite, 0.05 CBM), kasama ang ${transferFee} transfer fee: ${pesos(sockShipping)}`,
+          `Total: ${pesos(sockTotal)}`,
+          `${pesos(sockTotal)} ÷ 200 = ${each(sockTotal, 200)} bawat pares`,
         ],
       },
       {
@@ -372,11 +408,14 @@ export const guideInsights: Insight[] = [
   },
   {
     slug: "door-to-door-cargo-china-to-philippines",
-    title: "Door-to-Door Cargo: Paano Gumagana mula China Hanggang Bahay Mo",
-    seoTitle: "Door to Door Cargo from China to Philippines | KargoDoor PH",
+    title: "Door to Door Delivery from China to the Philippines",
+    seoTitle: "Door to Door Delivery from China to Philippines | KargoDoor PH",
     description:
-      "Paano gumagana ang door-to-door cargo from China to the Philippines? Alamin ang bawat step mula sa supplier hanggang sa delivery sa address mo.",
+      "How door to door delivery from China to the Philippines works, what it costs, and who pays for the last mile. Free delivery for 2 CBM and up near Malabon.",
     publishedAt: "2026-11-06",
+    updatedAt: "2026-12-23",
+    quickAnswer:
+      "Your seller sends the goods to our China warehouse, we ship them and clear customs, then your cargo goes from our Malabon warehouse to your address. Delivery is free for 2 CBM and up within 20 km of Malabon. For smaller cargo or farther places, a courier or truck delivers it and you pay that fee.",
     icon: "ship",
     related: ["paano-mag-order-sa-1688-ipadala-sa-pilipinas", "ano-ang-cargo-code", "china-to-philippines-shipping-time"],
     sections: [
@@ -392,10 +431,11 @@ export const guideInsights: Insight[] = [
           "1. Humingi ng quote: i-send ang item, dami, sukat, at timbang",
           "2. Kunin ang China warehouse address at cargo code mo",
           "3. Ipadala ng supplier sa warehouse, may cargo code sa bawat box",
-          "4. Susukatin at titimbangin sa warehouse, at makakatanggap ka ng final na bill",
-          "5. Magbayad, at aalis na ang cargo: sea 3–5 weeks, air 5–7 days",
+          "4. Susukatin at titimbangin sa warehouse para sa final na bill",
+          "5. Aalis na ang cargo: sea 3–5 weeks, air 5–7 days",
           "6. Customs clearance sa Pilipinas, kasama na sa rate",
-          "7. Pick up sa Malabon o ipa-deliver sa address mo",
+          "7. Magbayad pagdating sa Malabon, bago i-release",
+          "8. I-pick up o ipa-deliver sa address mo",
         ],
       },
       {
@@ -405,17 +445,86 @@ export const guideInsights: Insight[] = [
         ],
       },
       {
-        heading: "Delivery options",
-        bullets: [
-          "Pickup sa Malabon warehouse",
-          "FREE delivery para sa 2 CBM pataas sa loob ng 20 km mula Malabon",
-          "Delivery sa ibang lugar gamit ang third-party courier o trucking, may hiwalay na singil",
-        ],
+        heading: "Magkano ang door to door?",
+        table: {
+          caption: "Dalawang parte ang bayad",
+          head: ["Parte ng biyahe", "Magkano"],
+          rows: [
+            ["China warehouse hanggang Malabon", "Sea mula ₱250, air mula ₱500 per kg. Kasama ang customs, duties at taxes"],
+            ["Malabon hanggang sa iyo, 2 CBM pataas sa loob ng 20 km", "FREE"],
+            ["Malabon hanggang sa iyo, mas maliit o mas malayo", "Depende sa courier o truck, gaya ng Lalamove o Transportify"],
+            ["Pickup sa Malabon", "Walang delivery fee"],
+          ],
+        },
       },
       {
         heading: "Handa ka na?",
         paragraphs: [
           "Puwede kang mag-book ng shipment sa website o makipag-chat sa amin para sa quote. Sasabihin namin kung sea o air ang mas tipid para sa cargo mo.",
+        ],
+      },
+    ],
+  },
+  {
+    slug: "pinduoduo-to-philippines",
+    title: "Pinduoduo to Philippines: Paano Umorder at Ilang Araw",
+    seoTitle: "Pinduoduo to Philippines: How to Ship and How Many Days | KargoDoor PH",
+    description:
+      "How to ship Pinduoduo orders to the Philippines using a forwarder: steps, sea and air shipping time, cost from ₱250, and what to check before you order.",
+    publishedAt: "2026-12-23",
+    icon: "package",
+    quickAnswer:
+      "Send your Pinduoduo order to a forwarder’s China warehouse, and the forwarder ships it to the Philippines. With KargoDoor PH, sea freight takes about 3 to 5 weeks from ₱250, and air takes about 5 to 7 days from ₱500 per kg. Add the days your seller needs to reach the China warehouse.",
+    related: ["paano-mag-order-sa-1688-ipadala-sa-pilipinas", "ano-ang-cargo-code", "landed-cost-computation"],
+    sections: [
+      {
+        heading: "Bakit kailangan ng forwarder?",
+        paragraphs: [
+          "Ang Pinduoduo ay shopping app para sa mga buyer sa China, kaya maraming seller ang nagpapadala lang sa address na nasa China. Bibigyan ka ng forwarder ng China warehouse address. Doon ipapadala ng seller ang order mo, at mula roon ay ipapadala sa Pilipinas.",
+          "Kung may direct shipping papuntang Pilipinas ang listing at isa lang ang bibilhin mo, ikumpara muna ang presyo. Baka mas madali na iyon.",
+        ],
+      },
+      {
+        heading: "Paano umorder, step by step",
+        bullets: [
+          "1. I-send sa amin ang photo o link ng item. Titingnan namin kung puwede itong ipadala.",
+          "2. Kunin ang warehouse address at cargo code mo bago ka mag-checkout.",
+          "3. Ilagay ang warehouse address at cargo code sa delivery address.",
+          "4. I-send sa amin ang tracking number ng seller.",
+          "5. Susukatin at titimbangin ang box sa warehouse, tapos ipapadala sa Pilipinas.",
+          "6. Magbayad pagdating sa Malabon, tapos i-pick up o ipa-deliver.",
+        ],
+      },
+      {
+        heading: "Ilang araw at magkano?",
+        table: {
+          caption: "Mula China warehouse hanggang Malabon",
+          head: ["Shipping", "Time", "Starts at"],
+          rows: [
+            ["Sea, box hanggang 0.01 CBM", "3–5 weeks", "₱250"],
+            ["Sea, box hanggang 0.05 CBM", "3–5 weeks", "₱750"],
+            ["Air, ordinary items", "5–7 days", "₱500 per kg"],
+          ],
+        },
+        paragraphs: [
+          `Kasama na sa rate ang customs clearance, duties, at taxes. May ${transferFee} transfer fee bawat shipment. Hindi pa kasama ang araw na kailangan ng seller para makarating sa China warehouse ang item.`,
+        ],
+      },
+      {
+        heading: "Bago ka bumili",
+        bullets: [
+          "Madalas na Chinese ang app at Chinese payment ang tinatanggap. Siguraduhing kaya mong magbayad bago ka umasa sa order.",
+          "Mahirap ang return kapag nakaalis na ng China ang item. Ayusin ang mali o kulang na order habang nasa China pa ito.",
+          "Hindi sulit ang isang napakamurang piraso. Isama ang shipping bago mo sabihing mura ang item.",
+          "Huwag umorder ng peke o counterfeit. Magtanong muna para sa battery, liquid, pagkain, gamot, cosmetics, at branded items.",
+        ],
+      },
+      {
+        heading: "Mga karaniwang tanong",
+        bullets: [
+          "Puwede ba ang isang maliit na item lang? Oo, pero ikumpara muna ang ₱250 na simula ng sea freight sa presyo ng item.",
+          "Puwede ba ang iba't ibang seller? Oo. Iisang cargo code ang gamitin sa lahat ng seller mo.",
+          "Bibilhin ba ng KargoDoor PH ang item para sa akin? Ikaw ang oorder at magbabayad sa seller. Kung gusto mong kami ang maghanap ng supplier, tingnan ang China Sourcing page namin.",
         ],
       },
     ],

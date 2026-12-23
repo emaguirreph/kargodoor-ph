@@ -903,3 +903,18 @@ html.kc-open:has(.v5){overflow:hidden}
 .v5 .scene.photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center}
 @media (max-width:560px){.v5 .svc4 .svc .scene.photo{height:210px}}
 .v5 .svc4 .scene.photo{background:linear-gradient(#fdf1e2,#fff8ef)}
+/* Guide pages: rate tables */
+.v5 .gtable{overflow-x:auto;border:1px solid var(--line);border-radius:18px;background:var(--surface);max-width:920px;margin-inline:auto}
+.v5 .gtable table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:1rem}
+.v5 .gtable caption{text-align:left;padding:16px 18px;font:800 1rem/1.4 var(--f-h);color:var(--blue)}
+.v5 .gtable th,.v5 .gtable td{text-align:left;padding:13px 18px;border-top:1px solid var(--line);line-height:1.45;vertical-align:top}
+.v5 .gtable thead th{background:var(--surface-2);color:var(--muted);font-size:.86rem}
+.v5 .gtable tbody th{font-weight:800}
+.v5 .gtable td b{color:var(--green)}
+.v5 .gnote{max-width:920px;margin:16px auto 0;color:var(--muted);font-size:.95rem;line-height:1.6}
+.v5 .gnote a{color:var(--blue);font-weight:800;text-decoration:underline}
+.v5 .gnote+.gtable,.v5 .gtable+.gtable{margin-top:24px}
+.v5 .acontent .gtable{margin-inline:0;max-width:none}
+.v5 .aquick{border-left:5px solid var(--green);background:var(--surface);border-radius:0 16px 16px 0;padding:18px 22px}
+.v5 .aquick p{margin:0}
+@media (max-width:620px){.v5 .gtable th,.v5 .gtable td{padding:11px 12px;font-size:.92rem}}
