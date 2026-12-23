@@ -7,6 +7,9 @@ import { runNudges } from "./lib/messenger/nudge";
 import { messengerSend, type SocialEnv } from "./lib/admin/fb-social";
 import { runLeadFollowupEmails } from "./lib/leads/lead-emails";
 import { resendSender, type EmailEnv } from "./lib/admin/email-verification";
+import { sendTeamEmail, type SendEmailBinding } from "./lib/leads/notify";
+import { runSiteChecks } from "./lib/monitor/site-checks";
+import { runWeeklyReport } from "./lib/monitor/weekly-report";
 import { runStatusNotices, smsSender, type SmsEnv } from "./lib/notices/status-notices";
 
 (globalThis as { __kdEmailMessage?: unknown }).__kdEmailMessage = EmailMessage;
@@ -27,7 +30,7 @@ export default {
       return Response.redirect(`https://kargodoorph.com${url.pathname}${url.search}`, 301);
     return (handler as { fetch(request: Request, env: unknown, ctx: unknown): Promise<Response> }).fetch(request, env, ctx);
   },
-  async scheduled(_event: unknown, env: SocialEnv & EmailEnv & SmsEnv & { ADMIN_DB: D1Database }, ctx: { waitUntil(p: Promise<unknown>): void }) {
+  async scheduled(_event: unknown, env: SocialEnv & EmailEnv & SmsEnv & { ADMIN_DB: D1Database; LEAD_EMAIL?: SendEmailBinding; WORKER_SELF_REFERENCE: { fetch(url: string, init?: RequestInit): Promise<Response> } }, ctx: { waitUntil(p: Promise<unknown>): void }) {
     ctx.waitUntil(
       runNudges(env.ADMIN_DB, (pageId, psid, text, metadata) => messengerSend(env, pageId, psid, text, metadata))
         .then((r) => { if (r.sent || r.failed) console.log("messenger nudge", JSON.stringify(r)); })
@@ -43,6 +46,15 @@ export default {
         .then((r) => { if (r.sent || r.failed) console.log("lead follow-up emails", JSON.stringify(r)); })
         .catch((e) => console.error("lead follow-up emails", e)),
     );
+    // Website checks and the Friday report (lib/monitor), emailed to KargoDoor only.
+    const tellTeam = (subject: string, lines: string[]) => sendTeamEmail(env.LEAD_EMAIL, subject, lines);
+    // One after the other: the checks wait for the next run when the report goes out, to stay under the limit per run.
+    ctx.waitUntil((async () => {
+      const report = await runWeeklyReport(env.ADMIN_DB, tellTeam).catch((e) => { console.error("weekly report", e); return "failed" as const; });
+      if (report === "sent" || report === "failed") return;
+      const r = await runSiteChecks(env.ADMIN_DB, (url) => env.WORKER_SELF_REFERENCE.fetch(url, { redirect: "manual" }), tellTeam);
+      if (r.problems || r.alerted) console.log("website checks", JSON.stringify(r));
+    })().catch((e) => console.error("website checks", e)));
   },
 };
 

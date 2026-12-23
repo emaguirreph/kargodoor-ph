@@ -1,5 +1,5 @@
 /** Emails a new calculator lead to KargoDoor through the Cloudflare send_email binding. Never throws. */
-type SendEmailBinding = { send(message: unknown): Promise<void> };
+export type SendEmailBinding = { send(message: unknown): Promise<void> };
 type EmailMessageClass = new (from: string, to: string, raw: string) => unknown;
 
 export type LeadAlert = {
@@ -127,6 +127,13 @@ export async function sendLeadAlert(binding: SendEmailBinding | undefined, lead:
 
 export async function sendBookingAlert(binding: SendEmailBinding | undefined, booking: BookingAlert) {
   await sendAlert(binding, bookingAlertMessage(booking));
+}
+
+/** For the Friday report and website alerts. Unlike the alerts above it throws, so the caller can try again. */
+export async function sendTeamEmail(binding: SendEmailBinding | undefined, subject: string, lines: string[]) {
+  const EmailMessage = (globalThis as { __kdEmailMessage?: EmailMessageClass }).__kdEmailMessage;
+  if (!binding || !EmailMessage) throw new Error("The LEAD_EMAIL binding is not available.");
+  await binding.send(new EmailMessage(FROM, TO, alertMessage(subject, lines, new Date())));
 }
 
 async function sendAlert(binding: SendEmailBinding | undefined, raw: string) {
