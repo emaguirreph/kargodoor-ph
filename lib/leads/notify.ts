@@ -82,6 +82,27 @@ export async function sendSourcingAlert(binding: SendEmailBinding | undefined, l
   await sendAlert(binding, sourcingAlertMessage(lead));
 }
 
+export type GuideAlert = { leadCode: string; fullName: string; phone: string; email: string; item: string; timing: string };
+
+export function guideAlertMessage(lead: GuideAlert, now = new Date()) {
+  return alertMessage(`New guide lead ${lead.leadCode}: ${lead.fullName} (${lead.timing})`, [
+    `Someone asked for the free Landed Cost Guide on kargodoorph.com/landed-cost-guide.`,
+    ``,
+    `Lead: ${lead.leadCode}`,
+    `Name: ${oneLine(lead.fullName)}`,
+    `Phone: ${oneLine(lead.phone)}`,
+    `Email: ${oneLine(lead.email)}`,
+    `Wants to import: ${oneLine(lead.item)}`,
+    `Plans to ship: ${lead.timing}`,
+    ``,
+    `Open Leads in admin: https://kargodoorph.com/admin/leads`,
+  ], now);
+}
+
+export async function sendGuideAlert(binding: SendEmailBinding | undefined, lead: GuideAlert) {
+  await sendAlert(binding, guideAlertMessage(lead));
+}
+
 export type SignupAlert = { fullName: string; mobile: string; email: string; address: string; shipsWhat: string; heardFrom: string; referralCode: string };
 
 export function signupAlertMessage(signup: SignupAlert, now = new Date()) {

@@ -36,6 +36,7 @@
     "test:quote-parity": "esbuild tests/admin/public-admin-quote-parity.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/quote-parity.test.mjs --log-level=warning && esbuild tests/shipping-estimate.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/shipping-estimate.test.mjs --log-level=warning && node --test .admin-local/quote-parity.test.mjs .admin-local/shipping-estimate.test.mjs",
     "test:inquiry-sources": "esbuild tests/inquiry-source.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/inquiry-source.test.mjs --log-level=warning && node --test .admin-local/inquiry-source.test.mjs",
     "test:seo-pages": "esbuild tests/seo-pages.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/seo-pages.test.mjs --log-level=warning && node --test .admin-local/seo-pages.test.mjs",
+    "test:landed-cost-guide": "esbuild tests/landed-cost-guide.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/landed-cost-guide.test.mjs --log-level=warning && node --test .admin-local/landed-cost-guide.test.mjs",
     "test:monitor": "esbuild tests/monitor.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.admin-local/monitor.test.mjs --log-level=warning && node --test .admin-local/monitor.test.mjs",
     "test:signup-flow": "node scripts/test-signup-flow-http.mjs"
   },
