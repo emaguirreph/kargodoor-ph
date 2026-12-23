@@ -56,7 +56,7 @@ const CSS = `
 .lead-facts dt,.lead-details dt{font-size:1rem;font-weight:600;color:#3d3d3a}
 .lead-facts dd,.lead-details dd{margin:0;font-size:1.04rem;font-weight:700;overflow-wrap:anywhere}
 .lead-chat{border-top:5px solid #7b4bd1!important;background:#f6f1ff!important}.lead-page .lead-chat h2{font-size:1.15rem!important}.lead-page .lead-chat p{margin:12px 0 0}.lead-chat small{display:block;margin-top:2px}.lead-bubble{display:inline-block;background:#fff;border:1px solid #d9d0f0;border-radius:14px;padding:8px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
-.lead-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,400px);gap:14px;align-items:start}
+.lead-cols{display:grid;grid-template-columns:minmax(0,560px) minmax(0,1fr);gap:14px;align-items:start}
 .lead-cols.lead-single{grid-template-columns:minmax(0,1fr)}
 .lead-side,.lead-main{display:grid;gap:14px;min-width:0}
 .lead-messages{border-top:5px solid #f08a24!important;background:#fff7ec!important}
@@ -73,6 +73,7 @@ const CSS = `
 .lead-page .msg-chev,.lead-page .k-copy-wrap>.k-copy-icon,.lead-page .msg-pane details.is-active>summary{display:none!important}
 .lead-page .msg-pane{padding:12px}
 .lead-page .msg-pane textarea{min-height:140px!important;font-size:1rem;line-height:1.35;field-sizing:content;margin:0;padding-right:10px}
+@media(min-width:1560px){.lead-side{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto 1fr;align-items:start}.lead-side>section:first-child{grid-row:1/span 2}}
 @media(max-width:1100px){.lead-cols{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:900px){.lead-page .msg-nav{display:none}.lead-page .msg-pane{padding:0}.lead-page .msg-pane details.is-active>summary{display:block!important}}
 @media(max-width:520px){.lead-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.lead-page .lead-head .actions .button{width:auto;flex:1 1 auto}.lead-page .lead-send>*{width:auto!important;font-size:.94rem!important;flex:1 1 0;min-width:0;padding-left:8px;padding-right:8px;white-space:nowrap}.lead-page .lead-send>.lead-sent{flex:1 1 100%;order:-1;justify-content:center}.lead-page .lead-send>form{padding:0}.lead-page .lead-send form button{width:100%;padding:7px 4px;font-size:.94rem}}
