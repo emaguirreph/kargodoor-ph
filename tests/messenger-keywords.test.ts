@@ -29,9 +29,13 @@ test("keywords need whole words", () => {
   assert.deepEqual(ids("Hello"), []);
 });
 
-test("replies never publish a per-CBM sea rate", () => {
-  for (const r of KEYWORD_RULES) assert.doesNotMatch(r.reply, /₱\s*[\d,]+\s*\/\s*cbm|per cbm|7,?999|9,?500/i, r.id);
-  assert.match(KEYWORD_RULES.find((r) => r.id === "price")!.reply, /message us for the current sea rate/);
+test("the price answer lists every package rate, same as the website FAQ", () => {
+  const price = KEYWORD_RULES.find((r) => r.id === "price")!.reply;
+  for (const rate of ["₱250", "₱750", "₱1,499", "₱9,500 per CBM", "₱1,700", "₱8,999 per CBM", "₱23 per kg", "₱500 per kg", "kargodoorph.com/rates-calculator"]) assert.ok(price.includes(rate), rate);
+  for (const r of KEYWORD_RULES) {
+    assert.ok(r.reply.length < 2000, r.id); // Messenger text limit
+    assert.doesNotMatch(r.reply, /7,?999/, r.id);
+  }
 });
 
 test("FAQ button taps and FAQ answers are recognised", () => {
@@ -40,6 +44,8 @@ test("FAQ button taps and FAQ answers are recognised", () => {
   // Business Suite formats the answer on one line with bullets.
   assert.equal(faqAnswerRule("Hello po! From China to Manila: • Sea: 3–5 weeks • Air: 5–7 days • FREE delivery for 2 CBM and up within 20 km."), "how_long");
   assert.equal(faqAnswerRule("1. Create an account with Kargodoorph.com 2. Click Book a shipment 3. Make sure"), "book");
+  assert.equal(faqAnswerRule("• Wala po! Kahit 1 small box, from ₱250 via sea"), "minimum");
+  for (const r of KEYWORD_RULES) assert.equal(faqAnswerRule(r.reply), r.id);
   assert.equal(faqAnswerRule("Salamat po!"), null);
 });
 
@@ -107,7 +113,7 @@ test("answers a keyword once per chat per 24 hours", async () => {
   const s = setup();
   await handleWebhook(customer("magkano po?", { at: s.now() }), s.deps);
   assert.equal(s.sent.length, 1);
-  assert.match(s.sent[0].text, /message us for the current sea rate/);
+  assert.match(s.sent[0].text, /KD Mini, up to 0.01 CBM/);
   s.tick(HOUR);
   await handleWebhook(customer("magkano po ulit?", { at: s.now() }), s.deps);
   assert.equal(s.sent.length, 1, "same keyword within 24h is not repeated");
@@ -145,7 +151,7 @@ test("greetings, our own echoes and Meta FAQ answers do not count as staff", asy
   // Meta's FAQ answered "how long": that topic counts as answered.
   await handleWebhook(echo("Hello po! From China to Manila: • Sea: 3–5 weeks • Air: 5–7 days • FREE delivery for 2 CBM and up within 20 km.", { at: s.now() }), s.deps);
   await handleWebhook(customer("magkano and gaano katagal?", { at: s.now() }), s.deps);
-  assert.deepEqual(s.sent.map((m) => m.text.split("\n")[0]), ["• Sea: small boxes from ₱250"]);
+  assert.deepEqual(s.sent.map((m) => m.text.split("\n")[0]), ["Hello po! Thank you for your interest. Here are our rates:"]);
 });
 
 test("skips FAQ button taps, duplicates, Instagram and when turned off", async () => {
@@ -157,7 +163,7 @@ test("skips FAQ button taps, duplicates, Instagram and when turned off", async (
   await handleWebhook(dup, s.deps);
   await handleWebhook({ ...customer("magkano"), object: "instagram" }, s.deps);
   assert.equal(s.sent.length, 1);
-  assert.match(s.sent[0].text, /From China to Manila/);
+  assert.match(s.sent[0].text, /3–5 weeks/);
 
   const off = setup(false);
   await handleWebhook(customer("magkano?", { at: off.now() }), off.deps);
