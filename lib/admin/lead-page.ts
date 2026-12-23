@@ -2,6 +2,7 @@ import type { D1Database } from "@cloudflare/workers-types";
 import { LEAD_EMAIL_FROM, LEAD_EMAIL_REPLY_TO, leadMessagesSent, sendLeadMessageOnce, type LeadMessageKey, type LeadMessageSent } from "@/lib/leads/lead-emails";
 import type { SendEmail } from "./email-verification";
 import { sizeNotGiven } from "./add-inquiry";
+import { manilaDateTime } from "./finance-dates";
 import { intlPhone } from "./lead-followups";
 import { htmlFor, manila } from "./notification-buttons";
 import { AdminError, type AdminUser } from "./security";
@@ -43,6 +44,7 @@ const CSS = `
 .lead-page .lead-send{margin:0 0 10px}
 .lead-facts dt{font-size:1rem;font-weight:600;color:#3d3d3a}
 .lead-facts dd{margin:0;font-size:1.04rem;font-weight:700;overflow-wrap:anywhere}
+.lead-side .lead-chat h2{font-size:1.15rem!important}.lead-side .lead-chat p{margin:12px 0 0}.lead-chat small{display:block;margin-top:2px}.lead-bubble{display:inline-block;background:#fff;border:1px solid #d9d0f0;border-radius:14px;padding:8px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .lead-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,400px);gap:14px;align-items:start}
 .lead-cols.lead-single{grid-template-columns:minmax(0,1fr)}
 .lead-side{display:grid;gap:14px}
@@ -75,6 +77,7 @@ export async function leadMessagesEmailed(db: D1Database, leadId: string): Promi
 
 export function leadPageBody(lead: Row, o: {
   path: string; csrf: string; canWrite: boolean; item: string; cameFrom?: string; messages: LeadMessage[]; emailed: Map<string, LeadMessageSent>;
+  chat?: { pageId: string; messages: { body: string; sent_at: number }[] } | null;
   automaticEmails: string[]; followups: string; manage: string; saved: boolean; justEmailed: string;
 }): string {
   const id = String(lead.id), link = `${o.path}?id=${encodeURIComponent(id)}`;
@@ -118,8 +121,9 @@ export function leadPageBody(lead: Row, o: {
     const boxId = `lead-message-${id}-${message.key}`;
     return `<details class="customer-notification"${index ? "" : " open"}><summary>${esc(message.title)}</summary>${messageBox(message, boxId)}</details>`;
   }).join("")}${copyScript()}<script src="/admin-notification-buttons.js" defer></script><script src="/admin-lead-whatsapp.js" defer></script></section>` : "";
+  const chat = o.chat ? `<section class="lead-chat"><div class="lead-head"><h2>Messenger chat</h2><a class="button lead-quiet" href="https://business.facebook.com/latest/inbox/messenger?asset_id=${encodeURIComponent(o.chat.pageId)}" target="_blank" rel="noopener">Open Messenger inbox</a></div>${o.chat.messages.map((m) => `<p><span class="lead-bubble">${esc(m.body)}</span><small class="muted">${esc(manilaDateTime(new Date(m.sent_at).toISOString()))}</small></p>`).join("")}<p class="muted">Only what the customer wrote at the start of the chat. Read the rest and reply in Messenger.</p></section>` : "";
   const automatic = o.automaticEmails.length ? `<section><h2>Automatic emails</h2>${o.automaticEmails.map((line) => `<p>${esc(line)}</p>`).join("")}</section>` : "";
-  const side = `${o.manage}${o.followups}${automatic}`;
+  const side = `${chat}${o.manage}${o.followups}${automatic}`;
   return `<style>${CSS}</style><div class="lead-page"><section class="lead-top"><div class="lead-head"><h2>${esc(lead.full_name)} <span class="muted" style="font-size:1rem;font-weight:600">${esc(lead.lead_code)}</span></h2><div class="actions"><a class="button lead-quiet" href="${o.path}">Back</a><a class="button" href="/admin/quotations?new=1&lead_id=${encodeURIComponent(id)}">Create Quotation</a>${o.canWrite ? `${lead.archived_at ? "" : `<a class="button lead-quiet" href="${link}&archive=1">Archive</a>`}<a class="button lead-quiet lead-danger" href="${link}&delete=1">Delete permanently</a>` : ""}</div></div>${notice ? `<p class="notice" style="margin:12px 0 0">${notice}</p>` : ""}<dl class="lead-facts">${facts.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl></section>
 <div class="lead-cols${messages && side ? "" : " lead-single"}">${messages}${side ? `<div class="lead-side">${side}</div>` : ""}</div></div>`;
 }

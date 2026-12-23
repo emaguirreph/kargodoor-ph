@@ -1,6 +1,7 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { esc } from "./ui";
 import { validEmail } from "./quotation-view";
+import { isPlaceholderName } from "@/lib/messenger/leads";
 import { copyButton } from "./shipping-instructions";
 
 /**
@@ -90,7 +91,7 @@ export function nextFollowupDate(lead: Row): string {
 }
 
 function firstName(lead: Row): string {
-  const name = String(lead.full_name ?? "").trim().split(/\s+/)[0] ?? "";
+  const name = isPlaceholderName(lead.full_name) ? "" : String(lead.full_name ?? "").trim().split(/\s+/)[0] ?? "";
   return name || "po";
 }
 

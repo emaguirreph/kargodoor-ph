@@ -1,10 +1,11 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { handleWebhook, validSignature, type WebhookPayload } from "@/lib/messenger/auto-reply";
 import { d1ReplyStore } from "@/lib/messenger/d1-store";
+import { saveMessengerLead, stopFollowups } from "@/lib/messenger/leads";
 import { OWN_METADATA, REPLY_DELAY_MS } from "@/lib/messenger/keyword-replies";
-import { messengerSend, type SocialEnv } from "@/lib/admin/fb-social";
+import { messengerName, messengerSend, type SocialEnv } from "@/lib/admin/fb-social";
 
-// Meta Messenger webhook for keyword auto-replies (2026-12-05).
+// Meta Messenger webhook for keyword auto-replies (2026-12-05) and new chats into Leads (2026-12-23).
 // Meta app > Webhooks > Page: Callback URL https://kargodoorph.com/api/messenger/webhook,
 // Verify token = the MESSENGER_VERIFY_TOKEN Worker secret, fields: messages, message_echoes.
 
@@ -39,6 +40,8 @@ export async function POST(request: Request) {
     store: d1ReplyStore(env.ADMIN_DB),
     send: (pageId, psid, body) => messengerSend(env, pageId, psid, body, OWN_METADATA),
     appId: env.FB_APP_ID,
+    saveLead: (message) => saveMessengerLead(env.ADMIN_DB, message, (pageId, psid) => messengerName(env, pageId, psid)),
+    stop: (pageId, psid, at) => stopFollowups(env.ADMIN_DB, pageId, psid, at),
     wait: () => new Promise((resolve) => setTimeout(resolve, REPLY_DELAY_MS)),
   }).then((outcomes) => {
     for (const o of outcomes) if (o.action.startsWith("error")) console.error("messenger webhook", o.action);

@@ -35,7 +35,7 @@ export function weeklyReportEmail(facts: WeeklyFacts): { subject: string; lines:
       "Only linked records are counted, so this can be lower than your total sales.", "",
       "WEBSITE",
       ...(!checks.ready || !checks.lastChecked ? ["Not checked yet."] : checks.problems.length ? checks.problems.map((row) => `- ${row.url}: ${row.problem}`) : [`${checks.total - checks.waiting} addresses checked, no problems.`]), "",
-      "Messenger, WhatsApp and Viber chats are counted only when you tap Add inquiry in Leads.",
+      "WhatsApp and Viber chats are counted only when you tap Add inquiry in Leads. Messenger chats too, unless saving them to Leads is turned on in FB Posts.",
       "Full report: https://kargodoorph.com/admin/inquiry-sources?days=7",
     ],
   };

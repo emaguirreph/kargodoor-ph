@@ -326,6 +326,16 @@ export async function messengerSend(env: SocialEnv, fbPageId: string, psid: stri
   return { ok: true };
 }
 
+/** The customer's name on Facebook. Null until Meta approves Business Asset User Profile Access, or when the profile gives none. */
+export async function messengerName(env: SocialEnv, fbPageId: string, psid: string): Promise<string | null> {
+  if (!/^\d{5,30}$/.test(psid)) return null;
+  const row = await env.ADMIN_DB.prepare(`SELECT id FROM social_pages WHERE fb_page_id=? AND active=1`).bind(fbPageId).first<{ id: number }>();
+  const pt = row && await pageToken(env, row.id);
+  if (!pt) return null;
+  const r = await graph<{ first_name?: string; last_name?: string }>("GET", `/${psid}`, pt.token, { fields: "first_name,last_name" });
+  return r.ok ? [r.data.first_name, r.data.last_name].filter(Boolean).join(" ") || null : null;
+}
+
 /** Is the Page sending Messenger events to our app's webhook? */
 export async function messengerSubscribed(env: SocialEnv, pageId: number): Promise<{ ok: true; on: boolean } | { ok: false; error: string }> {
   const pt = await pageToken(env, pageId);
