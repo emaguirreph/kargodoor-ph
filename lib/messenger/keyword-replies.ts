@@ -15,8 +15,8 @@ export type KeywordRule = {
   keywords: string[];
   /** Extra patterns tried on the normalized text. */
   patterns?: RegExp[];
-  /** How Meta's own FAQ answer for this topic starts in Business Suite (a separate copy, Dec 5 2026 texts). */
-  metaFaqStart: string;
+  /** How Meta's own FAQ answers for this topic start in Business Suite (a separate copy; every wording used so far). */
+  metaFaqStarts: string[];
   reply: string;
 };
 
@@ -30,7 +30,10 @@ export const KEYWORD_RULES: KeywordRule[] = [
     label: "Track my cargo",
     keywords: ["track", "tracking", "tracking number", "nasaan na", "nasan na", "asan na", "san na", "where is my cargo", "where is my package", "status ng cargo", "status ng shipment", "update sa cargo", "update ng cargo"],
     patterns: [/\bkd(sea|air)\s?\d{3,}/],
-    metaFaqStart: "kargodoorph.com/track (KDSEA- or KDAIR- number)",
+    metaFaqStarts: [
+      "kargodoorph.com/track (KDSEA- or KDAIR- number)",
+      "You can track your cargo: kargodoorph.com/track Or send dito ang tracking number",
+    ],
     reply: [
       "Hello po! You can check your cargo anytime at kargodoorph.com/track.",
       "",
@@ -43,7 +46,10 @@ export const KEYWORD_RULES: KeywordRule[] = [
     id: "price",
     label: "Magkano ang shipping?",
     keywords: ["magkano", "magkno", "mgkano", "magkanu", "presyo", "price", "prices", "pricing", "rate", "rates", "how much", "hm", "hmp", "cost", "singil", "quote", "quotation", "shipping fee"],
-    metaFaqStart: "Sea: small boxes from ₱250 Bigger cargo: message us",
+    metaFaqStarts: [
+      "Sea: small boxes from ₱250 Bigger cargo: message us",
+      "Sea: small boxes Starts at ₱250 Bigger cargo: Starts at ₱8999 per CBM",
+    ],
     reply: [
       "Hello po! Thank you for your interest. Here are our rates:",
       "",
@@ -71,7 +77,10 @@ export const KEYWORD_RULES: KeywordRule[] = [
     id: "minimum",
     label: "May minimum ba?",
     keywords: ["minimum", "min order", "minimum order", "moq", "kahit isa", "kahit 1", "kahit isang box", "isang box lang", "1 box lang", "1 piece lang", "isang piraso"],
-    metaFaqStart: "Wala po! Kahit 1 small box, from ₱250 via sea",
+    metaFaqStarts: [
+      "Wala po! Kahit 1 small box, from ₱250 via sea",
+      "Wala po! Kahit 1 small box, pwede po. Starts at ₱250",
+    ],
     reply: [
       "Hello po! We don't have a minimum. Even one small box is welcome, and sea shipping starts at ₱250.",
       "",
@@ -84,7 +93,10 @@ export const KEYWORD_RULES: KeywordRule[] = [
     id: "how_long",
     label: "Gaano katagal?",
     keywords: ["how long", "gaano katagal", "gano katagal", "gaano tagal", "gano tagal", "katagal", "ilang araw", "ilang days", "ilang weeks", "ilang linggo", "lead time", "transit time", "how many days", "how many weeks", "kailan darating", "kelan darating", "eta"],
-    metaFaqStart: "Hello po! From China to Manila: Sea: 3–5 weeks Air: 5–7 days",
+    metaFaqStarts: [
+      "Hello po! From China to Manila: Sea: 3–5 weeks Air: 5–7 days",
+      "Hello po! From China Warehouse to Manila Warehouse: Sea: 3–5 weeks",
+    ],
     reply: [
       "Hello po! From China to Manila, sea takes around 3–5 weeks and air takes around 5–7 days.",
       "",
@@ -99,7 +111,9 @@ export const KEYWORD_RULES: KeywordRule[] = [
     id: "book",
     label: "Book your own shipment",
     keywords: ["book", "booking", "mag book", "magbook", "how to book", "paano mag book", "pano mag book", "create account", "create an account", "gumawa ng account", "sign up", "signup"],
-    metaFaqStart: "1. Create an account with Kargodoorph.com 2. Click Book a shipment",
+    metaFaqStarts: [
+      "1. Create an account with Kargodoorph.com 2. Click Book a shipment",
+    ],
     reply: [
       "Hello po! You can book your shipment online:",
       "",
@@ -116,7 +130,9 @@ export const KEYWORD_RULES: KeywordRule[] = [
     id: "how_to_ship",
     label: "Paano mag-ship?",
     keywords: ["how to ship", "how to order", "how does it work", "paano mag ship", "pano mag ship", "paano magship", "pano magship", "paano mag order", "pano mag order", "paano magpadala", "pano magpadala", "paano mag import", "pano mag import", "paano po ang process", "process", "proseso", "steps"],
-    metaFaqStart: "Quick Shipment? Create an account at KargoDoorph.com",
+    metaFaqStarts: [
+      "Quick Shipment? Create an account at KargoDoorph.com",
+    ],
     reply: [
       "Hello po! We'll be happy to help. There are two ways to ship with us:",
       "",
@@ -141,7 +157,9 @@ export const KEYWORD_RULES: KeywordRule[] = [
     id: "warehouse",
     label: "Saan ang warehouse?",
     keywords: ["warehouse", "bodega", "china address", "warehouse address", "saan kayo", "san kayo", "where are you located", "where is your warehouse", "location"],
-    metaFaqStart: "China (sea): Guangzhou, Yiwu, Shishi for batteries",
+    metaFaqStarts: [
+      "China (sea): Guangzhou, Yiwu, Shishi for batteries",
+    ],
     reply: [
       "Hello po! Here are our warehouse locations:",
       "",
@@ -171,7 +189,7 @@ export const REPLY_DELAY_MS = 5000;
 export const OWN_METADATA = "kd-keyword-reply";
 
 // The Business Suite FAQ buttons send the question text; Meta answers those itself.
-export const FAQ_BUTTON_QUESTIONS = KEYWORD_RULES.map((r) => r.label);
+export const FAQ_BUTTON_QUESTIONS = [...KEYWORD_RULES.map((r) => r.label), "Shipping Rates"];
 
 // Business Suite greeting and away messages. These echoes are automatic, not a person replying.
 export const GREETING_MARKERS = ["for a quick quote po", "pasend lang po", "offline po kami", "how can we help you today", "babalik kami by"];
@@ -223,7 +241,7 @@ export function faqAnswerRule(text: string): KeywordRule["id"] | null {
   // Compare the start of each answer, letters and digits only, so Business Suite's one-line
   // layout with bullets matches our line-by-line version.
   for (const rule of KEYWORD_RULES) {
-    for (const answer of [rule.metaFaqStart, rule.reply]) {
+    for (const answer of [...rule.metaFaqStarts, rule.reply]) {
       const start = squash(answer).slice(0, 40);
       if (start.length >= 15 && t.includes(start)) return rule.id;
     }

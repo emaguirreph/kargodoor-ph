@@ -46,6 +46,12 @@ test("FAQ button taps and FAQ answers are recognised", () => {
   assert.equal(faqAnswerRule("1. Create an account with Kargodoorph.com 2. Click Book a shipment 3. Make sure"), "book");
   assert.equal(faqAnswerRule("• Wala po! Kahit 1 small box, from ₱250 via sea"), "minimum");
   for (const r of KEYWORD_RULES) assert.equal(faqAnswerRule(r.reply), r.id);
+  // Wording found in Business Suite on Dec 23 2026.
+  assert.equal(isFaqButtonText("Shipping Rates"), true);
+  assert.equal(faqAnswerRule("• Sea: small boxes Starts at ₱250\n• Bigger cargo: Starts at ₱8999 per CBM\n• Air: ₱500/kg"), "price");
+  assert.equal(faqAnswerRule("• Wala po! Kahit 1 small box, pwede po. • Starts at ₱250 via air"), "minimum");
+  assert.equal(faqAnswerRule("Hello po! From China Warehouse to Manila Warehouse: • Sea: 3–5 weeks • Air: 5–7 days"), "how_long");
+  assert.equal(faqAnswerRule("You can track your cargo: • kargodoorph.com/track • Or send dito ang tracking number, kami na mag-check"), "track");
   assert.equal(faqAnswerRule("Salamat po!"), null);
 });
 
