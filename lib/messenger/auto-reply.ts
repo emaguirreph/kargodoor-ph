@@ -1,7 +1,7 @@
 // Messenger webhook handling for keyword auto-replies. No Cloudflare or Next.js imports here,
 // so the logic can be tested with an in-memory store (tests/messenger-keywords.test.ts).
 import {
-  ADMIN_QUIET_HOURS, KEYWORD_RULES, KEYWORD_WINDOW_HOURS, MAX_REPLIES_PER_CHAT, MAX_REPLIES_PER_MESSAGE, OWN_METADATA,
+  ADMIN_QUIET_HOURS, AUTOMATION_ECHO_MS, KEYWORD_RULES, KEYWORD_WINDOW_HOURS, MAX_REPLIES_PER_CHAT, MAX_REPLIES_PER_MESSAGE, OWN_METADATA,
   faqAnswerRule, isFaqButtonText, isGreetingText, matchRules, type KeywordRule,
 } from "./keyword-replies";
 
@@ -22,7 +22,7 @@ export type MessagingEvent = {
 };
 export type WebhookPayload = { object?: string; entry?: { id?: string; time?: number; messaging?: MessagingEvent[] }[] };
 
-export type ThreadState = { lastAdminAt: number | null };
+export type ThreadState = { lastAdminAt: number | null; lastCustomerAt: number | null };
 
 /** Storage the handler needs. The D1 version is in lib/messenger/d1-store.ts. */
 export interface ReplyStore {
@@ -88,6 +88,10 @@ export async function handleWebhook(payload: WebhookPayload, deps: Deps): Promis
   return out;
 }
 
+/** Whether a Page message at `pageAt` came too fast after the customer's message to be typed by a person. */
+const isAutomationTime = (pageAt: number, customerAt: number | null) =>
+  customerAt !== null && pageAt >= customerAt && pageAt - customerAt < AUTOMATION_ECHO_MS;
+
 async function handleEvent(pageId: string, ev: MessagingEvent, deps: Deps): Promise<Outcome> {
   const { store } = deps;
   const now = deps.now ?? Date.now;
@@ -107,6 +111,8 @@ async function handleEvent(pageId: string, ev: MessagingEvent, deps: Deps): Prom
       return { psid, action: "faq echo", rules: [faq] };
     }
     if (text && isGreetingText(text)) return { psid, action: "greeting echo" };
+    const { lastCustomerAt } = await store.thread(pageId, psid);
+    if (isAutomationTime(at, lastCustomerAt)) return { psid, action: "automation echo" };
     await store.noteAdmin(pageId, psid, at);
     return { psid, action: "admin reply" };
   }
@@ -138,7 +144,8 @@ async function handleEvent(pageId: string, ev: MessagingEvent, deps: Deps): Prom
 
   const t = now();
   const thread = await store.thread(pageId, psid);
-  if (thread.lastAdminAt && thread.lastAdminAt > t - ADMIN_QUIET_HOURS * HOUR) return { psid, action: "skip: staff answered recently" };
+  // The automation's echo can be handled before this message was recorded, so check the time here too.
+  if (thread.lastAdminAt && thread.lastAdminAt > t - ADMIN_QUIET_HOURS * HOUR && !isAutomationTime(thread.lastAdminAt, at)) return { psid, action: "skip: staff answered recently" };
 
   const windowStart = t - KEYWORD_WINDOW_HOURS * HOUR;
   let budget = Math.min(MAX_REPLIES_PER_MESSAGE, MAX_REPLIES_PER_CHAT - (await store.sentSince(pageId, psid, windowStart)));

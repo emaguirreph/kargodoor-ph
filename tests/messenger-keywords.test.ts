@@ -69,15 +69,15 @@ test("signature check", async () => {
 
 function memoryStore(enabled = true) {
   const seen = new Set<string>();
-  const threads = new Map<string, { admin: number | null }>();
+  const threads = new Map<string, { admin: number | null; customer: number | null }>();
   const sends = new Map<string, { at: number; source: "bot" | "faq" }>();
   const logs: { rule: string; ok: boolean; result: string }[] = [];
   const store: ReplyStore = {
     enabled: async () => enabled,
     firstTime: async (mid) => (seen.has(mid) ? false : (seen.add(mid), true)),
-    thread: async (p, u) => ({ lastAdminAt: threads.get(`${p}|${u}`)?.admin ?? null }),
-    noteCustomer: async () => {},
-    noteAdmin: async (p, u, at) => { threads.set(`${p}|${u}`, { admin: at }); },
+    thread: async (p, u) => ({ lastAdminAt: threads.get(`${p}|${u}`)?.admin ?? null, lastCustomerAt: threads.get(`${p}|${u}`)?.customer ?? null }),
+    noteCustomer: async (p, u, at) => { threads.set(`${p}|${u}`, { admin: threads.get(`${p}|${u}`)?.admin ?? null, customer: at }); },
+    noteAdmin: async (p, u, at) => { threads.set(`${p}|${u}`, { customer: threads.get(`${p}|${u}`)?.customer ?? null, admin: at }); },
     lastSent: async (p, u, r) => sends.get(`${p}|${u}|${r}`)?.at ?? null,
     sentSince: async (p, u, since) => [...sends.entries()].filter(([k, v]) => k.startsWith(`${p}|${u}|`) && v.source === "bot" && v.at > since).length,
     claim: async (p, u, r, at, source) => {
@@ -147,6 +147,26 @@ test("staff reply pauses keyword answers for 6 hours", async () => {
   s.tick(6 * HOUR);
   await handleWebhook(customer("magkano?", { at: s.now() }), s.deps);
   assert.equal(s.sent.length, 1);
+});
+
+test("an automatic Business Suite message with any wording does not pause the answers", async () => {
+  const s = setup();
+  // Normal order: the customer writes, the automation answers 2 seconds later (new wording, then a picture).
+  await handleWebhook(customer("hello", { at: s.now() }), s.deps);
+  await handleWebhook(echo("Some new greeting nobody told us about", { at: s.now() + 2000 }), s.deps);
+  await handleWebhook(echo("", { at: s.now() + 3000 }), s.deps);
+  s.tick(60_000);
+  await handleWebhook(customer("magkano?", { at: s.now() }), s.deps);
+  assert.equal(s.sent.length, 1);
+  // The automation's echo arrives before the customer's message.
+  await handleWebhook(echo("Another automatic text", { psid: "u9", at: s.now() + 1000 }), s.deps);
+  await handleWebhook(customer("magkano?", { psid: "u9", at: s.now() }), s.deps);
+  assert.equal(s.sent.length, 2);
+  // A person who answers a minute later still pauses it.
+  await handleWebhook(echo("Hi po, ano pong item?", { at: s.now() + 60_000 }), s.deps);
+  s.tick(HOUR);
+  await handleWebhook(customer("gaano katagal?", { at: s.now() }), s.deps);
+  assert.equal(s.sent.length, 2);
 });
 
 test("greetings, our own echoes and Meta FAQ answers do not count as staff", async () => {
