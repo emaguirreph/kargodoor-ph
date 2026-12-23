@@ -108,7 +108,6 @@ export function Footer() {
               <Link key={item.href} href={item.href}>{item.label}</Link>
             ))}
             <Link href="/sourcing">CHINA SOURCING</Link>
-            <Link href="/landed-cost-guide">FREE LANDED COST GUIDE</Link>
             <Link href="/shipping-from-china-to-philippines">CHINA TO PHILIPPINES</Link>
             <Link href="/small-package-shipping-china-to-philippines">SMALL PACKAGES</Link>
             {/* Plain link: /admin sits behind Cloudflare Access, so it needs a full page load, not client-side navigation. */}
