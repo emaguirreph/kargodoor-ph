@@ -147,7 +147,7 @@ test("greetings, our own echoes and Meta FAQ answers do not count as staff", asy
   // Meta's FAQ answered "how long": that topic counts as answered.
   await handleWebhook(echo("Hello po! From China to Manila: • Sea: 3–5 weeks • Air: 5–7 days • FREE delivery for 2 CBM and up within 20 km.", { at: s.now() }), s.deps);
   await handleWebhook(customer("magkano and gaano katagal?", { at: s.now() }), s.deps);
-  assert.deepEqual(s.sent.map((m) => m.text.split("\n")[0]), ["Hi there! 😊 Thanks for asking. Our rates start at:"]);
+  assert.deepEqual(s.sent.map((m) => m.text.split("\n")[0]), ["Hi! It depends on the size and weight, but here's where we start:"]);
 });
 
 test("skips FAQ button taps, duplicates, Instagram and when turned off", async () => {
@@ -159,7 +159,7 @@ test("skips FAQ button taps, duplicates, Instagram and when turned off", async (
   await handleWebhook(dup, s.deps);
   await handleWebhook({ ...customer("magkano"), object: "instagram" }, s.deps);
   assert.equal(s.sent.length, 1);
-  assert.match(s.sent[0].text, /From China to Manila/);
+  assert.match(s.sent[0].text, /3–5 weeks/);
 
   const off = setup(false);
   await handleWebhook(customer("magkano?", { at: off.now() }), off.deps);
