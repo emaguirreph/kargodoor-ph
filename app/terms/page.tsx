@@ -11,7 +11,7 @@ export const metadata = pageMetadata(
 export default function TermsPage() {
   return (
     <LegalPage title="TERMS OF SERVICE" updated={LEGAL_UPDATED}>
-      <p>These terms apply when you use kargodoorph.com, message us, or ship with KargoDoor PH. By using our service you agree to them.</p>
+      <p>These terms apply when you use kargodoorph.com, message us, or ship with KargoDoor PH, operated by KARGODOOR CARGO FORWARDING. By using our service you agree to them.</p>
 
       <h2>Quotes and rates</h2>
       <ul>
