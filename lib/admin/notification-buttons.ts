@@ -13,6 +13,7 @@ const MAX_MESSAGE = 5000;
 const subjects: Record<string, string> = {
   "pickup-instructions": "Pickup instructions for your shipment",
   "payment-request": "Payment reminder for your shipment",
+  "payment-received": "Payment received, thank you",
   "out-for-delivery": "Your shipment is out for delivery",
   feedback: "How did we do?",
   "supplier-instructions": "Shipping instructions for your supplier",
@@ -27,7 +28,8 @@ export const manila = (value: string) => new Date(value).toLocaleString("en-US",
 
 /** Why a message must not go out yet, or null when it can. */
 const blocked = (key: string, contact: NotificationContact) =>
-  !billed(key) ? null
+  key === "payment-received" ? (contact.fullyPaid ? null : "WhatsApp and Send email appear when the shipment is fully paid.")
+  : !billed(key) ? null
     : key === "payment-request" && contact.fullyPaid ? "Fully paid, so no reminder is needed."
       : contact.hold;
 

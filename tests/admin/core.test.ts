@@ -1890,8 +1890,8 @@ test("shipment status notifications follow Em's order and Nihao addresses end wi
   const titles = shipmentStatusMessages({ customerName: "Maria" }).map(([, title]) => title);
   assert.deepEqual(titles, [
     "Awaiting Supplier Package", "China Warehouse", "China Port", "Sea Transit", "Air Transit", "Manila Port",
-    "Gatepass", "Malabon Warehouse", "Pickup Instructions", "Lalamove Rider Pickup", "Payment Instructions Reminder", "Out for Delivery",
-    "Delivered", "Feedback / Referral",
+    "Gatepass", "Malabon Warehouse", "Pickup Instructions", "Lalamove Rider Pickup", "Payment Instructions Reminder",
+    "Payment Received (Fully Paid)", "Out for Delivery", "Delivered", "Feedback / Referral",
   ]);
   assert.equal(notificationKeyFor("Sea Transit", "Air Freight"), "air-transit");
   assert.equal(notificationKeyFor("Sea Transit", "Sea Freight"), "sea-transit");

@@ -34,6 +34,7 @@ import { proofCell, proofCss, readProofs } from "./payment-proof";
 import { splitFreightCharge } from "./transfer-fees";
 import { compactListCss } from "./compact-list";
 import { invoiceDetailsCard, invoiceMessageFor, invoiceViewCss, statusTones } from "./invoice-view";
+import { cargoItemSql } from "./shipment-cargo";
 import { discountLabel } from "./special-discount";
 
 const route = "/admin/invoices";
@@ -1391,6 +1392,14 @@ async function detail(
         s.tracking_number,
         s.service_type,
         s.china_warehouse,
+        s.status AS shipment_status,
+        s.package_quantity,
+        s.gross_dimensions,
+        s.cbm,
+        s.weight_kg,
+        s.verified_cbm,
+        s.verified_weight_kg,
+        ${cargoItemSql} AS cargo_item,
         s.shipping_charge AS shipment_shipping_charge,
         s.discount_amount AS shipment_discount_amount,
         s.additional_fee AS shipment_additional_fee,
@@ -1400,6 +1409,8 @@ async function detail(
         ON c.id = i.customer_id
       JOIN shipments s
         ON s.id = i.shipment_id
+      LEFT JOIN quotations q
+        ON q.id = s.source_quotation_id
       LEFT JOIN payments p
         ON p.invoice_id = i.id
       WHERE i.id = ?
@@ -1677,6 +1688,15 @@ function invoiceMessageSection(invoice: RecordData, grand: number, paid: number,
     total: grand,
     paid,
     dueDate: invoice.due_at,
+    item: invoice.cargo_item,
+    quantity: invoice.package_quantity,
+    grossDimensions: invoice.gross_dimensions,
+    declaredCbm: invoice.cbm,
+    declaredWeight: invoice.weight_kg,
+    verifiedCbm: invoice.verified_cbm,
+    verifiedWeight: invoice.verified_weight_kg,
+    warehouse: invoice.china_warehouse,
+    status: invoice.shipment_status,
   });
   return `<section class="invoice-messages" id="invoice-messages">
     <h2>Invoice Messages</h2>

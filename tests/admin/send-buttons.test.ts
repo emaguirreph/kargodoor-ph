@@ -5,6 +5,7 @@ import type { D1Database } from "@cloudflare/workers-types";
 import type { SendEmail } from "../../lib/admin/email-verification";
 import type { AdminUser } from "../../lib/admin/security";
 import { emailFollowup } from "../../lib/admin/lead-followup-email";
+import { invoiceMessages, shipmentStatusMessages } from "../../lib/admin/customer-messages";
 import { emailMessage, messagesEmailed, sendButtons, shareButtons } from "../../lib/admin/send-buttons";
 
 const NOW = Date.parse("2026-12-22T04:00:00Z");
@@ -67,4 +68,20 @@ test("a follow-up email marks the step Sent, never sends twice, and a failed sen
   const results = await Promise.allSettled([1, 2].map(() => emailFollowup(db, before, form, user, send, now)));
   assert.deepEqual(results.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
   assert.deepEqual([sent.length, sent[0]!.text, lead().followup_step, lead().contacted_status], [1, "Kumusta po", 1, "Yes"]);
+});
+
+test("Payment Received lists the shipment details, the same on the invoice and the shipment", () => {
+  const shipment = { customerName: "Serene Villena", invoiceNumber: "KD-INV-1", tracking: "KDSEA-1", item: "Bags", quantity: 2, declaredCbm: "0.3", declaredWeight: "40", verifiedCbm: "0.35", verifiedWeight: "42", warehouse: "Guangzhou", status: "Malabon Warehouse" };
+  const pick = (list: Array<[string, string, string]>) => list.find(([key]) => key === "payment-received")![2];
+  const body = pick(invoiceMessages({ ...shipment, total: 100, paid: 100 }));
+  assert.equal(body, [
+    "Hi Serene! 😊 We received your full payment. Your invoice KD-INV-1 is fully paid! ✅", "",
+    "📦 SHIPMENT DETAILS", "• Tracking No.: KDSEA-1", "• Item: Bags", "• Quantity: 2 pcs",
+    "• Verified Gross Volume (CBM): 0.35", "• Verified Weight (kg): 42", "• Origin Warehouse: Guangzhou", "• Current Status: Malabon Warehouse", "",
+    "We'll arrange your pickup or delivery next.", "", "💚💙 KargoDoor PH",
+  ].join("\n"));
+  assert.equal(pick(shipmentStatusMessages(shipment)), body);
+  // Blank fields are left out, and a delivered shipment has nothing left to arrange.
+  const delivered = pick(shipmentStatusMessages({ ...shipment, item: null, warehouse: "", status: "Delivered" }));
+  assert.doesNotMatch(delivered, /Item:|Origin Warehouse|arrange/);
 });
