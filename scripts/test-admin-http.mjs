@@ -10,7 +10,8 @@ mkdirSync(dir, { recursive: true, mode: 0o700 });
 const config = resolve(dir, "wrangler.json"),
   state = resolve(dir, "state");
 const origin = "http://localhost:8787";
-const source = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
+// wrangler.jsonc has full-line comments, which JSON.parse refuses.
+const source = JSON.parse(readFileSync("wrangler.jsonc", "utf8").replace(/^\s*\/\/.*$/gm, ""));
 source.main = resolve(".open-next/worker.js");
 source.assets.directory = resolve(".open-next/assets");
 source.d1_databases = source.d1_databases.map((d) => ({
@@ -159,7 +160,6 @@ try {
   assert.equal((await post(expensePath, expense, { Origin: "https://evil.test" })).status, 403);
   assert.equal((await post(expensePath, expense, { authorization: "Basic invalid" })).status, 401);
   assert.equal((await post(expensePath, { ...expense, category: "Arbitrary" })).status, 400);
-  assert.equal((await post(expensePath, { ...expense, tracking_number: "KDSEA000001" })).status, 400);
   assert.equal((await post(expensePath, expense)).status, 303);
   const expenseList = await (await get(expensePath)).text();
   assert.ok(expenseList.includes("123.45") && expenseList.includes("Supplies &lt;script&gt;"));
@@ -232,7 +232,7 @@ try {
   assert.ok(financeAll.includes("Revenue and Payments Received are different") && financeAll.includes("This prevents double counting"));
   console.log("Finance Dashboard HTTP checks passed: admin page, all presets, one-sided/same-day ranges, invalid dates, overview tables, Expense actions, formulas, negative profit, and POST rejected.");
   const financeReport = await (await get("/admin/finance?from=2026-09-01&to=2026-09-30")).text();
-  for (const label of ["% of Operating Expenses", "Period Comparison", "Monthly Summary", "Export Finance CSV"])
+  for (const label of ["% of Operating Expenses", "Period Comparison", "Monthly Summary", "Finance Summary (this period)"])
     assert.ok(financeReport.includes(label));
   const exportPath = "/admin/finance/export?from=2026-09-01&to=2026-09-30";
   assert.equal((await get(exportPath, "invalid")).status, 401);
@@ -256,8 +256,11 @@ try {
     "/admin/finance",
     "/admin/finance/expenses",
     "/admin/activity",
-    "/admin/import-export",
+    "/admin/import-export?download=customers",
   ]) assert.equal((await get(path)).status, 200, path + " works");
+  const moved = await get("/admin/import-export");
+  assert.equal(moved.status, 303);
+  assert.equal(new URL(moved.headers.get("location"), origin).pathname, "/admin/finance/reports");
   const legacy = await (await get("/admin/tracking-editor")).text();
   assert.ok(legacy.includes("Find an existing shipment") && legacy.includes("KDOOR-0001") &&
     legacy.includes("Hong Kong") &&

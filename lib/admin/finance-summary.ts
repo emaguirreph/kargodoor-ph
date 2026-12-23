@@ -8,6 +8,7 @@ import {
   type FinanceRange,
 } from "./finance-dates";
 import { readFinanceReport } from "./finance-report";
+import { compactListCss } from "./compact-list";
 import { esc, input, page } from "./ui";
 import { readCashOnHand, readManualCashSummary } from "./finance-cash";
 import { readLedger, walletBalances } from "./money-ledger";
@@ -385,14 +386,12 @@ export async function readFinanceSummary(
 
 type SimpleSummary = Awaited<ReturnType<typeof readSimpleSummary>>;
 
-/**
- * "Where the business stands today", whatever date range a page shows:
- * cash now, money still coming in and going out, and profit to date plus
- * the profit still to come from shipments not yet billed.
- */
-export async function readSimpleSummary(db: D1Database, now = new Date()) {
-  const allTime = await readFinanceSummary(db, { from: "", to: "" }, now);
-  const unbilled = await db
+/** Active shipments without an issued invoice, biggest first. */
+/** Customers are billed only once the cargo is at the Malabon warehouse (Em, 2026-12-22). */
+export const readyToBill = (shipment: { status: string }) => ["Malabon Warehouse", "Ready for Release", "Delivered"].includes(shipment.status);
+
+export function readUnbilledShipments(db: D1Database) {
+  return db
     .prepare(
       `SELECT
         s.id,
@@ -421,6 +420,16 @@ export async function readSimpleSummary(db: D1Database, now = new Date()) {
       ORDER BY s.shipping_charge + s.delivery_charge + s.additional_fee DESC, s.created_at ASC`,
     )
     .all<UnbilledShipment>();
+}
+
+/**
+ * "Where the business stands today", whatever date range a page shows:
+ * cash now, money still coming in and going out, and profit to date plus
+ * the profit still to come from shipments not yet billed.
+ */
+export async function readSimpleSummary(db: D1Database, now = new Date()) {
+  const allTime = await readFinanceSummary(db, { from: "", to: "" }, now);
+  const unbilled = await readUnbilledShipments(db);
 
   const unbilledTotal = unbilled.results.reduce(
     (sum, row) => sum + BigInt(row.amount),
@@ -494,118 +503,36 @@ export async function readSimpleSummary(db: D1Database, now = new Date()) {
   };
 }
 
-const simpleSummaryCss = `<style>
-        .finance-simple-cards {
-          grid-template-columns: repeat(5, minmax(0, 1fr));
-        }
+const signed = (amount: bigint) => `<strong class="${amount < zero ? "result-down" : "result-up"}">${esc(financePesos(amount))}</strong>`;
 
-        @media (max-width: 1300px) {
-          .finance-simple-cards {
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-          }
-        }
-
-        .finance-simple-cards .card strong.finance-negative {
-          color: #9a5b00;
-        }
-
-        .finance-simple-cards .card strong {
-          display: block;
-          font-size: 1.8rem;
-          white-space: nowrap;
-        }
-
-        .finance-simple-cards small {
-          display: block;
-          margin-top: .4rem;
-          line-height: 1.45;
-        }
-
-        .finance-simple-cards small strong.finance-warn {
-          display: inline;
-          font-size: inherit;
-          white-space: normal;
-          color: #9a5b00;
-        }
-        @media(max-width:760px) {
-          .finance-simple-cards {
-            grid-template-columns: 1fr;
-          }
-        }
-      </style>`;
-
-export function simpleSummarySection(
-  simple: SimpleSummary,
-  heading = "Simple Summary",
-  subtitle = "Where the business stands today. The detailed numbers are below.",
-) {
+/** Top of the Money page: is KargoDoor earning or losing, and what is still to come (Em, 2026-12-22). */
+export function resultSection(simple: SimpleSummary) {
   const {
-    cash, ownersBalance, allTimeProfit, allTimeExpenses, unbilledTotal, toCollect, comingIn,
+    allTimeProfit, allTimeExpenses, unbilledTotal, toCollect, comingIn,
     goingOut, goingOutEstimated, goingOutUnknown, expectedCharges, expectedCosts,
     expectedProfit, uncostedCount, uncostedCharges, overallProfit,
   } = simple;
-  return `
-    <section class="finance-simple">
-      <h2>${esc(heading)}</h2>
-      <p class="muted">${esc(subtitle)}</p>
-
-      <div class="cards finance-simple-cards">
-        <div class="card">
-          <span class="muted">Money we have now</span>
-          <strong>${esc(financePesos(cash))}</strong>
-          <small>UnionBank + GCash.${ownersBalance < zero ? ` KargoDoor also owes the owners ${esc(financePesos(-ownersBalance))}, not taken out here.` : ""}</small>
-        </div>
-
-        <div class="card">
-          <span class="muted">Money coming in</span>
-          <strong>${esc(financePesos(comingIn))}</strong>
-          <small>${esc(financePesos(unbilledTotal))} still to bill + ${esc(financePesos(toCollect))} billed but not yet paid by customers.</small>
-        </div>
-
-        <div class="card">
-          <span class="muted">Money going out</span>
-          <strong>${esc(financePesos(goingOut))}</strong>
-          <small>Ni Hao costs still to pay on active shipments.${
-            goingOutEstimated > zero
-              ? ` ${esc(financePesos(goingOut - goingOutEstimated))} is Ni Hao's actual quote and ${esc(financePesos(goingOutEstimated))} is estimated from the Ni Hao rates.`
-              : ""
-          }${
-            goingOutUnknown
-              ? ` <strong class="finance-warn">${esc(`${goingOutUnknown} shipment${goingOutUnknown === 1 ? " has" : "s have"} no Ni Hao cost yet, so the real amount is higher.`)}</strong>`
-              : ""
-          }</small>
-        </div>
-
-        <div class="card">
-          <span class="muted">Expected profit once billed</span>
-          <strong>${esc(financePesos(expectedProfit))}</strong>
-          <small>${esc(
-            `${financePesos(expectedCharges)} charges − ${financePesos(expectedCosts)} Ni Hao cost on shipments not yet billed.`,
-          )}${
-            uncostedCount
-              ? ` <strong class="finance-warn">${esc(`${uncostedCount} shipment${uncostedCount === 1 ? "" : "s"} (${financePesos(uncostedCharges)}) ${uncostedCount === 1 ? "has" : "have"} no Ni Hao cost yet, so ${uncostedCount === 1 ? "its" : "their"} profit is not included.`)}</strong>`
-              : ""
-          }</small>
-        </div>
-
-        <div class="card">
-          <span class="muted">Overall profit after expenses</span>
-          <strong class="${overallProfit < zero ? "finance-negative" : ""}">${esc(financePesos(overallProfit))}</strong>
-          <small>${esc(
-            `${financePesos(allTimeProfit)} profit so far (after ${financePesos(allTimeExpenses)} expenses) + ${financePesos(expectedProfit)} expected.`,
-          )} ${overallProfit < zero ? "Below zero: not yet earned back what we have spent, including startup costs." : "Above zero: everything we have spent is earned back."}</small>
-        </div>
-      </div>
-
-      <p class="muted">
-        After everything is collected and Ni Hao is paid:
-        ${esc(financePesos(cash))} + ${esc(financePesos(comingIn))} − ${esc(financePesos(goingOut))} =
-        <strong>${esc(financePesos(cash + comingIn - goingOut))}</strong>${goingOutUnknown ? ", less the Ni Hao costs not entered yet" : ""}.
-        When you pay Ni Hao, use Mark Ni Hao paid in Edit shipment › Ni Hao tab, so it leaves Money going out and comes off Money we have now.
-      </p>
-
-    </section>
-  ${simpleSummaryCss}`;
+  const card = (label: string, amount: string, note: string) => `<div class="card"><span class="muted">${esc(label)}</span>${amount}<small>${note}</small></div>`;
+  const plain = (amount: bigint) => `<strong>${esc(financePesos(amount))}</strong>`;
+  const uncosted = uncostedCount
+    ? ` <b class="result-warn">${esc(`${uncostedCount} shipment${uncostedCount === 1 ? "" : "s"} (${financePesos(uncostedCharges)}) ${uncostedCount === 1 ? "has" : "have"} no Ni Hao cost yet, so ${uncostedCount === 1 ? "its" : "their"} profit is not included.`)}</b>`
+    : "";
+  const unknown = goingOutUnknown
+    ? ` <b class="result-warn">${esc(`${goingOutUnknown} shipment${goingOutUnknown === 1 ? " has" : "s have"} no Ni Hao cost yet, so the real amount is higher.`)}</b>`
+    : "";
+  const estimate = goingOutEstimated > zero
+    ? ` ${esc(financePesos(goingOut - goingOutEstimated))} is Ni Hao's actual quote and ${esc(financePesos(goingOutEstimated))} is estimated from the Ni Hao rates.`
+    : "";
+  return `<section id="result"><h2>${allTimeProfit < zero ? "We are still negative" : "We are earning"}</h2>
+    <div class="result-cards">
+      ${card("Result so far", signed(allTimeProfit), `${esc(financePesos(allTimeProfit + allTimeExpenses))} earned on billed shipments − ${esc(financePesos(allTimeExpenses))} expenses, including startup costs.`)}
+      ${card("After current shipments", signed(overallProfit), `Adds ${esc(financePesos(expectedProfit))} expected: ${esc(financePesos(expectedCharges))} charges − ${esc(financePesos(expectedCosts))} Ni Hao cost on shipments not yet billed.${uncosted}`)}
+      ${card("Money coming in", plain(comingIn), `<a href="/admin/invoices#to-bill">${esc(financePesos(unbilledTotal))} not billed yet</a>, billed when it reaches Malabon + ${esc(financePesos(toCollect))} billed but not yet paid.`)}
+      ${card("Money going out", plain(goingOut), `<a href="/admin/finance/expenses#nihao-to-pay">Ni Hao still to pay</a> on active shipments, after each customer pays.${estimate}${unknown}`)}
+    </div>
+    <p class="muted">Always as of now, all dates.</p>
+    <style>.result-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.result-cards strong{display:block;font-size:1.6rem;margin:4px 0;white-space:nowrap}.result-cards small{display:block;line-height:1.45}.result-cards .result-down{color:#b3261e}.result-cards .result-up{color:#1d6b3a}.result-warn{color:#8a5000}</style>
+  </section>`;
 }
 
 export async function financeDashboard(
@@ -665,7 +592,6 @@ export async function financeDashboard(
   const totalExpenses =
     summary.costOfSales + summary.operating;
 
-  const simpleSummary = simpleSummarySection(simple, "Where the business stands today", "Always as of now. The dates above only change the reports below.");
 
   const summaryCards = `
     <section>
@@ -957,17 +883,22 @@ export async function financeDashboard(
       range,
     )}`;
 
+  // Every download in one place (Em, 2026-12-22): the CPA's first, then the plain lists that were on Import / Export.
+  const csv = (label: string, href: string) => `<a class="button" href="${esc(href)}">${label}</a>`;
+  const listCsv = (label: string, name: string) => csv(label, `/admin/import-export?download=${name}`);
   const downloads = `
-    <section>
-      <h2>Downloads for your CPA</h2>
-      <p class="muted">CSV files open in Excel or Google Sheets. Finance Summary uses the dates above; the others list everything.</p>
-      ${canWrite ? `<div class="actions">
-        <a class="button" href="${esc(exportLink)}">Finance Summary (this period)</a>
-        <a class="button" href="/admin/finance/export?ledger=shipments">Shipments Ledger (KD + Ni Hao)</a>
-        <a class="button" href="/admin/import-export?download=invoices">Sales: Invoices &amp; Payments</a>
-        <a class="button" href="/admin/import-export?download=expenses">Expenses</a>
-        <a class="button" href="/admin/import-export?download=cash-and-credits">Money In (not sales)</a>
-      </div>` : '<p class="muted">Downloads are for the owner and admins.</p>'}
+    <section id="downloads">
+      <h2>Downloads</h2>
+      <p class="muted">CSV files open in Excel, Numbers or Google Sheets. Finance Summary uses the dates above; the others list everything.</p>
+      ${canWrite ? `<div class="download-row"><strong>For your CPA</strong><div class="actions">
+        ${csv("Finance Summary (this period)", exportLink)}${csv("Shipments Ledger (KD + Ni Hao)", "/admin/finance/export?ledger=shipments")}${listCsv("Sales: Invoices &amp; Payments", "invoices")}${listCsv("Expenses", "expenses")}${listCsv("Money In (not sales)", "cash-and-credits")}
+      </div></div>
+      <div class="download-row"><strong>Lists</strong><div class="actions">
+        ${listCsv("Customers", "customers")}${listCsv("Shipments", "shipments")}${listCsv("Rates &amp; Pricing", "rates-and-pricing")}${listCsv("Ni Hao Rates", "nihao-rates")}
+      </div></div>
+      <div class="download-row"><strong>Blank templates</strong><div class="actions">
+        ${listCsv("Customer template", "customer-template")}${listCsv("Shipment template", "shipment-template")}
+      </div></div>` : '<p class="muted">Downloads are for the owner and admins.</p>'}
       <p class="muted">BIR books (sales book, expense book, quarterly tax worksheet) will be added here once your CPA confirms the tax type.</p>
     </section>
   `;
@@ -997,7 +928,7 @@ export async function financeDashboard(
 
   return page(
     "Reports & BIR",
-    `
+    `${compactListCss}<div class="compact-list finance-report">
       <section>
         <form
           action="${basePath}"
@@ -1060,15 +991,19 @@ export async function financeDashboard(
         )
         .join("")}
 
-      ${downloads}
-
-      ${simpleSummary}
-
       ${summaryCards}
 
-      ${shippingCards}
+      <div class="finance-pair">${shippingCards}${transferSection}</div>
 
-      ${transferSection}
+      <section>
+        <div class="actions">
+          <h2>Monthly Summary</h2>
+        </div>
+
+        ${monthly}
+      </section>
+
+      ${downloads}
 
       <section>
         <div class="actions">
@@ -1121,18 +1056,9 @@ export async function financeDashboard(
             </p>`
       }
 
-      <section>
-        <div class="actions">
-          <h2>Monthly Summary</h2>
-        </div>
-
-        ${monthly}
-      </section>
 
       <section>
-        <h2>
-          How the Numbers Are Calculated
-        </h2>
+        <details><summary>How the Numbers Are Calculated</summary>
 
         <div class="table">
           <table>
@@ -1235,6 +1161,7 @@ export async function financeDashboard(
           matches a shipment that already has its Ni Hao cost recorded. This prevents double counting.
           Any other Ni Hao expense, like a lump-sum payment, counts as Cost of Sales.
         </p>
+        </details>
       </section>
 
       <p class="muted">
@@ -1270,7 +1197,7 @@ export async function financeDashboard(
         .finance-summary-cards .card strong,
         .finance-shipping-cards .card strong {
           white-space: nowrap;
-          font-size: 1.55rem;
+          font-size: 1.2rem;
         }
 
         .finance-shipping-cards {
@@ -1281,8 +1208,53 @@ export async function financeDashboard(
           overflow-x: auto;
         }
 
+        .finance-pair {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 12px;
+        }
+
+        .finance-pair > section {
+          margin: 0;
+          padding: 12px 16px;
+        }
+
+        .finance-pair .cards {
+          grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        }
+
+        .finance-report .download-row {
+          display: grid;
+          grid-template-columns: 130px minmax(0, 1fr);
+          gap: 8px;
+          align-items: center;
+          margin-top: 8px;
+        }
+
+        .finance-report summary {
+          cursor: pointer;
+          font-weight: 700;
+          color: #0753ad;
+        }
+
+        .finance-report .search {
+          max-width: 640px;
+        }
+
+        @media(max-width:1100px) {
+          .finance-pair,
+          .finance-report .download-row {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
+
         .finance-monthly {
           min-width: 780px;
+        }
+
+        .finance-monthly th.finance-number {
+          font-family: inherit;
+          font-size: .88rem;
         }
 
         .finance-number {
@@ -1292,13 +1264,18 @@ export async function financeDashboard(
         }
 
         @media(max-width:760px) {
-          .finance-summary-cards,
-          .finance-shipping-cards {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
+          .finance-report .cards {
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: 8px;
+          }
+
+          .finance-report .cards .card {
+            margin: 0;
+            padding: 8px 10px;
           }
         }
 
-      </style>
+      </style></div>
     `,
     user,
     200,

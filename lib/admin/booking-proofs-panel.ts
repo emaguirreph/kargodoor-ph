@@ -1,8 +1,8 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { esc } from "./ui";
+import { manilaDateTime } from "./finance-dates";
 
 type Row = Record<string, unknown>;
-const bookingsPath = "/admin/bookings";
 
 /** Pending customer proofs, shown at the top of Invoices & Payments. */
 export async function pendingProofsPanel(db: D1Database) {
@@ -11,12 +11,10 @@ export async function pendingProofsPanel(db: D1Database) {
       FROM customer_payment_proofs p LEFT JOIN bookings b ON b.id = p.booking_id LEFT JOIN customers c ON c.id = p.customer_id LEFT JOIN shipments s ON s.id = p.shipment_id
       WHERE p.status = 'Pending' ORDER BY p.uploaded_at`).all<Row>().then((r) => r.results, () => [] as Row[]);
   if (!rows.length) return "";
-  // Portal proofs open their own review page; chat proofs open the booking, as before.
-  const link = (row: Row) => row.source === "portal" || !row.booking_id
-    ? `<a href="${bookingsPath}?review_proof=${esc(row.id)}">🔐 ${esc(row.customer_code ?? "")} · ${esc(row.full_name)}</a>`
-    : `<a href="${bookingsPath}?id=${esc(row.booking_id)}">${esc(row.booking_ref)} · ${esc(row.full_name)}</a>`;
+  // Every proof opens its own review page here, whether it came from the chat or the portal.
+  const link = (row: Row) => `<a href="/admin/invoices?review_proof=${esc(row.id)}">${row.source === "portal" ? "🔐 " : ""}${esc(row.customer_code ?? row.booking_ref ?? "")} · ${esc(row.full_name)}</a>`;
   return `<section class="proofs-waiting"><h2>Proof of payment to check <span class="nav-count">${rows.length}</span></h2>
     <p class="muted">Sent by customers in the website chat or their portal (🔐). Check UnionBank or GCash, then open it to record the payment.</p>
-    <ul>${rows.map((row) => `<li>${link(row)}${row.tracking_number ? ` · ${esc(row.tracking_number)}` : ""} <span class="muted">(${esc(String(row.uploaded_at).replace("T", " ").slice(0, 16))})</span></li>`).join("")}</ul></section>`;
+    <ul>${rows.map((row) => `<li>${link(row)}${row.tracking_number ? ` · ${esc(row.tracking_number)}` : ""} <span class="muted">(${esc(manilaDateTime(row.uploaded_at))})</span></li>`).join("")}</ul></section>`;
 }
 

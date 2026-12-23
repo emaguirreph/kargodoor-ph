@@ -11,7 +11,8 @@ const root = process.cwd(), dir = resolve(".admin-local", `booking-flow-${Date.n
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 const config = resolve(dir, "wrangler.json"), state = resolve(dir, "state");
 const origin = "http://localhost:8789";
-const source = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
+// wrangler.jsonc has full-line comments, which JSON.parse refuses.
+const source = JSON.parse(readFileSync("wrangler.jsonc", "utf8").replace(/^\s*\/\/.*$/gm, ""));
 source.main = resolve(".open-next/worker.js");
 source.assets.directory = resolve(".open-next/assets");
 source.d1_databases = source.d1_databases.map((d) => ({
@@ -76,12 +77,20 @@ try {
   res = await api("/api/bookings", bookingForm({ ...booking, phone: "12345" }));
   assert.equal(res.status, 400);
   assert.match((await res.json()).error, /valid PH mobile/);
+  res = await api("/api/bookings", bookingForm({ ...booking, email: "" }));
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error, /enter your email/);
+  for (const email of [undefined, "", "not-an-email"]) {
+    const lead = { fullName: "No Email", phone: "09171234567", email, consent: true, service: "sea", cbm: 0.5, weight: 60, item: "Bags" };
+    for (const source of ["calculator", "chat"]) assert.equal((await api("/api/leads", { ...lead, source })).status, 400, `${source} lead refused with email ${email}`);
+  }
+  assert.equal(sqlRows("SELECT COUNT(*) AS n FROM leads")[0].n, 0, "no lead saved without an email");
   const noPhoto = new FormData(); noPhoto.set("data", JSON.stringify(booking));
   res = await api("/api/bookings", noPhoto);
   assert.match((await res.json()).error, /at least 1 product photo/);
   res = await retry(() => fetch(origin + "/api/bookings", { method: "POST", headers: { Origin: "https://evil.example" }, body: bookingForm(booking) }));
   assert.equal(res.status, 403, "other sites refused");
-  step("Honeypot, bad mobile number, missing photo and other-site posts are refused");
+  step("Honeypot, bad mobile number, missing email (booking + calculators), missing photo and other-site posts are refused");
 
   // 2. A real booking.
   res = await api("/api/bookings", bookingForm(booking));
@@ -235,7 +244,9 @@ try {
   html = await res.text();
   assert.ok(html.includes(approved.customer_code) && html.includes(made.ref), `dashboard shows cargo code + shipment (${res.status} ${res.headers.get("location")} ${html.slice(0, 300)})`);
   html = await (await browser("/customer/shipments")).text();
-  assert.ok(html.includes(made.ref) && html.includes("PAID"), "My Shipments shows the paid shipment");
+  assert.ok(html.includes(made.ref), "My Shipments lists the shipment");
+  html = await (await browser(`/customer/shipments?ship=${made.ref}`)).text();
+  assert.ok(html.includes("PAID") && html.includes("RECEIPT (PDF)"), "the shipment page shows it is paid");
   html = await (await browser(`/customer/track?q=${made.ref}`)).text();
   assert.ok(html.includes("Malabon Warehouse"), "dashboard Track box still finds the shipment");
   html = await (await browser("/customer/how-to-ship")).text();
@@ -286,7 +297,10 @@ try {
   assert.deepEqual(await (await get("/admin/bookings?count=1")).json(), { bookings: 2, proofs: 1, concerns: 0, signups: 0 }); // 2 = step 10 bookings still New
   html = await (await get("/admin/invoices")).text();
   const reviewId = html.match(/review_proof=([0-9a-f-]{36})/)[1];
-  html = await (await get(`/admin/bookings?review_proof=${reviewId}`)).text();
+  const oldLink = await get(`/admin/bookings?review_proof=${reviewId}`);
+  assert.equal(oldLink.status, 303);
+  assert.ok(oldLink.headers.get("location").endsWith(`/admin/invoices?review_proof=${reviewId}`));
+  html = await (await get(`/admin/invoices?review_proof=${reviewId}`)).text();
   assert.ok(html.includes("Sent in the customer portal") && html.includes("KDSEA-111222"));
   res = await post("/admin/bookings", { csrf: token(html), action: "portal_accept_proof", proof_id: reviewId, amount: "1500", payment_date: "2026-11-05", reference_number: "GC-1" });
   assert.equal(res.status, 303, await res.text());
@@ -295,6 +309,18 @@ try {
   html = await (await browser("/customer/payments")).text();
   assert.ok(!html.includes('<span class="pbadge"'), "no unpaid badge after payment");
   step("Portal proof for an admin-made shipment → Invoices & Payments → admin records ₱1,500: invoice Paid");
+
+  // 13b. A second proof for the same paid bill → "Already recorded" closes it without adding money.
+  const extraId = randomUUID();
+  sqlRows(`INSERT INTO customer_payment_proofs (id, customer_id, source, shipment_id, invoice_id, status, file_name, file_mime, file_size, file_data, uploaded_at)
+    SELECT '${extraId}', customer_id, source, shipment_id, invoice_id, 'Pending', file_name, file_mime, file_size, file_data, uploaded_at FROM customer_payment_proofs WHERE id='${reviewId}'`);
+  html = await (await get(`/admin/invoices?review_proof=${extraId}`)).text();
+  assert.ok(html.includes("This bill is already fully paid") && html.includes("GC-1") && html.includes("Already recorded"));
+  res = await post("/admin/bookings", { csrf: token(html), action: "portal_already_recorded", proof_id: extraId });
+  assert.equal(res.status, 303, await res.text());
+  assert.equal(sqlRows(`SELECT status FROM customer_payment_proofs WHERE id='${extraId}'`)[0].status, "Accepted");
+  assert.equal(sqlRows(`SELECT COUNT(*) AS n FROM payments WHERE invoice_id='${inv3}'`)[0].n, 1);
+  step("Second proof for a paid bill → Already recorded: proof closed, still one payment");
 
   // 14. Support concern → admin Customer concerns tab → done note shows in the portal.
   res = await browser("/customer/actions/support", { method: "POST", body: new URLSearchParams({ topic: "Shipment / tracking", shipment_id: sid3, message: "When can I pick up my cargo?" }) });

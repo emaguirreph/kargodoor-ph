@@ -7,6 +7,7 @@ import { cashTypes } from "./finance-cash";
 import { philippineToday } from "./finance-dates";
 import { bankAccountLabel } from "./bank-accounts";
 import { moveMoneySection } from "./transfer-fees";
+import { compactListCss, showMore } from "./compact-list";
 
 /**
  * Money page: every peso that came in or went out, in one table, like a
@@ -263,18 +264,21 @@ export async function moneyLedgerPage(db: D1Database, url: URL, userName: string
   const saved = url.searchParams.get("saved");
   const notice = saved === "moved" ? '<p class="notice" role="status">Transfer saved. The balances below are updated.</p>'
     : saved === "money-in" ? '<p class="notice" role="status">Money in saved. The balances below are updated.</p>' : "";
-  // Balances first, then what to record, then the list (Em, 2026-12-22).
-  const top = `${notice}${balancesSection(rows, openingDate)}${canWrite ? `<div class="actions ledger-do"><a class="button" href="/admin/finance/cash?new=1">+ Add money in</a><a class="button" href="/admin/finance/expenses?new=1">+ Add expense</a></div>${moveMoneySection({ path, csrf })}` : ""}`;
-  const style = `<style>
-      .ledger-h{margin:22px 0 10px}.ledger-do{margin:0 0 14px}
-      .ledger-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:14px 18px}
-      .ledger-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0}.ledger-tabs a{padding:9px 18px;border:1.5px solid #c6dce9;border-radius:999px;font-weight:700;text-decoration:none;background:#fff}
+  // Are we earning, the balances, then what to record, then the list (Em, 2026-12-22).
+  const { readSimpleSummary, resultSection } = await import("./finance-summary");
+  const top = `${notice}${resultSection(await readSimpleSummary(db))}${balancesSection(rows, openingDate)}${canWrite ? `<div class="actions ledger-do"><a class="button" href="/admin/finance/cash?new=1">+ Add money in</a><a class="button" href="/admin/finance/expenses?new=1">+ Add expense</a></div>${moveMoneySection({ path, csrf })}` : ""}`;
+  const style = `${compactListCss}<style>
+      .compact-list .ledger-h{margin:4px 0 -4px!important}
+      .money-page :is(.result-cards,.wallet-cards){gap:10px;margin:8px 0 0}.money-page :is(.result-cards,.wallet-cards) .card{padding:9px 14px}.money-page :is(.result-cards,.wallet-cards,.ledger-cards) .card strong{font-size:1.25rem;margin:1px 0}
+      .money-page .ledger-cards .card{padding:9px 14px}.money-page table.ledger td:nth-child(2){min-width:130px}.money-page table.ledger td:nth-child(5){white-space:nowrap}.money-page .admin-collapsible{padding:0}
+      .ledger-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 12px}
+      .ledger-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0}.ledger-tabs a{padding:6px 15px;border:1.5px solid #c6dce9;border-radius:999px;font-weight:700;text-decoration:none;background:#fff}
       .ledger-tabs a:hover{border-color:#ff9a4d}.ledger-tabs a[aria-current="page"]{background:#003b9d;color:#fff;border-color:#003b9d}
       .ledger-dates{display:flex;flex-wrap:wrap;align-items:end;gap:10px}.ledger-dates label{font-size:1rem}.ledger-dates input{margin-top:2px;padding:7px 10px;width:auto}.ledger-dates button{padding:8px 16px}
-      .ledger-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}
+      .ledger-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
       .ledger-cards .card strong{display:block;font-size:1.4rem;margin-top:4px}.ledger-cards .card small{display:block}
       .ledger-cards .in strong,.ledger-cards .profit strong{color:#1d6b3a}.ledger-cards .out strong{color:#a3261f}
-      table.ledger td,table.ledger th{vertical-align:top}table.ledger tr.ledger-row{cursor:pointer}table.ledger tr.ledger-row:hover td{background:#f1f7ff}
+      table.ledger td,table.ledger th{vertical-align:middle;line-height:1.35}table.ledger tr.ledger-row{cursor:pointer}table.ledger tr.ledger-row:hover td{background:#f1f7ff}
       table.ledger .ledger-tight,table.ledger .ledger-num{white-space:nowrap}
       table.ledger .ledger-num{text-align:right;font-variant-numeric:tabular-nums}
       table.ledger .ledger-wide{min-width:220px}table.ledger .ledger-wide small{display:block}
@@ -306,30 +310,31 @@ export async function moneyLedgerPage(db: D1Database, url: URL, userName: string
         <td class="ledger-num">${esc(pesos(row.ae))}</td>
         <td class="ledger-num">${esc(pesos(row.pk))}</td>
       </tr>`).join("");
-    return page("Money", `${style}${top}${toolbar}${cards}
+    return page("Money", `${style}<div class="compact-list money-page">${top}${toolbar}${cards}
       <section><h2>Partner split</h2>
         <div class="split-cards">${splitCard("Archie & Em", totals.ae)}${splitCard("Patrick & Keah", totals.pk)}${splitCard("Referrers", totals.referrers)}</div>
         <p class="muted">Each shipment's profit (customer payments − Ni Hao − transfer fees − delivery) split by who brought the client. Set that on the customer page. A friend's 10% comes off the top on the client's first 3 shipments. Startup costs the owners paid are not taken from profit.</p></section>
-      <section><h2>Split per shipment</h2>${splitRows.length ? `<div class="table"><table class="ledger"><thead><tr><th>Shipment</th><th>Source</th><th class="ledger-num">Profit</th><th class="ledger-num">Referrer</th><th class="ledger-num">Archie &amp; Em</th><th class="ledger-num">Patrick &amp; Keah</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>` : "<p>No shipments for these dates.</p>"}</section>`, userName, 200, {}, canWrite);
+      <section><h2>Split per shipment</h2>${splitRows.length ? `<div class="table"><table class="ledger"><thead><tr><th>Shipment</th><th>Source</th><th class="ledger-num">Profit</th><th class="ledger-num">Referrer</th><th class="ledger-num">Archie &amp; Em</th><th class="ledger-num">Patrick &amp; Keah</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>` : "<p>No shipments for these dates.</p>"}</section></div>`, userName, 200, {}, canWrite);
   }
 
   // Newest first on screen; the balance is still the running one.
-  const body = [...shown].reverse().map((row) => `<tr class="ledger-${row.direction} ledger-row" data-href="${esc(row.link)}" tabindex="0" title="Click to open">
+  const more = showMore("ledger-all", shown.length, 15, "records");
+  const body = [...shown].reverse().map((row, index) => `<tr class="ledger-${row.direction} ledger-row${more.rowClass(index)}" data-href="${esc(row.link)}" tabindex="0" title="Click to open">
       <td class="ledger-tight">${esc(row.date)}</td>
       <td>${esc(row.type)}</td>
       <td>${esc(row.who) || "—"}</td>
-      <td class="ledger-wide"><a href="${esc(row.link)}">${esc(row.details) || "—"}</a>${row.tracking ? `<small class="muted">${esc(row.tracking)}</small>` : ""}</td>
-      <td>${row.wallet ? esc(walletLabel(row.wallet)) : '<span class="k-pill" data-k="amber">Not tagged</span>'}${row.method ? `<small class="muted" style="display:block">${esc(row.method)}</small>` : ""}</td>
+      <td class="ledger-wide"><a class="clamp-2" href="${esc(row.link)}" title="${esc(row.details)}">${esc(row.details) || "—"}</a>${row.tracking && !row.details.includes(row.tracking) ? `<small class="muted">${esc(row.tracking)}</small>` : ""}</td>
+      <td>${row.wallet ? esc(walletLabel(row.wallet)) : '<span class="k-pill" data-k="amber">Not tagged</span>'}${row.method && row.method !== walletLabel(row.wallet) ? `<small class="muted" style="display:block">${esc(row.method)}</small>` : ""}</td>
       <td class="ledger-num ledger-in-amt">${row.direction === "in" ? esc(pesos(row.amount)) : ""}</td>
       <td class="ledger-num ledger-out-amt">${row.direction === "out" ? esc(pesos(row.amount)) : ""}</td>
       <td class="ledger-num">${shownBalance(row) === null ? '<span class="muted" title="This row did not change UnionBank or GCash">—</span>' : esc(pesos(shownBalance(row)))}</td>
     </tr>`).join("");
 
-  return page("Money", `${style}${top}${toolbar}${cards}
-    <section><h2>Every peso in and out</h2>${openingDate ? `<p class="muted">${tabbed ? "Balance" : "Balance is UnionBank + GCash and"} counts from the opening cash on ${esc(openingDate)}. Click a row to open it.</p>` : ""}${shown.length ? `<div class="table"><table class="ledger"><thead><tr>
+  return page("Money", `${style}<div class="compact-list money-page">${top}${toolbar}${cards}
+    <section><h2>Every peso in and out</h2>${openingDate ? `<p class="muted">${tabbed ? "Balance" : "Balance is UnionBank + GCash and"} counts from the opening cash on ${esc(openingDate)}. Click a row to open it.</p>` : ""}${shown.length ? `${more.before}<div class="table"><table class="ledger"><thead><tr>
       <th>Date</th><th>Category</th><th>Customer / Payee</th><th>Description</th><th>Account</th>
       <th class="ledger-num">Money in</th><th class="ledger-num">Money out</th><th class="ledger-num">${tabbed ? `${esc(walletLabel(filters.account!))} balance` : "Balance"}</th>
-    </tr></thead><tbody>${body}</tbody></table></div><script src="/admin-row-link.js" defer></script>` : "<p>No money in or out for these dates.</p>"}</section>`, userName, 200, {}, canWrite);
+    </tr></thead><tbody>${body}</tbody></table></div>${more.after}<script src="/admin-row-link.js" defer></script>` : "<p>No money in or out for these dates.</p>"}</section></div>`, userName, 200, {}, canWrite);
 }
 
 export type ShipmentProfit = { customerPayments: number; niHao: number; transferFees: number; delivery: number; referrals: number; profit: number; otherCosts: number };
@@ -364,19 +369,21 @@ export function walletBalances(rows: LedgerRow[]) {
 /** UnionBank, GCash, the two together, and what KargoDoor owes the owners. */
 export function balancesSection(rows: LedgerRow[], openingDate: string) {
   const { byWallet, untagged } = walletBalances(rows);
+  const bank = byWallet["kd-unionbank"] + byWallet["kd-gcash"];
   const untaggedTotal = untagged.reduce((sum, row) => sum + (row.direction === "in" ? row.amount : -row.amount), 0);
   const card = (label: string, amount: number, note: string, link: string) => `<a class="card wallet-card" href="${esc(link)}"><span class="k-pill">${esc(label)}</span><strong>${esc(pesos(amount))}</strong><small class="muted">${esc(note)}</small></a>`;
   const since = openingDate ? `Since ${openingDate}` : "";
   return `<section id="finance-accounts"><h2>Money we have now</h2>
     <div class="wallet-cards">
-      ${card("UnionBank + GCash", byWallet["kd-unionbank"] + byWallet["kd-gcash"], "Money KargoDoor has now", path)}
+      ${card("UnionBank + GCash", bank, "Money KargoDoor has now", path)}
       ${card("UnionBank", byWallet["kd-unionbank"], since, `${path}?account=kd-unionbank`)}
       ${card("GCash", byWallet["kd-gcash"], since, `${path}?account=kd-gcash`)}
       ${byWallet.cash > 0 ? card("Owners' cash", byWallet.cash, "Owner money not spent yet", `${path}?account=cash`)
         : card("Owed to owners", -byWallet.cash, "Costs Em & Archie paid themselves", `${path}?account=cash`)}
     </div>
     ${untagged.length ? `<p class="notice wallet-warn" role="status"><strong>${untagged.length} record${untagged.length === 1 ? "" : "s"} need${untagged.length === 1 ? "s" : ""} an account</strong> (${esc(pesos(untaggedTotal))} is not in any balance above). Open each one and choose UnionBank, GCash or Cash. <a href="${path}?account=untagged">See them</a></p>` : ""}
+    ${bank + byWallet.cash < 0 && byWallet.cash < 0 ? `<p class="wallet-short"><strong>If KargoDoor paid the owners back today, it would be short by ${esc(pesos(-(bank + byWallet.cash)))}.</strong></p>` : ""}
     <p class="muted">Compare UnionBank and GCash with your apps. If one doesn't match, something wasn't recorded.</p>
-    <style>.wallet-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}.wallet-card{display:block;text-decoration:none;color:inherit}.wallet-card strong{display:block;font-size:1.5rem;margin:6px 0 2px}.wallet-warn{background:#fff8e6!important;border-color:#f3d38a!important;color:#6b4a00!important}</style>
+    <style>.wallet-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}.wallet-card{display:block;text-decoration:none;color:inherit}.wallet-card strong{display:block;font-size:1.5rem;margin:6px 0 2px}.wallet-short{color:#b3261e;margin:14px 0 0}.wallet-warn{background:#fff8e6!important;border-color:#f3d38a!important;color:#6b4a00!important}</style>
   </section>`;
 }

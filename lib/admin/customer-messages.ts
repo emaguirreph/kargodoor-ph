@@ -306,8 +306,6 @@ export function pickupInstructionsMessage(customerName: string): string {
     "(Color of Gate- Gray / Nearest Landmark McDonalds Rizal Ave)",
     "",
     "🕒 Warehouse Operational Hours: 7:00AM to 7:00PM, Monday to Saturday",
-    "📞 Contact person: Alma / Elyza / Tiffany / Rhea/ Maylin",
-    "09175188335    09175188339",
     "",
     "━━━━━━━━━━━━━━",
     "",

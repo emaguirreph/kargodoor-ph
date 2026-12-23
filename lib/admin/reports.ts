@@ -1,8 +1,9 @@
-import { financeRange, philippineToday, shipmentBusinessDateSql, type FinanceRange } from "./finance-dates";
+import { financeRange, manilaDateTime, philippineToday, shipmentBusinessDateSql, type FinanceRange } from "./finance-dates";
 import type { D1Database } from "@cloudflare/workers-types";
 import { AdminError, type AdminUser } from "./security";
 import { randomUUID } from "node:crypto";
 import type { RecordData } from "./validation";
+import { compactListCss } from "./compact-list";
 import { page, esc, pesos, hidden } from "./ui";
 
 export const marginSummarySql = `SELECT
@@ -68,12 +69,27 @@ function filters(url: URL) {
   };
 }
 
-const recordLink = (type: unknown, id: unknown, label: unknown) =>
-  ["customers", "shipments", "invoices"].includes(String(type))
-    ? `<a href="/admin/${esc(type)}?id=${encodeURIComponent(
-        String(id),
-      )}">${esc(label || id)}</a>`
-    : esc(label || id);
+// What each record type is called and where it opens; the long saved id is never shown (Em, 2026-12-22).
+const recordTypes: Record<string, [name: string, href: string]> = {
+  customers: ["Customer", "/admin/customers?id="],
+  shipments: ["Shipment", "/admin/shipments?id="],
+  invoices: ["Invoice", "/admin/invoices?id="],
+  leads: ["Lead", "/admin/leads?id="],
+  quotations: ["Quotation", "/admin/quotations?id="],
+  bookings: ["Booking", "/admin/bookings?id="],
+  customer_signups: ["Sign-up", "/admin/customers?signup="],
+  expenses: ["Expense", "/admin/finance/expenses?edit="],
+  payments: ["Payment", ""],
+  fb_posts: ["FB post", ""],
+};
+const longId = /^[\da-f]{8}-[\da-f-]{27}$/i;
+const recordLink = (type: unknown, id: unknown, label: unknown) => {
+  const [name, href] = recordTypes[String(type)] ?? [String(type).replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase()), ""];
+  const known = label && !longId.test(String(label)) ? String(label) : "";
+  // Only records that still exist have a label, so a deleted one gets no dead link.
+  return known && href ? `<a href="${href}${encodeURIComponent(String(id))}">${esc(known)}</a>` : esc(known || name);
+};
+const recordTypeName = (type: unknown) => recordTypes[String(type)]?.[0] ?? "";
 
 type DashboardUser = Pick<
   AdminUser,
@@ -164,28 +180,12 @@ export async function readAttention(db: D1Database) {
   };
 
   const { readSimpleSummary } = await import("./finance-summary");
+  const { readNiHaoDue } = await import("./to-do-lists");
   const { niHaoExpenseCategory } = await import("./nihao-payment");
   const { readReferralsToPay } = await import("./partner-split");
   const simple = await readSimpleSummary(db);
 
-  // Same list Money Today had: active shipments with no Ni Hao payment saved yet.
-  const { results: niHaoDue } = await db
-    .prepare(
-      `SELECT s.id, s.tracking_number, c.full_name, s.status,
-        CAST(s.nihao_cost AS TEXT) AS nihao_cost, s.nihao_cost_source
-      FROM shipments s
-      JOIN customers c ON c.id = s.customer_id
-      WHERE s.status != 'Cancelled'
-        AND s.archived_at IS NULL
-        AND NOT EXISTS (
-          SELECT 1 FROM expenses e
-          WHERE e.category = ?
-            AND e.tracking_number = s.tracking_number
-        )
-      ORDER BY s.nihao_cost IS NULL, s.nihao_cost DESC, s.created_at ASC`,
-    )
-    .bind(niHaoExpenseCategory)
-    .all<{ id: string; tracking_number: string | null; full_name: string; status: string; nihao_cost: string | null; nihao_cost_source: string | null }>();
+  const niHaoDue = (await readNiHaoDue(db)).filter((row) => row.customer_paid);
 
   const referrals = await readReferralsToPay(db);
   const { readDueFollowups } = await import("./lead-followups");
@@ -193,8 +193,10 @@ export async function readAttention(db: D1Database) {
   // Only things waiting on us to act. New leads already have their own red
   // number next to Leads, and shipments at Malabon show in the Shipments
   // pipeline below, so they are not counted here.
-  const total = simple.unbilled.results.length + collections.length + niHaoDue.length + referrals.length + followups.length;
-  return { today, summary, unpaid, collections, simple, niHaoDue, referrals, followups, total, niHaoExpenseCategory };
+  const { readyToBill } = await import("./finance-summary");
+  const toBill = simple.unbilled.results.filter(readyToBill);
+  const total = toBill.length + collections.length + niHaoDue.length + referrals.length + followups.length;
+  return { today, summary, unpaid, collections, simple, toBill, niHaoDue, referrals, followups, total, niHaoExpenseCategory };
 }
 
 export async function dashboard(
@@ -206,7 +208,7 @@ export async function dashboard(
   referralPaid = false,
   meetingSaved = "",
 ) {
-  const { today, summary, unpaid, collections, simple, niHaoDue, referrals, followups, niHaoExpenseCategory } = await readAttention(db);
+  const { today, summary, unpaid, collections, simple, toBill, niHaoDue, referrals, followups, niHaoExpenseCategory } = await readAttention(db);
   void today;
   const { financePesos } = await import("./finance-summary");
   const { referralPayForm, nth } = await import("./partner-split");
@@ -281,20 +283,19 @@ export async function dashboard(
   const niHaoTotal = niHaoDue.reduce((sum, item) => sum + BigInt(item.nihao_cost ?? "0"), BigInt(0));
   const referralTotal = referrals.reduce((sum, item) => sum + item.commission, 0);
 
-  // The Draft filter shows the whole list only when every shipment to bill already has its draft.
-  const allDrafted = simple.unbilled.results.every((item) => item.draft_invoice_id);
+  const allDrafted = toBill.every((item) => item.draft_invoice_id);
 
   type Attention = { show: boolean; n: number; label: string; amount?: string; detail: string; href: string; warn?: boolean; rows?: string; id: string };
   const attention: Attention[] = [
     {
-      show: simple.unbilled.results.length > 0,
-      n: simple.unbilled.results.length,
+      show: toBill.length > 0,
+      n: toBill.length,
       id: "attention-bill",
-      label: `Send ${plural(simple.unbilled.results.length, "shipment bill", "shipment bills")}`,
-      amount: financePesos(simple.unbilledTotal),
-      detail: allDrafted ? "Draft invoices ready. Check and send." : "Not sent to the customer yet.",
-      href: allDrafted ? "/admin/invoices?status=Draft" : "/admin/invoices",
-      rows: table(simple.unbilled.results.map((item) => row([
+      label: `Send ${plural(toBill.length, "shipment bill", "shipment bills")}`,
+      amount: financePesos(toBill.reduce((sum, item) => sum + BigInt(item.amount), BigInt(0))),
+      detail: allDrafted ? "At Malabon. Draft invoices ready, check and send." : "At Malabon, not billed yet.",
+      href: "/admin/invoices#to-bill",
+      rows: table(toBill.map((item) => row([
         shipmentLink(String(item.id), item.tracking_number ? String(item.tracking_number) : null),
         esc(item.full_name),
         `<span class="finance-number">${esc(financePesos(BigInt(String(item.amount ?? "0"))))}</span>`,
@@ -326,9 +327,9 @@ export async function dashboard(
       id: "attention-nihao",
       label: "Pay Ni Hao",
       amount: financePesos(niHaoTotal),
-      detail: "Then tap Mark Ni Hao paid. Add the transfer fee there too.",
+      detail: "The customer has paid you. After you pay Ni Hao, tap Mark Ni Hao paid.",
       warn: true,
-      href: "/admin/shipments?nihao=Unpaid",
+      href: "/admin/finance/expenses#nihao-to-pay",
       rows: table(niHaoDue.map((item) => row([
         shipmentLink(item.id, item.tracking_number),
         esc(item.full_name),
@@ -386,6 +387,12 @@ export async function dashboard(
     "Delivered": ["done", `<path d="M21.801 10A10 10 0 1 1 17 3.335"/><path d="m9 11 3 3L22 4"/>`],
   };
 
+  const resultCard = (label: string, amount: bigint, note: string) => `<div class="money-card ${amount < BigInt(0) ? "money-out money-down" : "money-have"}">
+            <span>${label}</span>
+            <strong>${esc(financePesos(amount))}</strong>
+            <small class="muted">${note}</small>
+          </div>`;
+
   return page(
     "Dashboard",
     `
@@ -437,6 +444,7 @@ export async function dashboard(
         .money-card{border:1px solid #dbe5ec;border-top:4px solid #1356c9;border-radius:10px;padding:14px 16px;min-width:0}
         .money-card.money-have{border-top-color:#2e7d32}
         .money-card.money-out{border-top-color:#c62828}
+        html body .money-card.money-down{background:#fff5f4}html body .money-card.money-down strong{color:#b3261e}
         .money-card span{display:block;color:#3d3d3a;font-size:1rem}
         .money-card strong{display:block;color:#154876;font-size:1.5rem;line-height:1.2;margin-top:4px;overflow-wrap:anywhere}
         .dashboard-pipeline{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
@@ -506,10 +514,17 @@ export async function dashboard(
           <a class="panel-link" href="/admin/finance/ledger">Open Money →</a>
         </div>
         <div class="money-cards">
-          <div class="money-card money-have">
-            <span>Money we have now</span>
+          ${resultCard("Result so far", simple.allTimeProfit, simple.allTimeProfit < BigInt(0) ? "We are still negative, after all expenses" : "Profit after all expenses")}
+          ${resultCard("After current shipments", simple.overallProfit, "Once they are billed and paid")}
+          <div class="money-card">
+            <span>Money in the bank</span>
             <strong>${esc(financePesos(simple.cash))}</strong>
-            <small class="muted">UnionBank + GCash${simple.ownersBalance < BigInt(0) ? `. Owed to owners: ${esc(financePesos(-simple.ownersBalance))}` : ""}</small>
+            <small class="muted">UnionBank + GCash</small>
+          </div>
+          <div class="money-card${simple.ownersBalance < BigInt(0) ? " money-out" : ""}">
+            <span>${simple.ownersBalance > BigInt(0) ? "Owners' cash" : "Owed to owners"}</span>
+            <strong>${esc(financePesos(simple.ownersBalance < BigInt(0) ? -simple.ownersBalance : simple.ownersBalance))}</strong>
+            <small class="muted">${simple.ownersBalance > BigInt(0) ? "Owner money not spent yet" : "Costs Em &amp; Archie paid themselves"}</small>
           </div>
           <div class="money-card">
             <span>Coming in from customers</span>
@@ -930,7 +945,7 @@ export async function recordActivity(db: D1Database, shipmentId: string) {
     ORDER BY a.created_at DESC, a.id LIMIT 10`).bind(shipmentId).all<RecordData>();
   if (!results.length) return '<p class="muted">No activity yet.</p>';
   return results.map((row) => `<div class="sv-activity">
-      <p><strong>${esc(String(row.action).replaceAll("_", " "))}</strong> <small class="muted">${esc(row.admin_name)} · ${esc(String(row.created_at).slice(0, 16).replace("T", " "))} UTC</small></p>
+      <p><strong>${esc(String(row.action).replaceAll("_", " "))}</strong> <small class="muted">${esc(row.admin_name)} · ${esc(manilaDateTime(row.created_at))}</small></p>
       ${changes(row)}
     </div>`).join("");
 }
@@ -976,7 +991,8 @@ export async function activity(
     await db
       .prepare(
         `SELECT a.*,u.name AS admin_name,
-        COALESCE(c.customer_code,s.tracking_number,i.invoice_number,pi.invoice_number,a.entity_id) AS record_label
+        COALESCE(c.customer_code,s.tracking_number,i.invoice_number,pi.invoice_number,l.lead_code,q.quotation_number,b.booking_ref,su.full_name,e.description,a.entity_id) AS record_label,
+        COALESCE(c.full_name,sc.full_name,ic.full_name,pc.full_name,l.full_name,b.full_name) AS record_person
         FROM activity_log a
         JOIN admin_users u
           ON u.id=a.admin_user_id
@@ -994,6 +1010,27 @@ export async function activity(
           AND p.id=a.entity_id
         LEFT JOIN invoices pi
           ON p.invoice_id=pi.id
+        LEFT JOIN customers sc
+          ON sc.id=s.customer_id
+        LEFT JOIN customers ic
+          ON ic.id=i.customer_id
+        LEFT JOIN customers pc
+          ON pc.id=p.customer_id
+        LEFT JOIN leads l
+          ON a.entity_type='leads'
+          AND l.id=a.entity_id
+        LEFT JOIN quotations q
+          ON a.entity_type='quotations'
+          AND q.id=a.entity_id
+        LEFT JOIN bookings b
+          ON a.entity_type='bookings'
+          AND b.id=a.entity_id
+        LEFT JOIN customer_signups su
+          ON a.entity_type='customer_signups'
+          AND su.id=a.entity_id
+        LEFT JOIN expenses e
+          ON a.entity_type='expenses'
+          AND e.id=a.entity_id
         WHERE
           (?='' OR a.entity_type=?)
           AND (?='' OR a.entity_id=?)
@@ -1007,11 +1044,16 @@ export async function activity(
                   s.tracking_number,
                   i.invoice_number,
                   pi.invoice_number,
+                  l.lead_code,
+                  q.quotation_number,
+                  b.booking_ref,
+                  e.description,
                   a.entity_id
                 )
               ),
               lower(?)
             )>0
+            OR instr(lower(COALESCE(c.full_name,sc.full_name,ic.full_name,pc.full_name,l.full_name,b.full_name,su.full_name,'')),lower(?))>0
           )
         ORDER BY a.created_at DESC,a.id
         LIMIT 26 OFFSET ?`,
@@ -1024,6 +1066,7 @@ export async function activity(
         q,
         q,
         q,
+        q,
         offset,
       )
       .all<RecordData>()
@@ -1031,11 +1074,11 @@ export async function activity(
 
   return page(
     "Activity log",
-    `
+    `${compactListCss}<div class="compact-list">
       <p class="muted">
         Changes are recorded automatically.
         Activity records cannot be edited or deleted.
-        Times are shown in UTC.
+        Times are Philippine time.
       </p>
 
       <section>
@@ -1054,7 +1097,7 @@ export async function activity(
           }
 
           <label>
-            Search code, admin or action
+            Search code, name, admin or action
             <input
               name="q"
               maxlength="160"
@@ -1126,7 +1169,7 @@ export async function activity(
                              <td>
                                <time>
                                  ${esc(
-                                   r.created_at,
+                                   manilaDateTime(r.created_at),
                                  )}
                                </time>
                                <br>
@@ -1141,6 +1184,7 @@ export async function activity(
                                  r.entity_id,
                                  r.record_label,
                                )}
+                               ${recordTypeName(r.entity_type) && !longId.test(String(r.record_label)) ? `<br><small class="muted">${esc([recordTypeName(r.entity_type), r.record_person].filter(Boolean).join(" · "))}</small>` : ""}
                              </td>
 
                              <td>
@@ -1171,7 +1215,7 @@ export async function activity(
           number,
           rows.length > 25,
         )}
-      </section>
+      </section></div>
     `,
     user,
   );

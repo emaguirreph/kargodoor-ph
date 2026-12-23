@@ -99,7 +99,7 @@ export function leadPageBody(lead: Row, o: {
       : o.saved ? "Changes saved." : "";
   const messageBox = (message: LeadMessage, boxId: string) => {
     const whatsapp = phone
-      ? `<a class="button lead-wa" data-send-link="${esc(boxId)}" href="https://wa.me/${phone}?text=${encodeURIComponent(message.body)}" target="_blank" rel="noopener">WhatsApp</a>` : "";
+      ? `<a class="button lead-wa" data-send-link="${esc(boxId)}"${o.canWrite && !lead.archived_at ? ` data-lead-whatsapp="${esc(id)}" data-csrf="${esc(o.csrf)}"` : ""} href="https://wa.me/${phone}?text=${encodeURIComponent(message.body)}" target="_blank" rel="noopener">WhatsApp</a>` : "";
     const done = o.emailed.get(message.key);
     const send = done ? `<span class="lead-sent">✓ Emailed ${esc(manila(done.at))}</span>` : email && !lead.archived_at
       ? `<form method="post" action="${esc(o.path)}" data-send-form="${esc(boxId)}" style="margin:0">${hidden("csrf", o.csrf)}${hidden("action", "email-message")}${hidden("id", id)}${hidden("stage", message.key)}${hidden("message", message.body)}<button type="submit">Send email</button></form>` : "";
@@ -114,7 +114,7 @@ export function leadPageBody(lead: Row, o: {
   const messages = o.messages.length ? `<section class="lead-messages"><h2>Lead Messages</h2>${o.messages.map((message, index) => {
     const boxId = `lead-message-${id}-${message.key}`;
     return `<details class="customer-notification"${index ? "" : " open"}><summary>${esc(message.title)}</summary>${messageBox(message, boxId)}</details>`;
-  }).join("")}${copyScript()}<script src="/admin-notification-buttons.js" defer></script></section>` : "";
+  }).join("")}${copyScript()}<script src="/admin-notification-buttons.js" defer></script><script src="/admin-lead-whatsapp.js" defer></script></section>` : "";
   const automatic = o.automaticEmails.length ? `<section><h2>Automatic emails</h2>${o.automaticEmails.map((line) => `<p>${esc(line)}</p>`).join("")}</section>` : "";
   const side = `${o.manage}${o.followups}${automatic}`;
   return `<style>${CSS}</style><div class="lead-page"><section class="lead-top"><div class="lead-head"><h2>${esc(lead.full_name)} <span class="muted" style="font-size:1rem;font-weight:600">${esc(lead.lead_code)}</span></h2><div class="actions"><a class="button lead-quiet" href="${o.path}">Back</a><a class="button" href="/admin/quotations?new=1&lead_id=${encodeURIComponent(id)}">Create Quotation</a>${o.canWrite ? `${lead.archived_at ? "" : `<a class="button lead-quiet" href="${link}&archive=1">Archive</a>`}<a class="button lead-quiet lead-danger" href="${link}&delete=1">Delete permanently</a>` : ""}</div></div>${notice ? `<p class="notice" style="margin:12px 0 0">${notice}</p>` : ""}<dl class="lead-facts">${facts.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl></section>

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { shipmentsToBill } from "./to-do-lists";
 import { allPicked, checkFilter, checkFilterAssets, filteredMarker, inClause, pickMany, pickSort, sortSelect, type SortOption } from "./list-sort";
 import { pendingProofsPanel } from "./booking-proofs-panel";
 import { philippineToday } from "./finance-dates";
@@ -2157,22 +2158,24 @@ export async function list(
                 <td class="inv-num">${esc(pesos(fee))}</td>
                 <td class="inv-num">${esc(pesos(row.delivery_charge))}</td>
                 <td class="inv-num"><strong>${esc(pesos(row.invoice_total))}</strong></td>
-                <td class="inv-tight"><span class="status-pill" data-k="${statusTones[String(row.status)] ?? "grey"}">${esc(row.status)}${balance > 0 && (row.status === "Unpaid" || row.status === "Partial") ? ` · ${esc(pesos(balance))} due` : ""}</span></td>
+                <td class="inv-tight"><span class="status-pill" data-k="${statusTones[String(row.status)] ?? "grey"}">${esc(row.status)}</span>${balance > 0 && (row.status === "Unpaid" || row.status === "Partial") ? `<small class="inv-due">${esc(pesos(balance))} due</small>` : ""}</td>
                 <td>${methods.length ? methods.map(esc).join("<br>") : '<span class="muted">Not paid yet</span>'}</td>
               </tr>`;
             }).join("")}
           </tbody>
         </table>
       </div>
-      <style>.invoice-list .inv-tight,.invoice-list .inv-num{white-space:nowrap}.invoice-list .inv-num{text-align:right;font-variant-numeric:tabular-nums}.invoice-list tr.inv-row{cursor:pointer}.invoice-list tr.inv-row:hover td{background:#f1f7ff}</style>
+      <style>.invoice-list .inv-tight,.invoice-list .inv-num{white-space:nowrap}.invoice-list .inv-num{text-align:right;font-variant-numeric:tabular-nums}.compact-list .invoice-list td:nth-child(2){white-space:normal;overflow-wrap:normal;word-break:normal;min-width:132px}.invoice-list .inv-due{display:block;margin:2px 0 0 2px}.invoice-list td{line-height:1.35}.invoice-list tr.inv-row{cursor:pointer}.invoice-list tr.inv-row:hover td{background:#f1f7ff}</style>
       <script src="/admin-row-link.js" defer></script>
     `
     : "<p>No matching invoices.</p>";
 
   const proofsPanel = await pendingProofsPanel(db);
+  // Only on the plain list, so a search or filter shows its results first.
+  const toBill = url.search ? "" : await shipmentsToBill(db, canMutateAdmin(user));
   return page(
     "Invoices & Payments",
-    `${compactListCss}<div class="compact-list">${proofsPanel}
+    `${compactListCss}<div class="compact-list">${proofsPanel}${toBill}
       <section>
         <form
           method="get"
@@ -2582,26 +2585,20 @@ export async function handleBilling(
   }
 }
 
-/** Statuses where the cargo is measured and in the Philippines, so it is ready to bill. */
-const readyToBillStatuses = ["Gatepass", "Malabon Warehouse", "Delivered", "Arrived in Philippines", "Ready for Release"];
-
 /**
- * Makes the Draft invoice for a shipment as soon as it can be billed: it has
- * a KargoDoor charge and either a verified size or has reached the
- * Philippines. A shipment that already has an active invoice is left alone
+ * Makes the Draft invoice once the cargo is at Malabon Warehouse, never earlier
+ * (Em, 2026-12-23), and it has a KargoDoor charge. A shipment that already has an active invoice is left alone
  * (that invoice is kept in step by syncVerifiedFreightToInvoice). Returns the
  * new invoice id, or null when nothing was made.
  */
 export async function autoDraftInvoice(db: D1Database, shipmentId: string, adminId: string) {
   const shipment = await db.prepare(`SELECT s.id, s.shipping_charge, s.discount_amount, s.additional_fee, s.delivery_charge, s.status, s.archived_at,
-      s.verified_cbm, s.verified_weight_kg,
       EXISTS (SELECT 1 FROM invoices i WHERE i.shipment_id = s.id AND i.status != 'Void' AND i.archived_at IS NULL) AS invoiced
     FROM shipments s WHERE s.id = ?`).bind(shipmentId).first<RecordData>();
-  if (!shipment || shipment.archived_at || shipment.status === "Cancelled" || Number(shipment.invoiced)) return null;
+  if (!shipment || shipment.archived_at || Number(shipment.invoiced)) return null;
+  const { readyToBill } = await import("./finance-summary");
+  if (!readyToBill({ status: String(shipment.status) })) return null;
   if (!(Number(shipment.shipping_charge) + Number(shipment.discount_amount ?? 0) > 0)) return null;
-  const measured = shipment.verified_cbm !== null && shipment.verified_cbm !== undefined
-    || shipment.verified_weight_kg !== null && shipment.verified_weight_kg !== undefined;
-  if (!measured && !readyToBillStatuses.includes(String(shipment.status))) return null;
   try {
     return await createInvoice(db, {
       shipment_id: shipmentId,

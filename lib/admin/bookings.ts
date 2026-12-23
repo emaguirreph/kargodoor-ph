@@ -6,6 +6,8 @@ import {
   type AdminEnv, type AdminUser,
 } from "./security";
 import { esc, page, pesos } from "./ui";
+import { compactFormCss, compactListCss } from "./compact-list";
+import { manilaDateTime } from "./finance-dates";
 import { generatedIdentifier } from "./data";
 import { airItems, itemCategories } from "./quotation-pricing";
 import { manualShipmentFreight } from "./shipment-verified-pricing";
@@ -22,6 +24,10 @@ import { hongKongMark, isHongKongWarehouse } from "../warehouse-addresses";
 
 type Row = Record<string, unknown>;
 export const bookingsPath = "/admin/bookings";
+// Sign-ups sit under Customers and proofs of payment under Invoices & Payments (Em, 2026-12-22).
+// Those routes hand their requests to bookingsPage below; the old Bookings links forward there.
+const signupsPath = "/admin/customers";
+const proofsPath = "/admin/invoices";
 const uuid = /^[\da-f-]{36}$/i;
 const statuses = ["New", "Approved", "Declined"] as const;
 /** Margin under this shows red on the approval calculator. */
@@ -193,13 +199,14 @@ async function acceptProof(db: D1Database, user: AdminUser, booking: Row | null,
     ? await db.prepare("SELECT * FROM customer_payment_proofs WHERE id = ? AND booking_id = ? AND status = 'Pending'").bind(proofId, booking.id).first<Row>()
     : await db.prepare("SELECT * FROM customer_payment_proofs WHERE id = ? AND status = 'Pending'").bind(proofId).first<Row>();
   if (!proof) throw new AdminError("This proof was already checked.", 409);
+  const chatRef = String(booking?.booking_ref ?? (proof.booking_id ? (await db.prepare("SELECT booking_ref FROM bookings WHERE id = ?").bind(proof.booking_id).first<Row>())?.booking_ref ?? "" : ""));
   const invoiceId = await recordShipmentPayment(db, new URLSearchParams({
     id: String(proof.shipment_id),
     amount: String(form.get("amount") ?? ""),
     payment_method: "Bank Transfer",
     payment_date: String(form.get("payment_date") ?? ""),
     reference_number: String(form.get("reference_number") ?? ""),
-    notes: proof.source === "portal" ? "Proof sent in the customer portal" : `Proof sent in chat (${String(booking?.booking_ref ?? "")})`,
+    notes: proof.source === "portal" ? "Proof sent in the customer portal" : `Proof sent in chat${chatRef ? ` (${chatRef})` : ""}`,
   }), user);
   const payment = await db.prepare("SELECT id FROM payments WHERE invoice_id = ? ORDER BY created_at DESC LIMIT 1").bind(invoiceId).first<{ id: string }>();
   const now = new Date().toISOString();
@@ -210,6 +217,23 @@ async function acceptProof(db: D1Database, user: AdminUser, booking: Row | null,
     db.prepare("UPDATE customer_payment_proofs SET status = 'Accepted', payment_id = ?, invoice_id = ?, reviewed_by_admin_user_id = ?, reviewed_at = ? WHERE id = ?")
       .bind(payment?.id ?? null, invoiceId, user.id, now, proofId),
   ]);
+}
+
+/** The payment on this proof is already on the bill: close the proof without adding a second payment. */
+async function markProofRecorded(db: D1Database, user: AdminUser, proofId: string) {
+  const proof = await db.prepare(`SELECT p.shipment_id, COALESCE(p.invoice_id, (SELECT id FROM invoices WHERE shipment_id = p.shipment_id AND status <> 'Void' AND archived_at IS NULL ORDER BY created_at DESC LIMIT 1)) AS invoice_id
+      FROM customer_payment_proofs p WHERE p.id = ? AND p.status = 'Pending'`).bind(proofId).first<Row>();
+  if (!proof) throw new AdminError("This proof was already checked.", 409);
+  const payment = proof.invoice_id ? await db.prepare("SELECT id FROM payments WHERE invoice_id = ? LIMIT 1").bind(proof.invoice_id).first() : null;
+  if (!payment) throw new AdminError("This bill has no payment yet. Use Record payment so the money is counted.", 409);
+  const now = new Date().toISOString();
+  const result = await db.batch([
+    db.prepare("UPDATE customer_payment_proofs SET status = 'Accepted', invoice_id = ?, reviewed_by_admin_user_id = ?, reviewed_at = ? WHERE id = ? AND status = 'Pending'")
+      .bind(proof.invoice_id, user.id, now, proofId),
+    db.prepare("INSERT INTO activity_log (id, admin_user_id, action, entity_type, entity_id, new_value, notes, created_at) VALUES (?, ?, 'proof_already_recorded', 'invoices', ?, ?, ?, ?)")
+      .bind(randomUUID(), user.id, proof.invoice_id, JSON.stringify({ proof: "Already recorded, no new payment added" }), "Customer proof of payment closed", now),
+  ]);
+  if (!result[0]?.meta.changes) throw new AdminError("This proof was already checked.", 409);
 }
 
 function bookingFlags(booking: Row, matches: Row[], recent: number) {
@@ -238,6 +262,7 @@ const css = `<style>
 .booking-price strong{font-size:1.6rem}.booking-margin.low{color:#c62828;font-weight:800}.booking-margin.good{color:#1d6b3a;font-weight:800}
 .booking-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}.booking-tabs a{padding:7px 14px;border-radius:999px;border:1px solid #94b3c7;text-decoration:none;font-weight:700}.booking-tabs a.on{background:#0753ad;color:#fff;border-color:#0753ad}
 .booking-proof{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:14px;align-items:start;border-top:1px solid #e3edf4;padding-top:12px;margin-top:12px}
+.compact-form .booking-back{margin:0 0 8px}.booking-photos a{width:88px;height:88px}.proof-buttons{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.proof-buttons form{margin:0}.proof-paid{margin:0 0 10px;padding:8px 12px;border:1px solid #c6dce9;border-radius:10px;background:#f6fafd}.proof-paid ul{margin:4px 0 0;padding-left:18px}.compact-form .proof-view .grid{grid-template-columns:repeat(3,minmax(0,1fr))!important}@media(max-width:760px){.compact-form .proof-view .grid{grid-template-columns:minmax(0,1fr)!important}}
 .signup-link{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;border:1px dashed #94b3c7;border-radius:12px;padding:12px 14px;margin:0 0 14px;background:#f6fafd}
 .signup-link>div{flex:1 1 260px}.signup-link input{width:100%;margin-top:6px}
 @media(max-width:760px){.booking-details{grid-template-columns:1fr}.booking-proof{grid-template-columns:1fr}}
@@ -264,7 +289,7 @@ async function detailPage(db: D1Database, env: AdminEnv, user: AdminUser, id: st
   const photos = files.results.filter((file) => file.kind === "photo");
   const packing = files.results.filter((file) => file.kind === "packing");
   const detail = (label: string, value: unknown) => `<div><dt>${esc(label)}</dt><dd>${esc(value === null || value === undefined || value === "" ? "—" : value)}</dd></div>`;
-  let html = `${css}<section><div class="actions"><a class="button" href="${bookingsPath}">← Back</a></div>
+  let html = `${css}${compactFormCss}<div class="compact-form"><section><div class="actions booking-back"><a class="button" href="${bookingsPath}">← Back</a></div>
     ${notice && notices[notice] ? `<p class="notice">${esc(notices[notice])}</p>` : ""}
     <h2>${esc(booking.booking_ref)} · ${esc(booking.full_name)} ${statusTag(booking.status)}</h2>
     ${bookingFlags(booking, matches, Number(recent?.n ?? 0))}
@@ -274,7 +299,7 @@ async function detailPage(db: D1Database, env: AdminEnv, user: AdminUser, id: st
       ${detail("Item", booking.item_description)}${detail("Quantity", booking.quantity_text)}
       ${detail("Estimated size", kgCbm(booking))}${detail("Item value", booking.item_value ? pesos(booking.item_value) : "")}
       ${detail("Supplier", booking.supplier_contact)}${detail("In the Philippines", booking.delivery_mode === "Delivery" ? `Delivery · ${String(booking.delivery_address ?? "")}` : "Pickup at Malabon")}
-      ${detail("Website estimate", pesos(booking.estimate_amount))}${detail("Booked", String(booking.created_at).replace("T", " ").slice(0, 16))}
+      ${detail("Website estimate", pesos(booking.estimate_amount))}${detail("Booked", manilaDateTime(booking.created_at))}
       ${booking.notes ? detail("Notes", booking.notes) : ""}
     </dl>
     <h3>Product photos</h3><div class="booking-photos">${photos.map((file) => `<a href="${bookingsPath}?file=${esc(file.id)}" target="_blank" rel="noopener"><img src="${bookingsPath}?file=${esc(file.id)}" alt="${esc(file.file_name)}"></a>`).join("") || '<span class="muted">No photos.</span>'}</div>
@@ -330,22 +355,21 @@ async function detailPage(db: D1Database, env: AdminEnv, user: AdminUser, id: st
   if (proofs.results.length) {
     const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
     html += `<section><h2>Proof of payment from the customer</h2>${proofs.results.map((proof) => `<div class="booking-proof">
-      <div><p><a href="${bookingsPath}?proof=${esc(proof.id)}" target="_blank" rel="noopener">📄 ${esc(proof.file_name)}</a></p><p class="muted">Sent ${esc(String(proof.uploaded_at).replace("T", " ").slice(0, 16))} · ${proofTag(proof.status)}</p></div>
+      <div><p><a href="${bookingsPath}?proof=${esc(proof.id)}" target="_blank" rel="noopener">📄 ${esc(proof.file_name)}</a></p><p class="muted">Sent ${esc(manilaDateTime(proof.uploaded_at))} · ${proofTag(proof.status)}</p></div>
       <div>${proof.status === "Pending" && canWrite ? `<p>Check UnionBank first. Then record the payment; the proof is attached to it.</p>
         <form method="post" class="grid">${csrfField(env, user)}<input type="hidden" name="id" value="${esc(id)}"><input type="hidden" name="action" value="accept_proof"><input type="hidden" name="proof_id" value="${esc(proof.id)}">
           <label>Amount received (₱)<input name="amount" required inputmode="decimal" placeholder="2750.00"></label>
           <label>Payment date<input name="payment_date" type="date" required value="${today}"></label>
           <label>UnionBank reference<input name="reference_number" maxlength="80"></label>
           <p class="actions" style="grid-column:1/-1"><button>✅ Record payment</button></p></form>
-        <form method="post">${csrfField(env, user)}<input type="hidden" name="id" value="${esc(id)}"><input type="hidden" name="action" value="reject_proof"><input type="hidden" name="proof_id" value="${esc(proof.id)}"><button class="secondary">Not received — reject</button></form>` : proof.payment_id ? '<p class="muted">Recorded as a payment.</p>' : ""}</div></div>`).join("")}</section>`;
+        <form method="post">${csrfField(env, user)}<input type="hidden" name="id" value="${esc(id)}"><input type="hidden" name="action" value="reject_proof"><input type="hidden" name="proof_id" value="${esc(proof.id)}"><button class="secondary">Not received — reject</button> <a class="button secondary" href="${proofsPath}?review_proof=${esc(proof.id)}">Already recorded?</a></form>` : proof.payment_id ? '<p class="muted">Recorded as a payment.</p>' : ""}</div></div>`).join("")}</section>`;
   }
-  return page(String(booking.booking_ref), html, user.name, 200, {}, canWrite);
+  return page(String(booking.booking_ref), `${html}</div>`, user.name, 200, {}, canWrite);
 }
 
 async function listPage(db: D1Database, env: AdminEnv, user: AdminUser, url: URL) {
   const tab = url.searchParams.get("status") ?? "New";
   if (tab === "Concerns") return concernsPage(db, env, user, url);
-  if (tab === "Signups") return signupsPage(db, user, url);
   if (![...statuses, "All"].includes(tab)) throw new AdminError("Invalid filter.");
   const q = (url.searchParams.get("q") ?? "").trim().slice(0, 80);
   const rows = (await db.prepare(`SELECT b.*, (SELECT COUNT(*) FROM customer_payment_proofs p WHERE p.booking_id = b.id AND p.status = 'Pending') AS pending_proofs
@@ -353,9 +377,9 @@ async function listPage(db: D1Database, env: AdminEnv, user: AdminUser, url: URL
       ORDER BY b.created_at DESC LIMIT 200`).bind(tab, tab, q, q, q, q).all<Row>()).results;
   const counts = await bookingCounts(db);
   const tabLink = (name: string, label: string) => `<a class="${tab === name ? "on" : ""}" href="${bookingsPath}?status=${encodeURIComponent(name)}">${label}</a>`;
-  const body = `${css}<section>
+  const body = `${css}${compactListCss}<div class="compact-list"><section>
     <p class="muted">Shipments booked in the website chat or by logged-in customers in the portal (🔐). Check the photos and details, confirm the customer on Messenger, then approve to create the shipment.</p>
-    <div class="booking-tabs">${tabLink("New", `New${counts.bookings ? ` <span class="nav-count">${counts.bookings}</span>` : ""}`)}${tabLink("Approved", "Approved")}${tabLink("Declined", "Declined")}${tabLink("All", "All")}${concernsTabLink(tab, counts.concerns)}${signupsTabLink(tab, counts.signups)}</div>
+    <div class="booking-tabs">${tabLink("New", `New${counts.bookings ? ` <span class="nav-count">${counts.bookings}</span>` : ""}`)}${tabLink("Approved", "Approved")}${tabLink("Declined", "Declined")}${tabLink("All", "All")}${concernsTabLink(tab, counts.concerns)}</div>
     <form method="get" class="search"><input type="hidden" name="status" value="${esc(tab)}"><label>Search name, phone or booking no.<input name="q" value="${esc(q)}"></label><button>Search</button></form>
     ${rows.length ? `<div class="table"><table><thead><tr><th>Booking</th><th>Date</th><th>Customer</th><th>Cargo</th><th>Mode</th><th>Estimate</th><th>Status</th></tr></thead><tbody>
       ${rows.map((row) => `<tr class="inv-row" data-href="${bookingsPath}?id=${esc(row.id)}" tabindex="0"><td><a href="${bookingsPath}?id=${esc(row.id)}"><strong>${esc(row.booking_ref)}</strong></a>${row.source === "portal" ? '<br><small class="muted">🔐 Portal</small>' : ""}</td><td>${esc(date(row.created_at))}</td>
@@ -363,22 +387,16 @@ async function listPage(db: D1Database, env: AdminEnv, user: AdminUser, url: URL
         <td>${esc(String(row.service_type).replace(" Freight", ""))}<br><small class="muted">${esc(row.china_warehouse)}</small></td><td>${pesos(row.approved_amount ?? row.estimate_amount)}</td>
         <td>${statusTag(row.status)}${row.messenger_confirmed_at ? ' <span title="Confirmed on Messenger">✅</span>' : ""}${Number(row.pending_proofs) ? ' <span class="nav-count" title="Proof of payment to check">₱</span>' : ""}</td></tr>`).join("")}
     </tbody></table></div><script src="/admin-row-link.js" defer></script>` : '<p class="muted">No bookings here yet.</p>'}
-  </section>`;
+  </section></div>`;
   return page("Bookings", body, user.name, 200, {}, canMutateAdmin(user));
 }
 
 const concernsTabLink = (tab: string, open: number) =>
   `<a class="${tab === "Concerns" ? "on" : ""}" href="${bookingsPath}?status=Concerns">Customer concerns${open ? ` <span class="nav-count">${open}</span>` : ""}</a>`;
 
-const signupsTabLink = (tab: string, waiting: number) =>
-  `<a class="${tab === "Signups" ? "on" : ""}" href="${bookingsPath}?status=Signups">Sign-ups${waiting ? ` <span class="nav-count">${waiting}</span>` : ""}</a>`;
-
 /** Online sign-ups from kargodoorph.com/customer/signup. */
 async function signupsPage(db: D1Database, user: AdminUser, url: URL) {
-  const counts = await bookingCounts(db);
-  const tabLink = (name: string, label: string) => `<a href="${bookingsPath}?status=${encodeURIComponent(name)}">${label}</a>`;
-  const tabs = `<div class="booking-tabs">${tabLink("New", `New${counts.bookings ? ` <span class="nav-count">${counts.bookings}</span>` : ""}`)}${tabLink("Approved", "Approved")}${tabLink("Declined", "Declined")}${tabLink("All", "All")}${concernsTabLink("Signups", counts.concerns)}${signupsTabLink("Signups", counts.signups)}</div>`;
-  return page("Customer sign-ups", css + await signupsList(db, url, tabs), user.name, 200, {}, canMutateAdmin(user));
+  return page("Customer sign-ups", `${css}${compactListCss}<div class="compact-list">${await signupsList(db, url)}</div>`, user.name, 200, {}, canMutateAdmin(user));
 }
 
 /** Concerns sent from the portal's Support page. */
@@ -390,60 +408,79 @@ async function concernsPage(db: D1Database, env: AdminEnv, user: AdminUser, url:
       WHERE k.status = ? ORDER BY k.created_at ${show === "Open" ? "ASC" : "DESC"} LIMIT 200`).bind(show).all<Row>()).results;
   const canWrite = canMutateAdmin(user);
   const tabLink = (name: string, label: string) => `<a href="${bookingsPath}?status=${encodeURIComponent(name)}">${label}</a>`;
-  const body = `${css}<section>
+  const body = `${css}${compactListCss}<div class="compact-list"><section>
     <p class="muted">Concerns customers sent from the Support page of their portal. Reply on Messenger or call them, then mark it done (your note shows to the customer).</p>
-    <div class="booking-tabs">${tabLink("New", `New${counts.bookings ? ` <span class="nav-count">${counts.bookings}</span>` : ""}`)}${tabLink("Approved", "Approved")}${tabLink("Declined", "Declined")}${tabLink("All", "All")}${concernsTabLink("Concerns", counts.concerns)}${signupsTabLink("Concerns", counts.signups)}</div>
+    <div class="booking-tabs">${tabLink("New", `New${counts.bookings ? ` <span class="nav-count">${counts.bookings}</span>` : ""}`)}${tabLink("Approved", "Approved")}${tabLink("Declined", "Declined")}${tabLink("All", "All")}${concernsTabLink("Concerns", counts.concerns)}</div>
     ${url.searchParams.get("done") ? '<p class="notice">Saved.</p>' : ""}
     <p class="actions"><a class="button${show === "Open" ? "" : " secondary"}" href="${bookingsPath}?status=Concerns">Open</a> <a class="button${show === "Done" ? "" : " secondary"}" href="${bookingsPath}?status=Concerns&show=done">Done</a></p>
     ${rows.length ? rows.map((row) => `<div class="booking-proof">
       <div><p><strong>${esc(row.topic)}</strong>${row.tracking_number ? ` · <a href="/admin/shipments?id=${esc(row.shipment_id)}">${esc(row.tracking_number)}</a>` : ""}</p>
-        <p><a href="/admin/customers?id=${esc(row.customer_id)}">${esc(row.customer_code)} · ${esc(row.full_name)}</a><br><small class="muted">${esc(row.mobile)} · ${esc(String(row.created_at).replace("T", " ").slice(0, 16))}</small></p></div>
+        <p><a href="/admin/customers?id=${esc(row.customer_id)}">${esc(row.customer_code)} · ${esc(row.full_name)}</a><br><small class="muted">${esc(row.mobile)} · ${esc(manilaDateTime(row.created_at))}</small></p></div>
       <div><p style="white-space:pre-wrap">${esc(row.message)}</p>
         ${row.status === "Open" && canWrite ? `<form method="post" class="grid">${csrfField(env, user)}<input type="hidden" name="action" value="concern_done"><input type="hidden" name="concern_id" value="${esc(row.id)}">
           <label>Note for the customer (optional)<input name="admin_note" maxlength="500" placeholder="e.g. Called you, your cargo is at Manila Port."></label>
           <p class="actions" style="grid-column:1/-1"><button>✅ Mark done</button></p></form>`
         : `${row.admin_note ? `<p class="muted">Note: ${esc(row.admin_note)}</p>` : ""}${canWrite ? `<form method="post">${csrfField(env, user)}<input type="hidden" name="action" value="concern_reopen"><input type="hidden" name="concern_id" value="${esc(row.id)}"><button class="secondary">Reopen</button></form>` : ""}`}</div></div>`).join("")
       : `<p class="muted">${show === "Open" ? "No open concerns. 🎉" : "No finished concerns yet."}</p>`}
-  </section>`;
+  </section></div>`;
   return page("Customer concerns", body, user.name, 200, {}, canWrite);
 }
 
-/** A proof of payment sent from the customer portal (not tied to a chat booking). */
+/** One proof of payment, from the customer portal or the website chat. */
 async function proofReviewPage(db: D1Database, env: AdminEnv, user: AdminUser, proofId: string, url: URL) {
-  const proof = await db.prepare(`SELECT p.id, p.status, p.file_name, p.uploaded_at, p.payment_id, p.booking_id, p.shipment_id, p.invoice_id,
-      c.id AS customer_id, c.customer_code, c.full_name, s.tracking_number, i.invoice_number, i.total + i.other_charge AS total,
+  const proof = await db.prepare(`SELECT p.id, p.status, p.source, p.file_name, p.uploaded_at, p.payment_id, p.booking_id, p.shipment_id, i.id AS invoice_id,
+      c.id AS customer_id, c.customer_code, COALESCE(c.full_name, b.full_name) AS full_name, b.booking_ref, s.tracking_number, i.invoice_number, i.total + i.other_charge AS total,
       COALESCE((SELECT SUM(amount) FROM payments WHERE invoice_id = i.id), 0) AS paid
-    FROM customer_payment_proofs p LEFT JOIN customers c ON c.id = p.customer_id LEFT JOIN shipments s ON s.id = p.shipment_id
-    LEFT JOIN invoices i ON i.id = p.invoice_id WHERE p.id = ?`).bind(proofId).first<Row>();
+    FROM customer_payment_proofs p LEFT JOIN bookings b ON b.id = p.booking_id LEFT JOIN shipments s ON s.id = p.shipment_id
+    LEFT JOIN customers c ON c.id = COALESCE(p.customer_id, s.customer_id)
+    LEFT JOIN invoices i ON i.id = COALESCE(p.invoice_id, (SELECT id FROM invoices WHERE shipment_id = p.shipment_id AND status <> 'Void' AND archived_at IS NULL ORDER BY created_at DESC LIMIT 1))
+    WHERE p.id = ?`).bind(proofId).first<Row>();
   if (!proof) throw new AdminError("Proof not found.", 404);
+  const payments = proof.invoice_id
+    ? (await db.prepare("SELECT amount, payment_date, payment_method, reference_number FROM payments WHERE invoice_id = ? ORDER BY payment_date, created_at").bind(proof.invoice_id).all<Row>()).results
+    : [];
   const canWrite = canMutateAdmin(user);
   const done = url.searchParams.get("done");
   const balance = Math.max(0, Number(proof.total ?? 0) - Number(proof.paid ?? 0));
+  const fullyPaid = Boolean(proof.invoice_id) && balance === 0 && payments.length > 0;
   const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
   const isImage = !/\.pdf$/i.test(String(proof.file_name));
-  const body = `${css}<section><div class="actions"><a class="button" href="/admin/invoices">← Back</a></div>
-    ${done === "paid" ? '<p class="notice">Payment recorded. The bill is updated and the customer sees it as paid in their portal.</p>' : done === "rejected" ? '<p class="notice">Proof marked as not accepted. The customer sees that they need to send it again.</p>' : ""}
+  const file = `${bookingsPath}?proof=${esc(proof.id)}`;
+  const notices: Record<string, string> = {
+    paid: "Payment recorded. The bill is updated and the customer sees it as paid in their portal.",
+    recorded: "Closed. This payment was already on the bill, so no new payment was added.",
+    rejected: "Proof marked as not accepted. The customer sees that they need to send it again.",
+  };
+  const action = (name: string, button: string) => `<form method="post">${csrfField(env, user)}<input type="hidden" name="action" value="${name}"><input type="hidden" name="proof_id" value="${esc(proof.id)}">${button}</form>`;
+  // Every payment already on the bill, so the same money is never recorded twice.
+  const recorded = payments.length ? action("portal_already_recorded", "<button>Already recorded</button>") : "";
+  const alreadyPaid = payments.length
+    ? `<div class="proof-paid"><strong>${fullyPaid ? "This bill is already fully paid" : "Payments already on this bill"}</strong><ul>${payments.map((row) => `<li>${pesos(row.amount)} on ${esc(row.payment_date)} · ${esc(row.payment_method)}${row.reference_number ? ` · ${esc(row.reference_number)}` : ""}</li>`).join("")}</ul>${proof.status === "Pending" ? "If the proof is for one of these, tap Already recorded. Record payment would count the money twice." : ""}</div>`
+    : "";
+  const body = `${css}${compactFormCss}<div class="compact-form"><section class="proof-view"><div class="actions booking-back"><a class="button" href="${proofsPath}">← Back</a></div>
+    ${done && notices[done] ? `<p class="notice">${esc(notices[done])}</p>` : ""}
     <h2>Proof of payment · ${esc(proof.full_name)} ${proofTag(proof.status)}</h2>
-    <p class="booking-flags"><span class="booking-flag ok">🔐 Sent in the customer portal</span></p>
+    <p class="booking-flags"><span class="booking-flag ok">${proof.source === "portal" ? "🔐 Sent in the customer portal" : "💬 Sent in the website chat"}</span></p>
     <dl class="booking-details">
-      <div><dt>Customer</dt><dd><a href="/admin/customers?id=${esc(proof.customer_id)}">${esc(proof.customer_code)} · ${esc(proof.full_name)}</a></dd></div>
+      <div><dt>Customer</dt><dd>${proof.customer_id ? `<a href="/admin/customers?id=${esc(proof.customer_id)}">${esc(proof.customer_code)} · ${esc(proof.full_name)}</a>` : esc(proof.full_name)}</dd></div>
       <div><dt>Shipment</dt><dd><a href="/admin/shipments?id=${esc(proof.shipment_id)}">${esc(proof.tracking_number)}</a></dd></div>
-      <div><dt>Bill</dt><dd>${esc(proof.invoice_number ?? "—")}</dd></div>
-      <div><dt>Balance</dt><dd>${pesos(balance)}</dd></div>
-      <div><dt>Sent</dt><dd>${esc(String(proof.uploaded_at).replace("T", " ").slice(0, 16))}</dd></div>
-      ${proof.booking_id ? `<div><dt>Chat booking</dt><dd><a href="${bookingsPath}?id=${esc(proof.booking_id)}">Open booking</a></dd></div>` : ""}
+      <div><dt>Bill</dt><dd>${proof.invoice_id ? `<a href="/admin/invoices?id=${esc(proof.invoice_id)}">${esc(proof.invoice_number)}</a>` : "—"}</dd></div>
+      <div><dt>Balance</dt><dd>${proof.invoice_id ? pesos(balance) : "No bill yet"}</dd></div>
+      <div><dt>Sent</dt><dd>${esc(manilaDateTime(proof.uploaded_at))}</dd></div>
+      ${proof.booking_id ? `<div><dt>Chat booking</dt><dd><a href="${bookingsPath}?id=${esc(proof.booking_id)}">${esc(proof.booking_ref ?? "Open booking")}</a></dd></div>` : ""}
     </dl>
     <div class="booking-proof">
-      <div>${isImage ? `<a href="${bookingsPath}?proof=${esc(proof.id)}" target="_blank" rel="noopener"><img src="${bookingsPath}?proof=${esc(proof.id)}" alt="Proof of payment" style="max-width:100%;border-radius:10px;border:1px solid #c6dce9"></a>` : ""}
-        <p><a href="${bookingsPath}?proof=${esc(proof.id)}" target="_blank" rel="noopener">📄 ${esc(proof.file_name)}</a></p></div>
-      <div>${proof.status === "Pending" && canWrite ? `<p>Check UnionBank or GCash first. Then record the payment; the proof is attached to it.</p>
-        <form method="post" class="grid">${csrfField(env, user)}<input type="hidden" name="action" value="portal_accept_proof"><input type="hidden" name="proof_id" value="${esc(proof.id)}">
+      <div>${isImage ? `<a href="${file}" target="_blank" rel="noopener"><img src="${file}" alt="Proof of payment" style="max-width:100%;max-height:420px;border-radius:10px;border:1px solid #c6dce9"></a>` : ""}
+        <p><a href="${file}" target="_blank" rel="noopener">📄 ${esc(proof.file_name)}</a></p></div>
+      <div>${alreadyPaid}${proof.status === "Pending" && canWrite ? `<p>Check UnionBank or GCash first. Then record the payment; the proof is attached to it.</p>
+        <form method="post" id="record-proof" class="grid">${csrfField(env, user)}<input type="hidden" name="action" value="portal_accept_proof"><input type="hidden" name="proof_id" value="${esc(proof.id)}">
           <label>Amount received (₱)<input name="amount" required inputmode="decimal" placeholder="${esc((balance / 100).toFixed(2))}"></label>
           <label>Payment date<input name="payment_date" type="date" required value="${today}"></label>
-          <label>Bank reference<input name="reference_number" maxlength="80"></label>
-          <p class="actions" style="grid-column:1/-1"><button>✅ Record payment</button></p></form>
-        <form method="post">${csrfField(env, user)}<input type="hidden" name="action" value="portal_reject_proof"><input type="hidden" name="proof_id" value="${esc(proof.id)}"><button class="secondary">Not received — reject</button></form>` : proof.payment_id ? '<p class="muted">Recorded as a payment.</p>' : ""}</div>
-    </div></section>`;
+          <label>Bank reference<input name="reference_number" maxlength="80"></label></form>
+        <div class="proof-buttons">${fullyPaid ? recorded : ""}<button form="record-proof">✅ Record payment</button>${fullyPaid ? "" : recorded}
+          ${action("portal_reject_proof", '<button class="secondary">Not received — reject</button>')}</div>`
+        : proof.status === "Accepted" ? `<p class="muted">${proof.payment_id ? "Recorded as a payment." : "Already recorded before, so no new payment was added."}</p>` : ""}</div>
+    </div></section></div>`;
   return page("Proof of payment", body, user.name, 200, {}, canWrite);
 }
 
@@ -456,6 +493,16 @@ export async function bookingsPage(request: Request, envOverride?: AdminEnv): Pr
     if (isRestrictedStaff(user)) throw new AdminError("This account can access only Quotations and Expenses.", 403);
     if (request.method === "GET" && url.searchParams.get("count") === "1") {
       return new Response(JSON.stringify(await bookingCounts(db)), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+    }
+    // Old links (bookmarks, emails already sent) forward to where the page lives now.
+    if (request.method === "GET" && url.pathname === bookingsPath) {
+      const moved = url.searchParams.get("review_proof") ? proofsPath
+        : url.searchParams.get("signup") || url.searchParams.get("status") === "Signups" ? signupsPath : "";
+      if (moved) {
+        const query = new URLSearchParams(url.searchParams);
+        if (query.get("status") === "Signups") { query.delete("status"); query.set("signups", "1"); }
+        return page("Moved", "", user.name, 303, { Location: `${moved}?${query}` }, true);
+      }
     }
     const fileId = url.searchParams.get("file") ?? url.searchParams.get("proof");
     if (request.method === "GET" && fileId) {
@@ -472,26 +519,27 @@ export async function bookingsPage(request: Request, envOverride?: AdminEnv): Pr
       checkCsrf(env, user.id, bookingsPath, String(form.get("csrf") ?? ""));
       const directAction = String(form.get("action") ?? "");
       // Portal proofs and concerns are not tied to a chat booking.
-      if (directAction === "portal_accept_proof" || directAction === "portal_reject_proof") {
+      if (["portal_accept_proof", "portal_already_recorded", "portal_reject_proof"].includes(directAction)) {
         const proofId = String(form.get("proof_id") ?? "");
         if (!uuid.test(proofId)) throw new AdminError("Invalid proof.");
         if (directAction === "portal_accept_proof") await acceptProof(db, user, null, form);
+        else if (directAction === "portal_already_recorded") await markProofRecorded(db, user, proofId);
         else await db.prepare("UPDATE customer_payment_proofs SET status = 'Rejected', reviewed_by_admin_user_id = ?, reviewed_at = ? WHERE id = ? AND status = 'Pending'").bind(user.id, new Date().toISOString(), proofId).run();
-        return page("Saved", "", user.name, 303, { Location: `${bookingsPath}?review_proof=${encodeURIComponent(proofId)}&done=${directAction === "portal_accept_proof" ? "paid" : "rejected"}` }, true);
+        return page("Saved", "", user.name, 303, { Location: `${proofsPath}?review_proof=${encodeURIComponent(proofId)}&done=${directAction === "portal_accept_proof" ? "paid" : directAction === "portal_already_recorded" ? "recorded" : "rejected"}` }, true);
       }
       if (directAction === "signup_approve" || directAction === "signup_reject") {
         const signupId = String(form.get("signup_id") ?? "");
         if (!uuid.test(signupId)) throw new AdminError("Invalid sign-up.");
         if (directAction === "signup_approve") await approveSignup(db, user, signupId, form);
         else await rejectSignup(db, user, signupId, form);
-        return page("Saved", "", user.name, 303, { Location: `${bookingsPath}?signup=${encodeURIComponent(signupId)}&done=${directAction === "signup_approve" ? "approved" : "rejected"}` }, true);
+        return page("Saved", "", user.name, 303, { Location: `${signupsPath}?signup=${encodeURIComponent(signupId)}&done=${directAction === "signup_approve" ? "approved" : "rejected"}` }, true);
       }
       if (directAction === "email_signup") {
         const signupId = String(form.get("signup_id") ?? "");
         const signup = await db.prepare("SELECT email FROM customer_signups WHERE id = ? AND status = 'Approved'").bind(signupId).first<Row>();
         if (!signup) throw new AdminError("Approved sign-up not found.", 404);
         await emailMessage(db, { action: "email_signup", entityType: "customer_signups", entityId: signupId, key: "approved", to: signup.email, subject: "Your KargoDoor PH account is approved", message: String(form.get("message") ?? "") }, user, resendSender(env));
-        return page("Saved", "", user.name, 303, { Location: `${bookingsPath}?signup=${encodeURIComponent(signupId)}&done=emailed` }, true);
+        return page("Saved", "", user.name, 303, { Location: `${signupsPath}?signup=${encodeURIComponent(signupId)}&done=emailed` }, true);
       }
       if (directAction === "concern_done" || directAction === "concern_reopen") {
         const concernId = String(form.get("concern_id") ?? "");
@@ -549,17 +597,20 @@ export async function bookingsPage(request: Request, envOverride?: AdminEnv): Pr
     if (signupId) {
       if (!uuid.test(signupId)) throw new AdminError("Invalid sign-up.");
       const canWrite = canMutateAdmin(user);
-      return page("Customer sign-up", css + await signupDetail(db, env, user, signupId, url, canWrite), user.name, 200, {}, canWrite);
+      return page("Customer sign-up", `${css}${compactFormCss}<div class="compact-form">${await signupDetail(db, env, user, signupId, url, canWrite)}</div>`, user.name, 200, {}, canWrite);
     }
     const reviewProof = url.searchParams.get("review_proof") ?? "";
     if (reviewProof) {
       if (!uuid.test(reviewProof)) throw new AdminError("Invalid proof.");
       return await proofReviewPage(db, env, user, reviewProof, url);
     }
+    if (url.pathname === signupsPath) return await signupsPage(db, user, url);
     return await listPage(db, env, user, url);
   } catch (error) {
     const err = error instanceof AdminError ? error : new AdminError("Bookings are unavailable.", 500);
     if (!(error instanceof AdminError)) console.error("KargoDoor bookings failed", error instanceof Error ? error.message : "Unknown error");
-    return page("Bookings", `<p class="notice">${esc(err.message)}</p><p><a href="${bookingsPath}">Back to Bookings</a></p>`, "", err.status);
+    const pathname = new URL(request.url).pathname;
+    const [title, home] = pathname === signupsPath ? ["Customer sign-ups", `${signupsPath}?signups=1`] : pathname === proofsPath ? ["Proof of payment", proofsPath] : ["Bookings", bookingsPath];
+    return page(title, `<p class="notice">${esc(err.message)}</p><p><a href="${home}">Back</a></p>`, "", err.status);
   }
 }

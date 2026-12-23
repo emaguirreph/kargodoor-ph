@@ -771,7 +771,8 @@ test("dashboard attention and shared follow-up note preserve role boundaries", a
   html = await (await dashboard(db, admin, "csrf", true)).text();
   assert.doesNotMatch(html, /New Leads|<span>Customers<\/span>/);
   assert.match(html, /<h2>Money<\/h2>/);
-  assert.match(html, /Money we have now/);
+  assert.match(html, /Result so far<\/span>/);
+  assert.match(html, /Money in the bank/);
   assert.match(html, /Going out to Ni Hao/);
   assert.match(html, /Open Money/);
   assert.doesNotMatch(html, /Overall profit after expenses/);
@@ -1369,9 +1370,12 @@ test("reports paginate, filter and escape stored customer and audit content", as
   const filtered = await (await finance(db,new URL("https://example.test/admin/finance?missing=1"),"Admin")).text();
   assert.ok(filtered.includes("KDOOR-0000"));
   assert.ok(!filtered.includes("KDOOR-0001"));
+  sql.exec("CREATE TABLE IF NOT EXISTS bookings (id TEXT PRIMARY KEY, booking_ref TEXT, full_name TEXT)");
+  sql.exec("CREATE TABLE IF NOT EXISTS customer_signups (id TEXT PRIMARY KEY, full_name TEXT)");
   const log = await (await activity(db,new URL(`https://example.test/admin/activity?entity_type=customers&entity_id=${cid}`),"Admin")).text();
   assert.ok(log.includes("&lt;script&gt;unsafe"));
   assert.ok(!log.includes("<script>unsafe"));
+  assert.ok(log.includes("Times are Philippine time") && !/\d{2}:\d{2}:\d{2}\.\d{3}Z<\/td>/.test(log));
   assert.equal(sql.prepare(marginSummarySql).get()!.margin,26*150025);
   await assert.rejects(activity(db,new URL("https://example.test/admin/activity?entity_type=users"),"Admin"),/Invalid/);
 });
@@ -2649,6 +2653,7 @@ test("Ni Hao quote request fills from the quotation and leaves unknowns blank", 
   ]);
   assert.deepEqual(nihaoQuoteLines("Air Freight", { description: "Phone cases" }), ["Sea or Air: Air", "Item: Phone cases", "Item Picture:", "Dimensions:", "Declared Total CBM:", "Declared Weight:"]);
   assert.equal(nihaoQuoteLines("Full Container", { containerSize: "40 ft HQ" })[0], "Sea or Air: Sea (FCL, 40 ft HQ)");
+  assert.equal(nihaoQuoteLines("Full Container", { containerSize: "40 ft HQ", containerQuantity: 2 })[0], "Sea or Air: Sea (FCL, 2 × 40 ft HQ)");
 });
 
 test("Declared CBM and weight typed with a leading dot save like the Verified ones", () => {
