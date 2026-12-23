@@ -13,7 +13,9 @@ import { airItems, itemCategories } from "./quotation-pricing";
 import { manualShipmentFreight } from "./shipment-verified-pricing";
 import { estimateNiHaoCost } from "./nihao-estimate";
 import { niHaoFileResponse } from "./nihao-details";
+import { resendSender } from "./email-verification";
 import { recordShipmentPayment } from "./shipment-payment";
+import { emailMessage, messagesEmailed, sendButtons, sendButtonsScript } from "./send-buttons";
 import { copyButton, copyScript, warehouseAddress } from "./shipping-instructions";
 import { warehouses } from "./validation";
 import { normalizePhMobile } from "../bookings";
@@ -275,12 +277,13 @@ async function detailPage(db: D1Database, env: AdminEnv, user: AdminUser, id: st
     matchingCustomers(db, booking),
     db.prepare("SELECT COUNT(*) AS n FROM bookings WHERE phone = ? AND created_at >= ?").bind(booking.phone, since).first<{ n: number }>(),
     db.prepare("SELECT id, status, file_name, uploaded_at, payment_id FROM customer_payment_proofs WHERE booking_id = ? ORDER BY uploaded_at DESC").bind(id).all<Row>(),
-    booking.shipment_id ? db.prepare("SELECT s.id, s.tracking_number, s.status, s.china_warehouse, s.shipping_charge, s.delivery_charge, c.customer_code, c.id AS customer_id FROM shipments s JOIN customers c ON c.id = s.customer_id WHERE s.id = ?").bind(booking.shipment_id).first<Row>() : null,
+    booking.shipment_id ? db.prepare("SELECT s.id, s.tracking_number, s.status, s.china_warehouse, s.shipping_charge, s.delivery_charge, c.customer_code, c.id AS customer_id, c.email AS customer_email FROM shipments s JOIN customers c ON c.id = s.customer_id WHERE s.id = ?").bind(booking.shipment_id).first<Row>() : null,
   ]);
   const canWrite = canMutateAdmin(user);
   const notice = url.searchParams.get("done");
   const notices: Record<string, string> = {
-    approved: "Approved. The customer and shipment are created. Copy the message below and send it on Messenger.",
+    approved: "Approved. The customer and shipment are created. Send the customer the message below.",
+    emailed: "Email sent to the customer.",
     declined: "Booking declined.", confirmed: "Saved.", paid: "Payment recorded. The invoice is updated and the customer can now download the paid invoice in the chat.", rejected: "Proof marked as not accepted.",
   };
   const photos = files.results.filter((file) => file.kind === "photo");
@@ -340,9 +343,11 @@ async function detailPage(db: D1Database, env: AdminEnv, user: AdminUser, id: st
 
   if (booking.status === "Approved" && shipment) {
     const messageId = `booking-message-${id}`;
+    const message = approvalMessage(booking, String(shipment.customer_code), shipment, Number(booking.approved_amount ?? 0));
+    const last = (await messagesEmailed(db, "email_booking", id)).get("approved");
     html += `<section><h2>Approved</h2>
       <p>Customer <a href="/admin/customers?id=${esc(shipment.customer_id)}">${esc(shipment.customer_code)}</a> · Shipment <a href="/admin/shipments?id=${esc(shipment.id)}">${esc(shipment.tracking_number)}</a> (${esc(shipment.status)}) · Approved amount ${pesos(booking.approved_amount)}</p>
-      <details class="customer-notification" open><summary>Message for the customer (Messenger)</summary><textarea id="${esc(messageId)}" style="min-height:300px;white-space:pre-wrap">${esc(approvalMessage(booking, String(shipment.customer_code), shipment, Number(booking.approved_amount ?? 0)))}</textarea><div class="actions">${copyButton(messageId, "Copy message")}</div></details>${copyScript()}
+      <details class="customer-notification" open><summary>Message for the customer</summary><textarea id="${esc(messageId)}" style="min-height:300px;white-space:pre-wrap">${esc(message)}</textarea><div class="actions">${copyButton(messageId, "Copy message")}</div>${canWrite ? sendButtons({ boxId: messageId, body: message, phone: booking.phone, email: booking.email || shipment.customer_email, path: bookingsPath, csrf: csrfToken(env, user.id, bookingsPath), fields: { action: "email_booking", id }, last }) : ""}</details>${copyScript()}${sendButtonsScript}
       <p class="muted">The supplier shipping instructions are on the shipment page under Customer Notifications.</p></section>`;
   }
   if (booking.status === "Declined") html += `<section><h2>Declined</h2><p>${esc(booking.decline_reason || "No reason saved.")}</p></section>`;
@@ -529,6 +534,13 @@ export async function bookingsPage(request: Request, envOverride?: AdminEnv): Pr
         else await rejectSignup(db, user, signupId, form);
         return page("Saved", "", user.name, 303, { Location: `${signupsPath}?signup=${encodeURIComponent(signupId)}&done=${directAction === "signup_approve" ? "approved" : "rejected"}` }, true);
       }
+      if (directAction === "email_signup") {
+        const signupId = String(form.get("signup_id") ?? "");
+        const signup = await db.prepare("SELECT email FROM customer_signups WHERE id = ? AND status = 'Approved'").bind(signupId).first<Row>();
+        if (!signup) throw new AdminError("Approved sign-up not found.", 404);
+        await emailMessage(db, { action: "email_signup", entityType: "customer_signups", entityId: signupId, key: "approved", to: signup.email, subject: "Your KargoDoor PH account is approved", message: String(form.get("message") ?? "") }, user, resendSender(env));
+        return page("Saved", "", user.name, 303, { Location: `${signupsPath}?signup=${encodeURIComponent(signupId)}&done=emailed` }, true);
+      }
       if (directAction === "concern_done" || directAction === "concern_reopen") {
         const concernId = String(form.get("concern_id") ?? "");
         if (!uuid.test(concernId)) throw new AdminError("Invalid concern.");
@@ -547,6 +559,12 @@ export async function bookingsPage(request: Request, envOverride?: AdminEnv): Pr
       const now = new Date().toISOString();
       let done = "";
       if (action === "approve") { await approveBooking(db, user, booking, form); done = "approved"; }
+      else if (action === "email_booking") {
+        if (booking.status !== "Approved") throw new AdminError("Approve this booking first.", 409);
+        const customer = await db.prepare("SELECT c.email FROM shipments s JOIN customers c ON c.id = s.customer_id WHERE s.id = ?").bind(booking.shipment_id).first<Row>();
+        await emailMessage(db, { action: "email_booking", entityType: "bookings", entityId: id, key: "approved", to: booking.email || customer?.email, subject: `Your KargoDoor PH booking ${String(booking.booking_ref)} is approved`, message: String(form.get("message") ?? "") }, user, resendSender(env));
+        done = "emailed";
+      }
       else if (action === "decline") {
         if (booking.status !== "New") throw new AdminError("This booking was already reviewed.", 409);
         const block = form.get("block") === "1" ? 1 : 0;

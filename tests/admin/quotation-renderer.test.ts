@@ -586,7 +586,7 @@ test("quotation next step follows the status, the valid-until date and the shipm
   for (const closed of [{ status: "Cancelled" }, { archived: true }]) assert.deepEqual([next(closed).done, next(closed).message], [true, ""]);
 });
 
-test("quotation messages: WhatsApp and Send email only for customer messages, and the email uses the edited text", async (t) => {
+test("quotation messages: WhatsApp and Send email go to the customer, Ni Hao is chosen by hand, and the email uses the edited text", async (t) => {
   const { sql, env, user } = quotationDatabase();
   env.RESEND_API_KEY = "test";
   const mails: { to: string[]; subject: string; text: string }[] = [];
@@ -602,6 +602,8 @@ test("quotation messages: WhatsApp and Send email only for customer messages, an
   const html = await view(`id=${id}`);
   assert.equal((html.match(/https:\/\/wa\.me\/639171234567/g) ?? []).length, 6);
   assert.equal((html.match(/>Send email</g) ?? []).length, 6);
+  assert.equal((html.match(/https:\/\/wa\.me\/\?text=/g) ?? []).length, 1, "the Ni Hao request opens WhatsApp without a number");
+  assert.equal((html.match(/href="mailto:\?subject=/g) ?? []).length, 1);
   assert.equal((html.match(/<details class="customer-notification"/g) ?? []).length, 7);
 
   const email = { action: "email_quotation", quotation_id: id, stage: "sent", message: "Edited text" };
@@ -614,10 +616,10 @@ test("quotation messages: WhatsApp and Send email only for customer messages, an
   assert.equal((await post({ ...email, stage: "nihao-quote-request" })).status, 400);
   assert.equal(mails.length, 1);
 
-  // "FB Messenger" as the contact number: nothing to open or send, only copy.
+  // "FB Messenger" as the contact number: no customer chat to open and no email to send.
   await post({ ...base, action: "update", quotation_id: id, customer_name: "Maria Santos", mobile: "FB Messenger", email: "" });
   const messenger = await view(`id=${id}`);
-  assert.doesNotMatch(messenger, /wa\.me|>Send email</);
+  assert.doesNotMatch(messenger, /wa\.me\/\d|>Send email</);
   assert.match(messenger, /Add a Philippine mobile number for WhatsApp and an email address to send email/);
   assert.equal((await post({ ...email, stage: "follow-up" })).status, 400);
 });

@@ -3,6 +3,7 @@ import { isStatusStage, statusSubject, type StatusNoticeInput } from "../notices
 import { markEmailedByHand, missingNoticeTable, noticeSettings, notificationContact, setNoticeSetting, WAIT_MINUTES, STATUS_EMAIL_FROM, STATUS_EMAIL_REPLY_TO, type NotificationContact } from "../notices/status-notices";
 import type { SendEmail } from "./email-verification";
 import { AdminError, type AdminUser } from "./security";
+import { shareButtons } from "./send-buttons";
 import { esc, hidden } from "./ui";
 
 /** WhatsApp and Email buttons under each status notification on the shipment page (Em, 2026-12-22). */
@@ -14,8 +15,10 @@ const subjects: Record<string, string> = {
   "payment-request": "Payment reminder for your shipment",
   "out-for-delivery": "Your shipment is out for delivery",
   feedback: "How did we do?",
+  "supplier-instructions": "Shipping instructions for your supplier",
+  "once-shipped": "Please send us the courier details",
 };
-/** The rider message is not for the customer, so it gets no buttons. */
+/** Other messages (the rider, Ni Hao addresses) are not for the customer: the person is chosen in WhatsApp or the email app. */
 const sendable = (key: string) => isStatusStage(key) || key in subjects;
 /** Messages that state an amount to pay. */
 const billed = (key: string) => key === "malabon-warehouse" || key === "payment-request";
@@ -56,7 +59,9 @@ export async function notificationButtons(db: D1Database, shipmentId: string, op
         : key === "payment-request" ? body.replace(/^💰 Total Due: .*$/mu, `💰 Balance: ${pesos(contact.balance)}`) : body,
     ]),
     footer: (key, boxId, body) => {
-      if (!contact || !sendable(key)) return "";
+      if (key === "customer-account-info") return '<p class="muted">Send this from the customer page: generate a temporary password there, and WhatsApp and Send email appear with the password filled in.</p>';
+      if (!contact) return "";
+      if (!sendable(key)) return shareButtons(boxId, body, `KargoDoor PH${contact.tracking ? ` | ${contact.tracking}` : ""}`);
       const reason = blocked(key, contact);
       if (reason) return `<p class="muted">⏸ ${esc(reason)}</p>`;
       const whatsapp = contact.number

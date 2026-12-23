@@ -10,6 +10,7 @@ import { automaticEmailsSent, leadEmailStatus } from "@/lib/leads/lead-emails";
 import { resendSender } from "./email-verification";
 import { CONTACTED_SQL, SALES_SQL, TO_CONTACT_SQL, markContactedByWhatsApp, oneContacted } from "./lead-contacted";
 import { emailLeadMessage, leadPageBody, leadMessagesEmailed } from "./lead-page";
+import { emailFollowup } from "./lead-followup-email";
 import { CLOSE_OUT_STEP, LEAD_SAVE_WITH_FOLLOWUP_SQL, leadSaveWithFollowupBinds, dueStep, followupStatusSection, followupsSection, readDueFollowups } from "./lead-followups";
 
 type Row = Record<string, unknown>;
@@ -114,6 +115,10 @@ export async function leadsPage(request: Request, envOverride?: AdminEnv): Promi
         if (!lead) throw new AdminError("Lead not found.", 404);
         if (!("followup_step" in lead)) throw new AdminError("Follow-ups need database update 0055 first.", 409);
         const now = new Date().toISOString();
+        if (action === "followup-email") {
+          await emailFollowup(db, lead, form, user, resendSender(env), now);
+          return page("Saved", "", user.name, 303, { Location: `${path}?followup_saved=${encodeURIComponent(`Follow-up ${String(form.get("step"))} emailed to ${String(lead.full_name)}.`)}#followups` }, true);
+        }
         let sql: string, binds: unknown[], note: string;
         if (action === "followup-sent") {
           const step = Number(form.get("step"));
