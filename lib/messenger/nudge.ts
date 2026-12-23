@@ -46,7 +46,7 @@ export async function setNudgeEnabled(db: D1Database, on: boolean) {
 
 /**
  * Sends due nudges. Skips a chat when: the switch is off, it's night in Manila,
- * staff wrote in the last 6 hours (a conversation is going on), or the chat
+ * the customer wrote STOP, staff wrote in the last 6 hours (a conversation is going on), or the chat
  * was nudged in the last 7 days or already for this customer message.
  */
 export async function runNudges(db: D1Database, send: NudgeSend, now = Date.now()): Promise<{ sent: number; failed: number; skipped?: string }> {
@@ -61,6 +61,7 @@ export async function runNudges(db: D1Database, send: NudgeSend, now = Date.now(
     `SELECT t.page_id, t.psid, t.last_customer_at FROM messenger_threads t
      LEFT JOIN messenger_nudges n ON n.page_id = t.page_id AND n.psid = t.psid
      WHERE t.last_customer_at BETWEEN ? AND ?
+       AND t.stopped_at IS NULL
        AND (t.last_admin_at IS NULL OR t.last_admin_at < ?)
        AND (n.sent_at IS NULL OR (n.sent_at < ? AND n.for_customer_at < t.last_customer_at))
      ORDER BY t.last_customer_at ASC LIMIT ?`,

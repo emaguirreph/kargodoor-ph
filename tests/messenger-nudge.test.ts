@@ -11,6 +11,7 @@ function setup() {
   sql.exec(readFileSync("migrations/admin/0021_lead_contact_and_lifecycle.sql", "utf8"));
   sql.exec(readFileSync("migrations/admin/0054_messenger_keyword_replies.sql", "utf8"));
   sql.exec(readFileSync("migrations/admin/0055_lead_followups.sql", "utf8"));
+  sql.exec(readFileSync("migrations/admin/0061_messenger_leads.sql", "utf8"));
   const prepare = (query: string) => {
     let args: unknown[] = [];
     return {

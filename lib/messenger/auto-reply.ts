@@ -5,6 +5,8 @@ import {
   faqAnswerRule, isFaqButtonText, isGreetingText, matchRules, type KeywordRule,
 } from "./keyword-replies";
 
+import { isStopRequest, type IncomingMessage } from "./leads";
+
 const HOUR = 3600_000;
 
 export type MessagingEvent = {
@@ -13,7 +15,8 @@ export type MessagingEvent = {
   timestamp?: number;
   message?: {
     mid?: string; text?: string; is_echo?: boolean; app_id?: number | string; metadata?: string;
-    quick_reply?: { payload?: string }; attachments?: unknown[];
+    quick_reply?: { payload?: string }; attachments?: { type?: string; payload?: { sticker_id?: number } }[];
+    referral?: { source?: string };
   };
   postback?: unknown;
 };
@@ -45,6 +48,10 @@ export type Deps = {
   store: ReplyStore;
   send: SendFn;
   appId?: string;
+  /** Saves the message to Leads. A failure here never stops the automatic answer. */
+  saveLead?: (message: IncomingMessage) => Promise<unknown>;
+  /** The customer wrote STOP. */
+  stop?: (pageId: string, psid: string, at: number) => Promise<void>;
   now?: () => number;
   /** Waits before answering (REPLY_DELAY_MS in production, 0 in tests). */
   wait?: () => Promise<void>;
@@ -111,6 +118,14 @@ async function handleEvent(pageId: string, ev: MessagingEvent, deps: Deps): Prom
   if (msg.mid && !(await store.firstTime(msg.mid))) return { psid, action: "skip: duplicate delivery" };
   await store.noteCustomer(pageId, psid, at);
   const text = (msg.text ?? "").trim();
+  if (isStopRequest(text)) {
+    await deps.stop?.(pageId, psid, at);
+    return { psid, action: "stopped" };
+  }
+  // A thumbs-up or sticker is not an inquiry.
+  const photo = (msg.attachments ?? []).some((a) => !a.payload?.sticker_id);
+  await deps.saveLead?.({ pageId, psid, text, photo, fromAd: msg.referral?.source === "ADS", at })
+    .catch((e) => console.error("messenger lead not saved", e instanceof Error ? e.message : e));
   if (!text) return { psid, action: "skip: no text" };
   if (msg.quick_reply || isFaqButtonText(text)) return { psid, action: "skip: FAQ button" };
   if (!(await store.enabled())) return { psid, action: "skip: turned off" };
