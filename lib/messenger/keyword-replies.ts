@@ -178,6 +178,9 @@ export const KEYWORD_RULES: KeywordRule[] = [
 export const KEYWORD_WINDOW_HOURS = 24;
 /** No keyword replies while a person from KargoDoor answered the chat in the last … hours. */
 export const ADMIN_QUIET_HOURS = 6;
+/** A Page message this soon after the customer's message is a Business Suite automation, not a person.
+ * Its texts can be edited in Meta at any time, and may be only a picture, so wording alone is not enough. */
+export const AUTOMATION_ECHO_MS = 10_000;
 /** At most this many keyword replies per chat in KEYWORD_WINDOW_HOURS, all keywords together. */
 export const MAX_REPLIES_PER_CHAT = 3;
 /** One customer message gets at most this many answers. */
@@ -192,7 +195,7 @@ export const OWN_METADATA = "kd-keyword-reply";
 export const FAQ_BUTTON_QUESTIONS = [...KEYWORD_RULES.map((r) => r.label), "Shipping Rates"];
 
 // Business Suite greeting and away messages. These echoes are automatic, not a person replying.
-export const GREETING_MARKERS = ["for a quick quote po", "pasend lang po", "offline po kami", "how can we help you today", "babalik kami by"];
+export const GREETING_MARKERS = ["for a quick quote po", "pasend lang po", "offline po kami", "how can we help you today", "babalik kami by", "shipping overview po", "customer service hours"];
 
 export function normalize(text: string): string {
   return text

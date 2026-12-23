@@ -18,8 +18,8 @@ export function d1ReplyStore(db: D1Database): ReplyStore {
       return (r.meta?.changes ?? 0) > 0;
     },
     async thread(pageId, psid) {
-      const r = await db.prepare("SELECT last_admin_at FROM messenger_threads WHERE page_id=? AND psid=?").bind(pageId, psid).first<{ last_admin_at: number | null }>();
-      return { lastAdminAt: r?.last_admin_at ?? null };
+      const r = await db.prepare("SELECT last_admin_at, last_customer_at FROM messenger_threads WHERE page_id=? AND psid=?").bind(pageId, psid).first<{ last_admin_at: number | null; last_customer_at: number | null }>();
+      return { lastAdminAt: r?.last_admin_at ?? null, lastCustomerAt: r?.last_customer_at ?? null };
     },
     async noteCustomer(pageId, psid, at) {
       await db.prepare(`INSERT INTO messenger_threads (page_id, psid, last_customer_at) VALUES (?, ?, ?)
