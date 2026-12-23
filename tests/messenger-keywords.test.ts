@@ -31,7 +31,7 @@ test("keywords need whole words", () => {
 
 test("the price answer lists every package rate, same as the website FAQ", () => {
   const price = KEYWORD_RULES.find((r) => r.id === "price")!.reply;
-  for (const rate of ["₱250", "₱750", "₱1,499", "₱9,500 per CBM", "₱1,700", "₱8,999 per CBM", "₱23 per kg", "₱500 per kg"]) assert.ok(price.includes(rate), rate);
+  for (const rate of ["₱250", "₱750", "₱1,499", "₱9,500 per CBM", "₱1,700", "₱8,999 per CBM", "₱23 per kg", "₱500 per kg", "kargodoorph.com/rates-calculator"]) assert.ok(price.includes(rate), rate);
   for (const r of KEYWORD_RULES) {
     assert.ok(r.reply.length < 2000, r.id); // Messenger text limit
     assert.doesNotMatch(r.reply, /7,?999/, r.id);
