@@ -248,3 +248,64 @@ test("upload, review and confirm: statuses are saved only after the last step", 
   assert.match(await send(["csrf", csrf], ["action", "confirm"], ["apply", JSON.stringify({ id: id(1), links: [], from: "Malabon Warehouse", to: "China Port" })]), /not valid/);
   assert.deepEqual(statuses(), ["Malabon Warehouse", "China Port"]);
 });
+
+test("Air Freight shipments are never offered or matched: Ni Hao's portal has sea cargo only", () => {
+  const air = ship("1", "KDOOR-1001", "", { service_type: "Air Freight", tracking_number: "KDAIR-1" });
+  const result = plan([air, ship("2", "KDOOR-1002")], line("9000000001", "KDOOR-1001"), line("9000000002", ""));
+  assert.equal(result.save.length, 0);
+  assert.match(result.needs[0].reason, /No open sea shipment for KDOOR-1001/);
+  assert.ok(result.needs.every((item) => item.options.every((shipment) => shipment.id !== "1")));
+});
+
+test("an unmatched order can become a new sea shipment, saved only after the confirm page", async () => {
+  const { sql, env } = setup();
+  const unescape = (value: string) => value.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+  const values = (html: string, name: string) => [...html.matchAll(new RegExp(`name="${name}" value="([^"]+)"`, "g"))].map((match): [string, string] => [name, unescape(match[1])]);
+  const send = async (...fields: [string, string | File][]) => (await niHaoUploadRequest(post(fields), env())).text();
+  const total = () => sql.prepare("SELECT COUNT(*) AS n FROM shipments").get()!.n;
+  const csrf = (await (await niHaoUploadRequest(new Request(url), env())).text()).match(/name="csrf" value="([^"]+)"/)![1];
+  sql.exec("INSERT INTO customers (id,customer_code,full_name,mobile,created_at,updated_at) VALUES ('00000000-0000-4000-8000-0000000000c2','KDOOR-9820','Two','+639170000002','2026-01-01','2026-01-01')");
+  const customer = "00000000-0000-4000-8000-0000000000c2";
+  const row = (tracking: string, status: string) => line(tracking, "KDOOR-9820", "SF900", "x").replace("china_port", status).replace("Goods, mixed", "Silicone cup");
+
+  const preview = await send(["csrf", csrf], ["file", new File([csv(row("3612220024", "china_warehouse"), row("3612220025", "cancelled"), row("3612220026", "malabon_warehouse"))], "orders.csv")]);
+  assert.match(preview, /<option value="new\|3612220024">\+ Create a new shipment/);
+  assert.doesNotMatch(preview, /new\|3612220025/, "a cancelled order is not offered");
+  const review = await send(["csrf", csrf], ["action", "review"], ["link", "new|3612220024"], ["link", "new|3612220026"], ...values(preview, "row"), ...values(preview, "order"));
+  assert.match(review, /New shipments to create \(<span data-nihao-count>2</);
+  assert.match(review, new RegExp(`value="${customer}" selected`));
+  assert.match(review, /value="Silicone cup"/);
+  assert.match(review, /Status: <b>China Warehouse</);
+  assert.match(review, /value="Plastic products" data-price="KargoDoor charge ₱780.00, Ni Hao cost about/);
+  assert.equal(total(), 2, "nothing is saved yet");
+
+  const fill = (tracking: string, item: string): [string, string][] => [[`new_customer:${tracking}`, customer], [`new_warehouse:${tracking}`, "Yiwu"], [`new_item:${tracking}`, item], [`new_description:${tracking}`, "Silicone cup"]];
+  const [first, second] = values(review, "new");
+  assert.match(await send(["csrf", csrf], ["action", "confirm"], first, ...fill("3612220024", "")), /Choose the item type/);
+  assert.match(await send(["csrf", csrf], ["action", "confirm"], first, ...fill("3612220024", "Tablets")), /how many units/);
+  assert.equal(total(), 2);
+
+  const done = await send(["csrf", csrf], ["action", "confirm"], first, ...fill("3612220024", "Plastic products"), second, ...fill("3612220026", "Plastic products"));
+  assert.match(done, /2 new shipments created/);
+  assert.match(done, /Draft invoice made/);
+  const saved = sql.prepare("SELECT s.*, n.nihao_tracking FROM shipments s JOIN shipment_nihao_details n ON n.shipment_id = s.id WHERE n.nihao_tracking = '3612220024'").get()!;
+  assert.match(String(saved.tracking_number), /^KDSEA-\d{6}$/);
+  assert.deepEqual([saved.customer_id, saved.service_type, saved.china_warehouse, saved.status, saved.cbm, saved.weight_kg, saved.supplier_waybill_number, saved.warehouse_received_date, saved.cargo_description, saved.shipping_charge, saved.shipping_charge_source, saved.nihao_cost_source, saved.payment_status],
+    [customer, "Sea Freight", "Yiwu", "China Warehouse", 0.02, 3, "SF900", "2026-12-01", "Silicone cup", 78000, "rate", "estimate", "Unpaid"]);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM invoices").get()!.n, 1, "only the one already at Malabon");
+
+  // The same order can not be added twice, and the next upload knows it.
+  assert.match(await send(["csrf", csrf], ["action", "confirm"], first, ...fill("3612220024", "Plastic products")), /Already saved on KDSEA-/);
+  assert.equal(total(), 4);
+  assert.match(await send(["csrf", csrf], ["file", new File([csv(row("3612220024", "china_warehouse"))], "orders.csv")]), /Already linked \(1\)/);
+});
+
+test("a row without size asks for it on the confirm page", async () => {
+  const { env } = setup();
+  const csrf = (await (await niHaoUploadRequest(new Request(url), env())).text()).match(/name="csrf" value="([^"]+)"/)![1];
+  const row = { line: 2, tracking: "3612220030", label: "", courier: "", weight: "", cbm: "0", description: "", received: "", status: "" };
+  const html = await (await niHaoUploadRequest(post([["csrf", csrf], ["action", "review"], ["link", "new|3612220030"], ["row", JSON.stringify(row)]]), env())).text();
+  assert.match(html, /name="new_cbm:3612220030"/);
+  assert.match(html, /name="new_weight:3612220030"/);
+  assert.match(html, /Awaiting Supplier Dispatch/);
+});
