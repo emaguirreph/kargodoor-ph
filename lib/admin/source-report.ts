@@ -1,6 +1,7 @@
 // Admin > Marketing > Inquiry Sources. The counting is in source-data.ts.
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { readSiteChecks } from "@/lib/monitor/site-checks";
+import { readWeeklyReportStatus } from "@/lib/monitor/weekly-report";
 import { siteChecksSection } from "./site-checks-section";
 import { compactListCss } from "./compact-list";
 import { AdminError, authenticate, canMutateAdmin, isRestrictedStaff, type AdminEnv } from "./security";
@@ -21,7 +22,7 @@ export async function sourceReportPage(request: Request, envOverride?: AdminEnv)
     const asked = Number(new URL(request.url).searchParams.get("days") ?? 30);
     const days = periods.find((n) => n === asked) ?? 30, now = Date.now();
     const { rows, total, ready } = await readSourceReport(env.ADMIN_DB, new Date(now - days * DAY).toISOString(), new Date(now + 60_000).toISOString());
-    const checks = await readSiteChecks(env.ADMIN_DB);
+    const checks = await readSiteChecks(env.ADMIN_DB), report = await readWeeklyReportStatus(env.ADMIN_DB);
     const cells = (row: SourceRow) => [row.inquiries, row.leads, row.bookings, row.signups, row.quotations, row.shipments, row.paidShipments].map((n) => `<td>${n}</td>`).join("") + `<td>${pesos(row.paid)}</td>`;
     const link = (row: SourceRow) => row.leads ? `<a href="/admin/leads?from=${encodeURIComponent(row.channel)}">${esc(row.channel)}</a>` : esc(row.channel);
     return page("Inquiry Sources", `${compactListCss}<div class="compact-list">
@@ -37,7 +38,7 @@ export async function sourceReportPage(request: Request, envOverride?: AdminEnv)
         <li>Messenger, WhatsApp and Viber chats are counted only when someone taps Add inquiry on the Leads page.</li>
         <li>Records named TEST are left out.</li>
       </ul></section>
-      ${siteChecksSection(checks)}</div>`, user.name, 200, {}, canMutateAdmin(user));
+      ${siteChecksSection(checks, report)}</div>`, user.name, 200, {}, canMutateAdmin(user));
   } catch (error) {
     if (!(error instanceof AdminError)) console.error("Inquiry sources", error);
     const err = error instanceof AdminError ? error : new AdminError("Inquiry sources are unavailable.", 500);

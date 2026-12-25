@@ -6,7 +6,7 @@ import { NOT_RECORDED, UNKNOWN_CHANNEL } from "@/lib/inquiry-source";
 import { readSourceReport, type SourceRow } from "@/lib/admin/source-data";
 import { missingCheckTable, readSiteChecks, type SiteCheckSummary, type TellTeam } from "./site-checks";
 
-const HOUR = 3600_000, DAY = 24 * HOUR, MANILA = 8 * HOUR, MAX_ATTEMPTS = 3;
+const HOUR = 3600_000, DAY = 24 * HOUR, MANILA = 8 * HOUR, MAX_ATTEMPTS = 6, STUCK = 30 * 60_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 const peso = (centavos: number) => `₱${(centavos / 100).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -55,9 +55,9 @@ export async function runWeeklyReport(db: D1Database, tell: TellTeam, now = Date
   if (local.getUTCDay() !== 5 || local.getUTCHours() < 9 || local.getUTCHours() >= 20) return "not due";
   const week = local.toISOString().slice(0, 10);
   try {
-    // Claim first, so two overlapping runs never send twice.
+    // Claim first, so two overlapping runs never send twice. A run that was cut off is tried again after 30 minutes.
     const claim = await db.prepare(`INSERT INTO weekly_reports (week,state,updated_at) VALUES (?,'sending',?)
-      ON CONFLICT(week) DO UPDATE SET state='sending', attempts=attempts+1, updated_at=excluded.updated_at WHERE state='failed' AND attempts<? RETURNING week`).bind(week, iso(now), MAX_ATTEMPTS).first();
+      ON CONFLICT(week) DO UPDATE SET state='sending', attempts=attempts+1, updated_at=excluded.updated_at WHERE attempts<? AND (state='failed' OR (state='sending' AND weekly_reports.updated_at<?)) RETURNING week`).bind(week, iso(now), MAX_ATTEMPTS, iso(now - STUCK)).first();
     if (!claim) return "done";
   } catch (error) {
     if (missingCheckTable(error)) return "no table";
@@ -73,4 +73,11 @@ export async function runWeeklyReport(db: D1Database, tell: TellTeam, now = Date
   }
   await finish("sent");
   return "sent";
+}
+
+export type WeeklyReportStatus = { week: string; state: "sending" | "sent" | "failed"; updated_at: string };
+/** The latest Friday report, so a report that did not go out shows in admin. */
+export async function readWeeklyReportStatus(db: D1Database): Promise<WeeklyReportStatus | null> {
+  return db.prepare("SELECT week, state, updated_at FROM weekly_reports ORDER BY week DESC LIMIT 1").first<WeeklyReportStatus>()
+    .catch((error) => { if (!missingCheckTable(error)) throw error; return null; });
 }

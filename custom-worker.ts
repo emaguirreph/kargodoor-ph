@@ -47,7 +47,7 @@ export default {
         .catch((e) => console.error("lead follow-up emails", e)),
     );
     // Website checks and the Friday report (lib/monitor), emailed to KargoDoor only.
-    const tellTeam = (subject: string, lines: string[]) => sendTeamEmail(env.LEAD_EMAIL, subject, lines);
+    const tellTeam = (subject: string, lines: string[]) => sendTeamEmail(resendSender(env), env.LEAD_EMAIL, subject, lines);
     // One after the other: the checks wait for the next run when the report goes out, to stay under the limit per run.
     ctx.waitUntil((async () => {
       const report = await runWeeklyReport(env.ADMIN_DB, tellTeam).catch((e) => { console.error("weekly report", e); return "failed" as const; });
