@@ -4,7 +4,8 @@ import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import type { D1Database } from "@cloudflare/workers-types";
 import { pageLinks, pageProblem, readSiteChecks, runSiteChecks } from "../lib/monitor/site-checks";
-import { runWeeklyReport } from "../lib/monitor/weekly-report";
+import { sendTeamEmail } from "../lib/leads/notify";
+import { readWeeklyReportStatus, runWeeklyReport } from "../lib/monitor/weekly-report";
 import { siteChecksSection } from "../lib/admin/site-checks-section";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -137,14 +138,38 @@ test("the Friday report goes out once, with real counts and the leads still wait
   assert.equal(await runWeeklyReport(t.db, t.tell, FRIDAY + 7 * DAY), "sent");
 });
 
-test("a report that could not be sent is tried again, three times at most", async () => {
+test("a report that could not be sent is tried again, six times at most", async () => {
   const t = setup();
   t.state.mailDown = true;
-  for (let i = 0; i < 3; i++) await assert.rejects(runWeeklyReport(t.db, t.tell, FRIDAY + i * 15 * MIN), /mail down/);
+  for (let i = 0; i < 6; i++) await assert.rejects(runWeeklyReport(t.db, t.tell, FRIDAY + i * 15 * MIN), /mail down/);
   t.state.mailDown = false;
-  assert.equal(await runWeeklyReport(t.db, t.tell, FRIDAY + HOUR), "done");
-  t.sql.exec("UPDATE weekly_reports SET attempts=2");
-  assert.equal(await runWeeklyReport(t.db, t.tell, FRIDAY + HOUR), "sent");
+  assert.equal(await runWeeklyReport(t.db, t.tell, FRIDAY + 2 * HOUR), "done");
+  assert.match(siteChecksSection(await readSiteChecks(t.db), await readWeeklyReportStatus(t.db)), /could not be sent/);
+  t.sql.exec("UPDATE weekly_reports SET attempts=3");
+  assert.equal(await runWeeklyReport(t.db, t.tell, FRIDAY + 2 * HOUR), "sent");
+  assert.match(siteChecksSection(await readSiteChecks(t.db), await readWeeklyReportStatus(t.db)), /report: sent Dec 25/);
+});
+
+test("a report that was cut off halfway is tried again after 30 minutes", async () => {
+  const t = setup();
+  t.sql.prepare("INSERT INTO weekly_reports (week,state,updated_at) VALUES ('2026-12-25','sending',?)").run(new Date(FRIDAY).toISOString());
+  assert.equal(await runWeeklyReport(t.db, t.tell, FRIDAY + 15 * MIN), "done");
+  assert.equal(await runWeeklyReport(t.db, t.tell, FRIDAY + 45 * MIN), "sent");
+  assert.equal(await runWeeklyReport(t.db, t.tell, FRIDAY + 2 * HOUR), "done");
+});
+
+test("team emails use Resend, then the Cloudflare sender, and fail loudly when both are down", async () => {
+  const sent: { to: string; html: string }[] = [], routed: unknown[] = [];
+  const down = async () => { throw new Error("resend down"); };
+  const binding = { send: async (message: unknown) => { routed.push(message); } };
+  (globalThis as { __kdEmailMessage?: unknown }).__kdEmailMessage = class { constructor(public from: string, public to: string, public raw: string) {} };
+  await sendTeamEmail(async (message) => { sent.push(message); }, binding, "Report", ["A <b> & co", "Two"]);
+  assert.equal(sent[0].to, "kargodoorph@gmail.com");
+  assert.match(sent[0].html, /A &lt;b&gt; &amp; co\nTwo/);
+  assert.equal(routed.length, 0);
+  await sendTeamEmail(down, binding, "Report", ["One"]);
+  assert.equal(routed.length, 1);
+  await assert.rejects(sendTeamEmail(down, undefined, "Report", ["One"]), /LEAD_EMAIL/);
 });
 
 test("before the database update nothing runs and nothing breaks", async () => {

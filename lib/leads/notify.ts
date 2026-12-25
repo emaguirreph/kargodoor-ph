@@ -1,3 +1,5 @@
+import type { SendEmail } from "../admin/email-verification";
+
 /** Emails a new calculator lead to KargoDoor through the Cloudflare send_email binding. Never throws. */
 export type SendEmailBinding = { send(message: unknown): Promise<void> };
 type EmailMessageClass = new (from: string, to: string, raw: string) => unknown;
@@ -129,8 +131,18 @@ export async function sendBookingAlert(binding: SendEmailBinding | undefined, bo
   await sendAlert(binding, bookingAlertMessage(booking));
 }
 
-/** For the Friday report and website alerts. Unlike the alerts above it throws, so the caller can try again. */
-export async function sendTeamEmail(binding: SendEmailBinding | undefined, subject: string, lines: string[]) {
+/**
+ * For the Friday report and website alerts. Unlike the alerts above it throws, so the caller can try again.
+ * Uses the sender customer emails already go through, then the Cloudflare one if that fails.
+ */
+export async function sendTeamEmail(send: SendEmail, binding: SendEmailBinding | undefined, subject: string, lines: string[]) {
+  const text = lines.join("\n");
+  const html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;white-space:pre-wrap">${text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</div>`;
+  try {
+    return await send({ to: TO, from: `KargoDoor Website <${FROM}>`, subject: oneLine(subject), text, html });
+  } catch (error) {
+    console.error("Team email through Resend failed", error);
+  }
   const EmailMessage = (globalThis as { __kdEmailMessage?: EmailMessageClass }).__kdEmailMessage;
   if (!binding || !EmailMessage) throw new Error("The LEAD_EMAIL binding is not available.");
   await binding.send(new EmailMessage(FROM, TO, alertMessage(subject, lines, new Date())));
