@@ -17,6 +17,8 @@ import { compactListCss } from "./compact-list";
 import { esc, niHaoSourceTag, page, pageTabs, quotePesos as pesos } from "./ui";
 import { resendSender } from "./email-verification";
 import { sizeNotGiven } from "./add-inquiry";
+import { leadItem as leadItemOf } from "./leads";
+import { airItemFor, pieceDevice, piecesFromText } from "@/lib/item-match";
 import { linkQuotationToLead } from "./inquiry-source";
 import { bulkQuotationEditForm, quotationAddForm, quotationEditForm } from "./quotation-edit-form";
 import { emailQuotationMessage, manilaToday, QUOTATION_EMAIL, quotationEmailsSent, quotationMessagesSection, quotationNextStep, quotationViewCss, validEmail, type QuotationMessage } from "./quotation-view";
@@ -1094,13 +1096,16 @@ export async function quotationsPage(
     const leadId = url.searchParams.get("lead_id") ?? "";
     if (leadId && !/^[\da-f-]{36}$/i.test(leadId)) throw new AdminError("Invalid lead ID.");
     const lead = leadId
-      ? await db.prepare("SELECT full_name,phone,email,service_type,cbm,weight_kg,estimated_rate,lead_code FROM leads WHERE id=? AND archived_at IS NULL").bind(leadId).first<Row>()
+      ? await db.prepare("SELECT full_name,phone,email,service_type,cbm,weight_kg,estimated_rate,lead_code,notes FROM leads WHERE id=? AND archived_at IS NULL").bind(leadId).first<Row>()
       : null;
     if (leadId && !lead) throw new AdminError("Lead not found.", 404);
     const customers = await quotationCustomers(db);
     const requestedCustomerId = url.searchParams.get("customer_id") ?? "";
     const createFreight = lead?.service_type === "Air Freight" || url.searchParams.get("freight") === "Air Freight" ? "Air Freight" : "Sea Freight";
-    const leadItem = createFreight === "Air Freight" ? "Ordinary Items" : "Bags";
+    // Start on the same rate the website used for what the customer typed.
+    const leadText = lead ? leadItemOf(lead) : "", leadDevice = pieceDevice(createFreight === "Air Freight" ? "air" : "sea", leadText);
+    const leadItem = createFreight === "Air Freight" ? airItemFor(leadText) : !leadDevice ? "Bags" : leadDevice === "phone" ? "Mobile phones" : leadDevice === "tablet" ? "Tablets" : "Computers";
+    const leadUnits = leadDevice ? piecesFromText(/(?:^|·)\s*Qty:\s*([^·\n]+)/i.exec(String(lead?.notes ?? ""))?.[1] ?? "") : 0;
     const leadNotes = lead ? `Lead ${String(lead.lead_code)}. ${sizeNotGiven(lead) ? "No size given yet." : `Public calculator estimate: ${pesos(lead.estimated_rate)}.`} Confirm quotation details and calculate using the existing quotation workflow.` : "";
     const savedQuotations = `${compactListCss}<div class="compact-list"><section><form method="get" class="search"><label>Search<input name="q" value="${esc(q)}" placeholder="Quotation, customer, company, cargo"></label><label>Status<select name="status"><option value="">All</option>${["Draft", "Sent", "Approved", "Revised", "Cancelled"].map((value) => `<option${statusFilter === value ? " selected" : ""}>${value}</option>`).join("")}</select></label><label>Freight type<select name="freight_type"><option value="">All</option>${["Sea Freight", "Air Freight"].map((value) => `<option${freightFilter === value ? " selected" : ""}>${value}</option>`).join("")}</select></label><label>Date<select name="date"><option value="">All Dates</option><option value="today"${dateFilter === "today" ? " selected" : ""}>Today</option><option value="7"${dateFilter === "7" ? " selected" : ""}>Last 7 Days</option><option value="30"${dateFilter === "30" ? " selected" : ""}>Last 30 Days</option></select></label><button>Filter</button><a href="${path}">Clear</a></form></section><section><h2>Quotations</h2><div class="table"><table><thead><tr><th>Quotation</th><th>Date</th><th>Customer</th><th>Freight</th><th>Cargo / item</th><th>Total</th><th>Status</th></tr></thead><tbody>${rows.map((quotation) => { const customer = snapshot(quotation.customer_snapshot).data; const cargo = snapshot(quotation.cargo_snapshot).data; return `<tr class="quotation-row" data-href="${path}?id=${esc(quotation.id)}" tabindex="0" title="Click to open"><td><a class="record-identifier" href="${path}?id=${quotation.id}">${esc(quotation.quotation_number)}</a></td><td>${esc(quotation.quotation_date)}</td><td>${esc(detailValue(customer.name))}<br>${esc(detailValue(customer.company))}</td><td>${esc(quotation.freight_type)}</td><td>${esc(detailValue(cargo.description ?? cargo.item))}</td><td>${pesos(quotationTotal(quotation))}</td><td>${esc(quotation.status)}</td></tr>`; }).join("")}</tbody></table></div><style>tr.quotation-row{cursor:pointer}tr.quotation-row:hover td{background:#f1f7ff}tr.quotation-row:focus-visible{outline:3px solid #0099cf;outline-offset:-3px}</style><script src="/admin-row-link.js" defer></script></section></div>`;
     return page(
@@ -1108,7 +1113,7 @@ export async function quotationsPage(
       url.searchParams.get("new") === "1" ? quotationAddForm({
         quotation: { status: "Draft", quotation_date: date(), valid_until: validUntilDate(date()), freight_type: createFreight, notes: leadNotes },
         customer: { name: lead?.full_name, mobile: lead?.phone, email: lead?.email },
-        cargo: { description: lead ? "Customer inquiry" : "", item: leadItem, ...(lead && !sizeNotGiven(lead) ? { cbm: lead.cbm, weight: lead.weight_kg } : {}), units: 0 },
+        cargo: { description: lead ? "Customer inquiry" : "", item: leadItem, ...(lead && !sizeNotGiven(lead) ? { cbm: lead.cbm, weight: lead.weight_kg } : {}), units: leadUnits },
         csrf, back: path, staff,
         customerPicker: customerPicker(customers, requestedCustomerId).replace('class="wide"', ""),
         items: [...new Set([...Object.keys(itemCategories), ...airItems])], warehouses: originWarehouses, seaCategories: itemCategories, airItems,

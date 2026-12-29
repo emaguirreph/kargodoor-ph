@@ -40,7 +40,8 @@ export function startMessengerNavigation(
 }
 
 /** Em's WhatsApp number (confirmed 2026-12-22), with the first message typed in. */
-export const WHATSAPP_URL = `https://wa.me/639199323077?text=${encodeURIComponent("Hi KargoDoor PH! I want to ask about shipping from China.")}`;
+export const WHATSAPP_NUMBER = "639199323077";
+export const WHATSAPP_URL = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent("Hi KargoDoor PH! I want to ask about shipping from China.")}`;
 
 /**
  * Viber stays off until Em confirms the number has Viber. Then set VIBER_READY to true.

@@ -1,7 +1,8 @@
 // Shipment bookings from the website chat assistant: shared rules for the
 // public booking endpoints and the admin Bookings page.
 import { z } from "zod";
-import { getAirEstimate, getSeaEstimate } from "./shipping-estimate";
+import { getEstimate } from "./shipping-estimate";
+import { pieceDevice, piecesFromText } from "./item-match";
 
 import { bookingWarehouses, normalizeBookingRef, normalizePhMobile } from "./booking-rules";
 export { bookingWarehouses, bookingFileMaxBytes, bookingMaxPhotos, bookingDailyLimit, normalizeBookingRef, normalizePhMobile } from "./booking-rules";
@@ -34,12 +35,16 @@ export const bookingInput = z.object({
     ctx.addIssue({ code: "custom", path: ["deliveryAddress"], message: "Please enter your delivery address." });
   if (value.service === "sea" && !(value.cbm > 0))
     ctx.addIssue({ code: "custom", path: ["cbm"], message: "Please enter the estimated CBM." });
+  // Charged per piece, so "1 box" is not enough to price it.
+  const device = pieceDevice(value.service, value.item);
+  if (device && !(piecesFromText(value.quantity) >= 1))
+    ctx.addIssue({ code: "custom", path: ["quantity"], message: `Please enter how many ${device}s in Quantity, for example 2 pcs.` });
 });
 export type BookingInput = z.infer<typeof bookingInput>;
 
 /** Website calculator estimate in centavos (same math as /rates-calculator). */
-export function bookingEstimate(service: "sea" | "air", cbm: number, weight: number) {
-  const estimate = service === "sea" ? getSeaEstimate(cbm, weight) : getAirEstimate(Math.max(weight, cbm * 167));
+export function bookingEstimate({ service, cbm, weight, item, quantity }: Pick<BookingInput, "service" | "cbm" | "weight" | "item" | "quantity">) {
+  const estimate = getEstimate({ service, cbm, weight, item, pieces: piecesFromText(quantity) });
   return { amount: Math.round(estimate.amount * 100), tier: estimate.packageName };
 }
 

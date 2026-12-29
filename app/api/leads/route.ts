@@ -1,7 +1,8 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { getAirEstimate, getSeaEstimate } from "@/lib/shipping-estimate";
+import { getEstimate } from "@/lib/shipping-estimate";
+import { specialHandling, specialHandlingText } from "@/lib/item-match";
 import type { AdminEnv } from "@/lib/admin/security";
 import { saveInquirySource } from "@/lib/admin/inquiry-source";
 import { sendLeadAlert } from "@/lib/leads/notify";
@@ -32,9 +33,10 @@ export async function POST(request: Request) {
     const parsed = leadInput.safeParse(raw);
     if (!parsed.success) return json({ error: "Please enter a valid name, email, consent, and shipment details." }, 400);
     const input = parsed.data;
-    const estimate = input.service === "sea"
-      ? getSeaEstimate(input.cbm, input.weight)
-      : getAirEstimate(Math.max(input.weight, input.cbm * 167));
+    // The calculators stop these before this point; a page opened before the change may not.
+    const special = specialHandling(input.item);
+    if (special) return json({ error: specialHandlingText(special) }, 400);
+    const estimate = getEstimate(input);
     const { env: cf, ctx } = await getCloudflareContext();
     const db = (cf as unknown as AdminEnv).ADMIN_DB;
     const codes = (await db.prepare("SELECT lead_code FROM leads WHERE lead_code LIKE 'KD-LEAD-%'").all<{ lead_code: string }>()).results;

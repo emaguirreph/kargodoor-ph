@@ -8,6 +8,7 @@ import {
   bookingDailyLimit, bookingEstimate, bookingFileMaxBytes, bookingInput, bookingMaxPhotos,
   firstName, type BookingInput,
 } from "./bookings";
+import { specialHandling } from "./item-match";
 import { sniffNiHaoFile } from "./admin/nihao-details";
 import { readShipmentBilling } from "./admin/shipment-payment";
 import { customerInvoicePdf, readInvoicePdfData } from "./admin/invoice-pdf";
@@ -74,7 +75,7 @@ export async function saveBooking(db: D1Database, { input, photos, packing, key,
   ];
   for (const file of files) if (file.kind === "photo" && file.mime === "application/pdf") throw new BookingError("Product photos must be images (JPEG, PNG or WebP).");
 
-  const estimate = bookingEstimate(input.service, input.cbm, input.weight);
+  const estimate = bookingEstimate(input);
   const id = randomUUID();
   const now = new Date().toISOString();
   // The booking number is the shipment's tracking number from day one; approval keeps it.
@@ -125,7 +126,8 @@ export async function bookingStatus(db: D1Database, lookup: { ref: string; last4
     messengerConfirmed: Boolean(booking.messenger_confirmed_at),
     service: String(booking.service_type),
     warehouse: String(booking.china_warehouse),
-    estimate: pesos(Number(booking.estimate_amount ?? 0)),
+    // No online price for phones, sensitive and prohibited items; the admin still sees the estimate.
+    estimate: specialHandling(String(booking.item_description ?? "")) ? null : pesos(Number(booking.estimate_amount ?? 0)),
   };
   if (booking.status !== "Approved" || !booking.shipment_id) return { ...base, shipment: null, bill: null, proof: null };
   const shipment = await db.prepare(`SELECT s.id, s.tracking_number, s.status, s.service_type, s.china_warehouse, s.shipping_charge, s.delivery_charge, c.customer_code

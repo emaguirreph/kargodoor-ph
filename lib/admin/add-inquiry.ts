@@ -2,7 +2,8 @@
 // Those chats never reach the website, so without this they are missing from every count.
 import type { D1Database } from "@cloudflare/workers-types";
 import { randomUUID } from "node:crypto";
-import { getAirEstimate, getSeaEstimate } from "@/lib/shipping-estimate";
+import { getEstimate } from "@/lib/shipping-estimate";
+import { pieceDevice } from "@/lib/item-match";
 import { compactFormCss } from "./compact-list";
 import { channelOptions, requireSourceTable, setInquirySource } from "./inquiry-source";
 import { isChannel } from "@/lib/inquiry-source";
@@ -23,6 +24,7 @@ export const addInquiryForm = (path: string, csrf: string) => `${compactFormCss}
     <label>Mobile<input name="phone" maxlength="40" inputmode="tel" autocomplete="off"></label>
     <label>Email<input name="email" type="email" maxlength="254" autocomplete="off"></label>
     <label class="wide">Item<input name="item" maxlength="200" placeholder="e.g. Phone cases"></label>
+    <label>Pieces (phones, tablets, computers)<input name="pieces" type="number" min="1" step="1" placeholder="Charged per piece"></label>
     <label>Service<select name="service"><option>Sea Freight</option><option>Air Freight</option></select></label>
     <label>Have we replied?<select name="contacted"><option value="No">Not yet</option><option value="Yes">Yes</option></select></label>
     <label>CBM<input name="cbm" type="number" min="0" step="any" placeholder="If known"></label>
@@ -49,11 +51,14 @@ export async function addInquiry(db: D1Database, form: FormData, user: AdminUser
   };
   const cbm = size("cbm", 1_000_000), weight = size("weight", 100_000_000), air = service === "Air Freight";
   // An estimate is saved only when there is enough to work it out.
-  const known = weight > 0 && (cbm > 0 || air);
-  const estimate = known ? (air ? getAirEstimate(Math.max(weight, cbm * 167)) : getSeaEstimate(cbm, weight)) : null;
+  const item = oneLine(text("item", 200)), pieces = size("pieces", 1_000_000);
+  if (!Number.isInteger(pieces)) throw new AdminError("Pieces must be a whole number.");
+  const device = pieceDevice(air ? "air" : "sea", item);
+  const known = weight > 0 && (cbm > 0 || air) && (!device || pieces > 0);
+  const estimate = known ? getEstimate({ service: air ? "air" : "sea", item, cbm, weight, pieces }) : null;
   const savedCbm = cbm || (known ? Math.max(0.001, Math.round((weight / 167) * 1000) / 1000) : 0.001), savedWeight = weight || 0.001;
-  const item = oneLine(text("item", 200)), more = text("notes", 2000);
-  const notes = [item && `Item: ${item}`, !known && (cbm || weight ? `Size so far: ${[cbm && `${cbm} CBM`, weight && `${weight} kg`].filter(Boolean).join(", ")}` : "Size not given yet"), more].filter(Boolean).join(" · ") || null;
+  const more = text("notes", 2000);
+  const notes = [item && `Item: ${item}`, pieces > 0 && `Qty: ${pieces} pcs`, device && !pieces && `Ask how many ${device}s`, !known && (cbm || weight ? `Size so far: ${[cbm && `${cbm} CBM`, weight && `${weight} kg`].filter(Boolean).join(", ")}` : "Size not given yet"), more].filter(Boolean).join(" · ") || null;
   await requireSourceTable(db);
   const id = randomUUID();
   const next = Number((await db.prepare("SELECT MAX(CAST(substr(lead_code,9) AS INTEGER)) AS n FROM leads WHERE lead_code LIKE 'KD-LEAD-%'").first<{ n: number }>())?.n ?? 0) + 1;

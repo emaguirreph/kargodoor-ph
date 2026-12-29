@@ -1,5 +1,6 @@
 import { createBooking, BookingError } from "@/lib/bookings-server";
 import { saveInquirySource } from "@/lib/admin/inquiry-source";
+import { specialHandling } from "@/lib/item-match";
 import { sendBookingAlert } from "@/lib/leads/notify";
 import { bookingEnv, failure, json, sameSite } from "./shared";
 
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
       warehouse: input.warehouse,
       estimate: `${peso(booking.estimate.amount)} (${booking.estimate.tier})`,
     }));
-    return json({ ref: booking.ref, estimate: booking.estimate.amount / 100, tier: booking.estimate.tier });
+    return json({ ref: booking.ref, estimate: specialHandling(input.item) ? null : booking.estimate.amount / 100, tier: booking.estimate.tier });
   } catch (error) {
     return failure(error, "Chat booking failed");
   }
