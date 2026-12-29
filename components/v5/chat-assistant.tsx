@@ -8,7 +8,9 @@ import { preload } from "react-dom";
 import { MessengerLink } from "@/components/messenger-link";
 import { trackEvent } from "@/lib/analytics";
 import { shrinkImage } from "@/lib/shrink-image";
-import { getAirEstimate, getSeaEstimate } from "@/lib/shipping-estimate";
+import { getEstimate } from "@/lib/shipping-estimate";
+import { SpecialItem } from "@/components/special-item";
+import { pieceDevice, piecesFromText, specialHandling, type SpecialHandling } from "@/lib/item-match";
 import { hongKongMark, isHongKongWarehouse, warehouseAddresses, type WarehouseName } from "@/lib/warehouse-addresses";
 
 /** What goes on the box: AIR + code for air, TD + code for Hong Kong sea, the code alone for other sea routes. */
@@ -232,11 +234,16 @@ function Calculator({ act }: { act: (key: string, data?: Record<string, string>)
   const [email, setEmail] = useState("");
   const [item, setItem] = useState("");
   const [consent, setConsent] = useState(false);
-  const [result, setResult] = useState<{ amount: number; tier: string } | null>(null);
+  const [special, setSpecial] = useState<SpecialHandling | null>(null);
+  const [result, setResult] = useState<{ amount: number; tier: string; basis?: string } | null>(null);
   const [error, setError] = useState("");
   const calculate = (event: FormEvent) => {
     event.preventDefault();
     const c = Number(cbm), w = Number(weight);
+    // No online price for phones, sensitive and prohibited items, so no other details are needed.
+    const kind = specialHandling(item);
+    setSpecial(kind);
+    if (kind) return setError("");
     if (fullName.trim().length < 2) return setError("Please enter your name.");
     if (!emailPattern.test(email.trim())) return setError("Please enter a valid email address.");
     if (phone.trim() && !normalizePhMobile(phone)) return setError("Please enter a valid PH mobile number (09XX XXX XXXX), or leave it blank.");
@@ -244,8 +251,8 @@ function Calculator({ act }: { act: (key: string, data?: Record<string, string>)
     if (!(w > 0) || (service === "sea" && !(c > 0)) || c < 0) return setError(service === "sea" ? "Please enter the CBM and weight." : "Please enter the weight (and CBM if you know it).");
     if (!consent) return setError("Please tick the box so we can contact you.");
     setError("");
-    const estimate = service === "sea" ? getSeaEstimate(c, w) : getAirEstimate(Math.max(w, (c || 0) * 167));
-    setResult({ amount: estimate.amount, tier: estimate.packageName });
+    const estimate = getEstimate({ service, item, cbm: c || 0, weight: w });
+    setResult({ amount: estimate.amount, tier: estimate.packageName, basis: estimate.basis });
     trackEvent("calculate_shipping");
     // Saved to admin Leads; the rate shows even if saving fails.
     void fetch("/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fullName: fullName.trim(), phone: phone.trim(), email: email.trim(), consent: true, service, cbm: c, weight: w, item: item.trim(), source: "chat" }) })
@@ -257,7 +264,7 @@ function Calculator({ act }: { act: (key: string, data?: Record<string, string>)
     <label><span className="kc-lbl">EMAIL (WE SEND YOUR ESTIMATE HERE)</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" maxLength={254} /></label>
     <div className="kc-two">
       <label><span className="kc-lbl">MOBILE (optional)</span><input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="09XX XXX XXXX" maxLength={20} /></label>
-      <label><span className="kc-lbl">ITEM</span><input value={item} onChange={(e) => setItem(e.target.value)} placeholder="e.g. Phone cases" maxLength={300} /></label>
+      <label><span className="kc-lbl">ITEM</span><input value={item} onChange={(e) => { setItem(e.target.value); setResult(null); setSpecial(null); }} placeholder="e.g. Phone cases" maxLength={300} /></label>
     </div>
     {service === "sea" && <>
       <div className="kc-lbl">PICK A SIZE OR TYPE YOUR OWN</div>
@@ -270,10 +277,12 @@ function Calculator({ act }: { act: (key: string, data?: Record<string, string>)
     <label className="kc-check"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> I agree that KargoDoor may contact me about this rate.</label>
     {error && <p className="kc-err">{error}</p>}
     <button className="kc-btn kc-blue">Calculate</button>
+    {special && <div className="kc-res"><SpecialItem kind={special} item={item} service={service} button={(color) => `kc-btn kc-${color}`} /></div>}
     {result && <div className="kc-res">
       <div className="kc-small">Estimated all-in rate</div>
       <div className="kc-big">{estimatePeso(result.amount)}</div>
       <p><span className="kc-pill">{result.tier.toUpperCase()}</span> {service === "sea" ? "Sea, 3–5 weeks" : "Air, 5–7 days"}</p>
+      {result.basis && <p className="kc-small">Rate: <b>{result.basis}</b></p>}
       <p className="kc-small">Includes freight, customs, duties, taxes and the ₱30 transfer fee. The final price is set after we measure your cargo at the warehouse.</p>
       <button type="button" className="kc-btn kc-green" onClick={() => act("book", { service, cbm, weight, fullName, phone, email, item })}>📦 Book this shipment</button>
       <TeamButton label="💬 Ask our team" className="kc-btn kc-line" />
@@ -311,6 +320,8 @@ function BookingForm({ preset, done }: { preset?: Record<string, string>; done: 
     event.preventDefault();
     if ((d.item ?? "").trim().length < 2) return setError("What are you shipping?");
     if (!(d.quantity ?? "").trim()) return setError("Please enter the quantity.");
+    const device = pieceDevice(d.service === "air" ? "air" : "sea", d.item);
+    if (device && !(piecesFromText(d.quantity) >= 1)) return setError(`Please enter how many ${device}s in Quantity, for example 2 pcs.`);
     if (!(Number(d.weight) > 0) || (d.service === "sea" && !(Number(d.cbm) > 0))) return setError("Please enter the estimated CBM and weight. Not sure? Tap Talk to our team.");
     if (!d.warehouse) return setError("Please choose a warehouse (or Not sure).");
     if ((d.supplier ?? "").trim().length < 2) return setError("Please enter your supplier's name or contact.");
@@ -397,7 +408,7 @@ function Thumb({ file }: { file: File }) {
 }
 
 type Status = {
-  ref: string; name: string; status: "New" | "Approved" | "Declined"; messengerConfirmed: boolean; service: string; warehouse: string; estimate: number;
+  ref: string; name: string; status: "New" | "Approved" | "Declined"; messengerConfirmed: boolean; service: string; warehouse: string; estimate: number | null;
   shipment: { cargoCode: string; trackingNumber: string; status: string; warehouse: string; approvedAmount: number; item?: string; supplier?: string; phone?: string } | null;
   bill: { invoiceNumber: string; total: number; paid: number; balance: number; status: string } | null;
   proof: { status: string; uploadedAt: string } | null;
@@ -454,7 +465,7 @@ function StatusAnswer({ bookingRef, last4, act }: { bookingRef: string; last4: s
   if (s.status === "Declined") return <><p>Sorry, {s.name}. We can&apos;t process booking <b>{s.ref}</b> online. 🙏</p><TeamButton label="💬 Message our team" /></>;
   if (s.status === "New") return <>
     <p><span className="kc-pill kc-amber">FOR REVIEW</span></p>
-    <p>Thanks, {s.name}! Our team is still reviewing booking <b>{s.ref}</b>. Estimated rate: <b>{estimatePeso(s.estimate)}</b>.</p>
+    <p>Thanks, {s.name}! Our team is still reviewing booking <b>{s.ref}</b>. {s.estimate === null ? "This item needs special handling, so our team will send you the rate." : <>Estimated rate: <b>{estimatePeso(s.estimate)}</b>.</>}</p>
     {!s.messengerConfirmed && <><p>To speed things up, send <b>{s.ref}</b> to our Messenger page to confirm. 👇</p><TeamButton label={`💬 Send ${s.ref} on Messenger`} /></>}
   </>;
   const sh = s.shipment!;

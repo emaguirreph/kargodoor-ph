@@ -5,6 +5,7 @@ import type { D1Database } from "@cloudflare/workers-types";
 import type { SendEmail } from "@/lib/admin/email-verification";
 import { messageFooter } from "@/lib/admin/customer-messages";
 import { MESSENGER_URL } from "@/lib/contact-links";
+import { specialHandling } from "@/lib/item-match";
 import { phoneKey } from "@/lib/admin/lead-followups";
 
 const HOUR = 3600_000;
@@ -83,7 +84,6 @@ const isSourcing = (lead: LeadForEmail) => lead.source === "Sourcing Inquiry";
 const PROHIBITED = ["Counterfeit or fake goods", "Ukay-ukay", "Highly flammable goods and explosives", "Firearms and ammunition", "High-powered laser machines", "Vapes and cigarettes", "Dangerous drugs"];
 /** Accepted only after our team checks with the warehouse. */
 const ASK_FIRST = ["Batteries, or items with batteries", "Liquids and chemicals", "Food, medicines and cosmetics", "Phones, tablets and computers", "Machines and motorized tools"];
-const ASK_FIRST_ITEM = /batter|power ?bank|liquid|chemical|perfume|pabango|\boil|paint|glue|food|snack|medicine|gamot|vitamin|supplement|cosmetic|make ?up|lotion|skin ?care|phone(?! *(case|holder|stand|strap))|tablet|laptop|computer|machine|motor|drill|e-?bike|scooter/i;
 
 /** Our WhatsApp and Messenger, in every email (Em, 2026-12-22). */
 const CONTACT: Block = { contacts: [
@@ -98,7 +98,7 @@ const cargoRules: Block[] = [
   CONTACT,
 ];
 /** Put at the top when what they typed looks like cargo that needs approval. */
-const askFirstNote = (item: string): Block[] => ASK_FIRST_ITEM.test(item)
+const askFirstNote = (item: string): Block[] => specialHandling(item)
   ? [{ p: `⚠️ Your item (${item}) may need our approval first. Please message us before you buy or ship it.` }]
   : [];
 
@@ -129,6 +129,7 @@ export function inquiryEmail(lead: LeadForEmail) {
     { p: "Thank you for your inquiry! Here is your estimate, and how to start shipping with us." },
     { title: "📦 YOUR SHIPPING ESTIMATE", list: [
       item && `Item: ${item}`,
+      noteValue(lead.notes, "Qty") && `Quantity: ${noteValue(lead.notes, "Qty")}`,
       `Shipping: ${sea ? "Sea Freight (3–5 weeks)" : "Air Freight (5–7 days)"}`,
       cbmGiven && `Declared Gross Volume (CBM): ${lead.cbm}`,
       `Declared Weight (kg): ${lead.weight_kg}`,

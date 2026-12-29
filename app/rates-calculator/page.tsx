@@ -5,14 +5,11 @@ import { SiteShell, PageHero } from "@/components/v5/chrome";
 import { SizeCube, TierGrid, sizeText, tiers, type TierId } from "@/components/v5/sizes";
 import { MessengerLink } from "@/components/messenger-link";
 import { trackEvent } from "@/lib/analytics";
-import { getAirEstimate, getSeaEstimate } from "@/lib/shipping-estimate";
+import { getEstimate, type Estimate } from "@/lib/shipping-estimate";
+import { SpecialItem } from "@/components/special-item";
+import { specialHandling, type SpecialHandling } from "@/lib/item-match";
 
 type Service = "sea" | "air";
-
-type Estimate = {
-  packageName: string;
-  amount: number;
-};
 
 const peso = (amount: number) =>
   `₱${Math.ceil(amount).toLocaleString("en-PH", {
@@ -45,6 +42,7 @@ export default function RatesCalculatorPage() {
   const [weight, setWeight] = useState("");
   const [item, setItem] = useState("");
   const [estimate, setEstimate] = useState<Estimate | null>(null);
+  const [special, setSpecial] = useState<SpecialHandling | null>(null);
   const [pendingEstimate, setPendingEstimate] = useState<Estimate | null>(null);
   const [leadOpen, setLeadOpen] = useState(false);
   const [leadError, setLeadError] = useState("");
@@ -117,12 +115,14 @@ export default function RatesCalculatorPage() {
   }, [cbm, weight]);
 
   const resetResult = () => {
+    setSpecial(null);
     setEstimate(null);
     setError("");
   };
 
   const switchService = (next: Service) => {
     setService(next);
+    setSpecial(null);
     setEstimate(null);
     setError("");
     setCbm("");
@@ -147,6 +147,15 @@ export default function RatesCalculatorPage() {
       return;
     }
 
+    // No online price for phones, sensitive and prohibited items; the size doesn't matter.
+    const kind = specialHandling(item);
+    setSpecial(kind);
+    if (kind) {
+      setEstimate(null);
+      setError("");
+      return;
+    }
+
     const numericWeight = Number(weight);
 
     if (!Number.isFinite(numericWeight) || numericWeight <= 0) {
@@ -163,9 +172,7 @@ export default function RatesCalculatorPage() {
       return;
     }
 
-    const calculated = service === "sea"
-      ? getSeaEstimate(numericCbm, numericWeight)
-      : getAirEstimate(Math.max(numericWeight, numericCbm * 167));
+    const calculated = getEstimate({ service, item, cbm: numericCbm, weight: numericWeight });
 
     // Air Freight billable weight is the higher of Actual Weight or
     // Volumetric Weight (CBM × 167), rounded up to the next whole kilogram.
@@ -315,7 +322,11 @@ export default function RatesCalculatorPage() {
 
             <section className="result" aria-live="polite" aria-labelledby="estimate-title">
               <h2 className="lbl" id="estimate-title">ESTIMATED ALL-IN RATE</h2>
-              {!estimate ? (
+              {special ? (
+                <div className="stack">
+                  <SpecialItem kind={special} item={item} service={service} button={(color) => `btn btn-${color}`} />
+                </div>
+              ) : !estimate ? (
                 <div className="empty">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z" /><path d="M3 8l9 5 9-5M12 13v8" /></svg>
                   <p>Enter your shipment details to calculate your estimated all-in shipping rate.</p>
@@ -324,12 +335,13 @@ export default function RatesCalculatorPage() {
                 <div className="stack">
                   <CountUp amount={estimate.amount} />
                   <p className="meta"><span>PACKAGE</span><strong>{estimate.packageName}</strong></p>
+                  {estimate.basis && <p className="meta"><span>RATE</span><strong>{estimate.basis}</strong></p>}
                   <p className="meta"><span>INCLUDES</span><strong>₱30 transfer fee</strong></p>
                 </div>
               )}
-              <MessengerLink className="btn btn-green" target="_blank" rel="noopener noreferrer">
+              {!special && <MessengerLink className="btn btn-green" target="_blank" rel="noopener noreferrer">
                 GET A QUOTE <span className="arr">→</span>
-              </MessengerLink>
+              </MessengerLink>}
             </section>
           </div>
 
@@ -410,7 +422,8 @@ export default function RatesCalculatorPage() {
               <h2 style={{ fontSize: "clamp(1.5rem,3vw,2rem)" }}>Air Freight</h2>
               <span className="from">Starts at</span>
               <span className="big">₱500</span>
-              <p>Air Freight is charged at <b>₱500 per kilogram</b>.</p>
+              <p>Ordinary goods are charged at <b>₱500 per kilogram</b>. Electronics cost more.</p>
+              <p>Phones, tablets, computers and sensitive items need special handling. Please message us for a quote.</p>
               <p>Charges are based on whichever is higher: <b>Actual Weight or Volumetric Weight</b>.</p>
               <span className="formula">Volumetric Weight (kg) = Length (cm) × Width (cm) × Height (cm) ÷ 6,000</span>
             </div>
