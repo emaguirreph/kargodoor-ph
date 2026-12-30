@@ -283,6 +283,28 @@ try {
   sqlRows(`UPDATE bookings SET status='Declined' WHERE id='${portalBooking.id}'`);
   step(`Portal booking ${portalBooking.booking_ref} → admin Bookings with 🔐 Portal tag, already linked to ${approved.customer_code}`);
 
+  // 12b. Phones, sensitive and prohibited items get no online price in the chat or the portal (Em, 2026-12-29).
+  for (const item of ["iPhone 15", "Perfume", "Vape"]) {
+    sqlRows("UPDATE bookings SET created_at = '2026-01-01T00:00:00.000Z'");
+    res = await api("/api/bookings", bookingForm({ ...booking, item, quantity: "2 pcs" }));
+    assert.equal(res.status, 200, await res.clone().text());
+    const special = await res.json();
+    assert.equal(special.estimate, null, `${item}: no price after booking`);
+    status = await (await api("/api/bookings/status", { ref: special.ref, last4: "4567" })).json();
+    assert.equal(status.estimate, null, `${item}: no price in the chat status`);
+    const lead = { fullName: "Special Item", phone: "", email: "special@example.test", consent: true, service: "air", cbm: 0.01, weight: 2, item };
+    for (const source of ["calculator", "chat"]) assert.equal((await api("/api/leads", { ...lead, source })).status, 400, `${item}: no lead or price from the ${source}`);
+    book.set("item", item); book.set("quantity", "2 pcs");
+    res = await browser("/customer/actions/book", { method: "POST", body: book });
+    assert.match(res.headers.get("location"), /\/customer\/book\?done=1&ref=KDAIR-\d{6}/, `${item} portal booking`);
+    const price = (sqlRows("SELECT estimate_amount FROM bookings WHERE source='portal' ORDER BY rowid DESC LIMIT 1")[0].estimate_amount / 100).toLocaleString("en-PH");
+    for (const path of [res.headers.get("location").replace(origin, ""), "/customer/shipments", "/customer"])
+      assert.ok(!(await (await browser(path)).text()).includes(`₱${price}`), `${item}: ₱${price} not on ${path}`);
+  }
+  assert.equal(sqlRows("SELECT COUNT(*) AS n FROM leads WHERE email='special@example.test'")[0].n, 0);
+  sqlRows("UPDATE bookings SET status='Declined' WHERE status='New' AND item_description IN ('iPhone 15','Perfume','Vape')");
+  step("Phones, sensitive and prohibited items: no price in chat booking, chat status, calculators or portal");
+
   // 13. Portal proof of payment for an admin-made shipment (no chat booking) → admin records it.
   const sid3 = randomUUID(), inv3 = randomUUID();
   sqlRows(`INSERT INTO shipments (id, tracking_number, customer_id, service_type, china_warehouse, status, cbm, weight_kg, shipping_charge, delivery_charge, payment_status, created_at, updated_at)

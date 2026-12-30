@@ -119,6 +119,16 @@ test("every email asks them to sign up and to contact us first about sensitive c
   for (const item of ["Phone cases", "Shirts", "Bags"]) assert.ok(!flagged(item), item);
 });
 
+test("the day 3 email never repeats an old price for phones, sensitive or prohibited items", () => {
+  const lead = { id: "a", full_name: "Maria", email: "a@x.com", service_type: "Air Freight", cbm: 0.01, weight_kg: 1, estimated_rate: 53000, source: "Website Calculator", notes: "Item: Phone cases" } as LeadForEmail;
+  assert.match(followupEmail(lead).text, /Your estimate was ₱530\./);
+  for (const item of ["iPhone 15", "Perfume", "Vape"]) {
+    const { text, html } = followupEmail({ ...lead, notes: `Item: ${item}` });
+    assert.doesNotMatch(text + html, /₱/, item);
+    assert.match(text, /needs special handling, so please message us for your quote/, item);
+  }
+});
+
 test("emails sent by hand never cause or repeat a day 3 email", async () => {
   const { db, lead, sent, send } = setup();
   const byHand = async (id: string, key: "initial" | "follow-up" | "check-in") => sendLeadMessageOnce(db, id, key, `${id}@x.com`, async () => {}, NOON);
