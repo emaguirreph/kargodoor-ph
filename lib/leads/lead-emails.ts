@@ -170,7 +170,8 @@ export function followupEmail(lead: LeadForEmail) {
   const fee = `₱${Math.ceil(lead.estimated_rate / 100).toLocaleString("en-PH")}`;
   return render(`Ready to ship ${item ? `your ${item}` : "from China"}? Get your cargo code | KargoDoor PH`, [
     hi,
-    { p: `Are you still planning to ship ${item ? `your ${item}` : "from China"}? Your estimate was ${fee}.` },
+    // Inquiries saved before 2026-12-29 can still hold a price for a phone or sensitive item; never repeat it.
+    { p: `Are you still planning to ship ${item ? `your ${item}` : "from China"}? ${specialHandling(item) ? "This item needs special handling, so please message us for your quote before you buy or ship it." : `Your estimate was ${fee}.`}` },
     { p: "You only need a free account to start. Sign up, confirm your email, and get your KDOOR cargo code and our China warehouse address for your supplier." },
     signupButton,
     { p: "Remember: your cargo code must be on EVERY box. No upfront fees. You pay when your cargo arrives at our Malabon warehouse." },
